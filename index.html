@@ -2891,6 +2891,29 @@ function uiTypingInVoucher() {
     return id === 'vchCodeInput' || id === 'vchSearch';
   } catch (e) { return false; }
 }
+// 🔴 学员管理页正在录入（2026-12-01 现场：改预留工号资料一直被「全量重拉」弹回顶部）
+// 编辑行展开着、或焦点落在任意录入控件上 → 后台拉取 / 定时对账触发的重绘一律延后。
+// 否则整页 innerHTML 重建会销毁 <input>、丢掉已输入内容和焦点、页面弹回顶部。
+function uiTypingInAdminStudent() {
+  try {
+    var pg = state && state.currentPage;
+    if (pg !== 'adminStudents' && pg !== 'adminVerify' && pg !== 'adminStaff') return false;
+    // 编辑表格行展开期间，任何后台重绘都会把半填的表单连根拔掉
+    if (adminState && adminState.editStudent) return true;
+    var a = document.activeElement;
+    if (!a) return false;
+    var tag = String(a.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (a.isContentEditable) return true;
+  } catch (e) {}
+  return false;
+}
+function uiTypingBlocking() { return uiTypingInVoucher() || uiTypingInAdminStudent(); }
+// 重绘前记下滚动位置、画完放回：学员列表行滚在 .stu-table-wrap 里（见 vchScrollState）
+function renderKeepingScroll() {
+  var st = (typeof vchScrollState === 'function') ? vchScrollState() : null;
+  try { render(); } finally { if (st) vchRestoreScroll(st); }
+}
 var __idleRenderBound = false;
 function renderWhenIdle() {
   if (!__idleRenderBound) {
@@ -2899,19 +2922,19 @@ function renderWhenIdle() {
       document.addEventListener('focusout', function () {
         setTimeout(function () {
           try {
-            if (state && state.__renderIdle && !uiTypingInVoucher()) { state.__renderIdle = false; render(); }
+            if (state && state.__renderIdle && !uiTypingBlocking()) { state.__renderIdle = false; renderKeepingScroll(); }
           } catch (e0) {}
         }, 150);
       }, true);
     } catch (e1) {}
   }
   try {
-    if (uiTypingInVoucher()) {
+    if (uiTypingBlocking()) {
       try { state.__renderIdle = true; } catch (e2) {}
       return false;
     }
   } catch (e3) {}
-  try { render(); } catch (e4) {}
+  try { renderKeepingScroll(); } catch (e4) {}
   return true;
 }
 var EXAM_PENDING_FLUSHING = false;
@@ -18510,6 +18533,9 @@ function vchScrollState() {
     if (h) st.items.push({ el: h, y: h.scrollTop || 0 });
     var a = (typeof document.querySelector === 'function') ? document.querySelector('.adm-scroll') : null;
     if (a && a.scrollHeight > a.clientHeight + 1) st.items.push({ el: a, y: a.scrollTop || 0 });
+    // 学员/名册表格的行滚在 .stu-table-wrap 内部（.adm-scroll 几乎不滚）
+    var tw = (typeof document.querySelector === 'function') ? document.querySelector('.stu-table-wrap') : null;
+    if (tw && tw.scrollHeight > tw.clientHeight + 1) st.items.push({ el: tw, y: tw.scrollTop || 0 });
   } catch (e) {}
   try { st.el = document.scrollingElement || document.documentElement || null; } catch (e2) {}
   return st;
@@ -28315,7 +28341,7 @@ function applyAdminStudents(j, cache, since, opts) {
   adminState.cloudRetry = 0;
   adminCloudFetching = false;
   adminFullSyncInFlight = false;
-  if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') render();
+  if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') renderWhenIdle();
   // A successful read means the cloud is alive — replay queued offline writes.
   flushPendingOps().catch(function() {});
   // ...and top the panel up with anything ntfy still holds (background).
@@ -28367,7 +28393,7 @@ function adminForceFullSync() {
   if (adminCloudFetching || adminFullSyncInFlight) return;
   adminFullSyncInFlight = true;
   adminState.cloudStatus = 'loading';
-  if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') render();
+  if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') renderWhenIdle();
   // Reset the cursor so a partially-set fetchedTs from the previous loop can't
   // contaminate this pull — adminForceFullSync must produce a fresh baseline.
   try {
@@ -28438,7 +28464,7 @@ function adminBackfillStudentsFromNtfy(since) {
     .then(function(txt) {
       if (!streamHasMessages(txt)) return;
       adminMergeNtfyStream(txt);
-      if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') render();
+      if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') renderWhenIdle();
       flushPendingOps().catch(function() {});
     })
     .catch(function() {});
@@ -28470,13 +28496,13 @@ function adminFetchCloudStudentsViaNtfy(since) {
       }
       adminState.cloudRetry = 0;
       adminFullSyncInFlight = false;
-      if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') render();
+      if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') renderWhenIdle();
     })
     .catch(function() {
       if ((adminState.cloudRetry || 0) < ADMIN_CLOUD_RETRY_MAX) {
         adminState.cloudRetry = (adminState.cloudRetry || 0) + 1;
         adminState.cloudStatus = 'retrying';
-        if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') render();
+        if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') renderWhenIdle();
         adminCloudRetryTimer = setTimeout(function() {
           adminCloudRetryTimer = null;
           adminFetchCloudStudents(true);
@@ -28484,7 +28510,7 @@ function adminFetchCloudStudentsViaNtfy(since) {
       } else {
         adminState.cloudStatus = 'error';
         adminFullSyncInFlight = false;
-        if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') render();
+        if (state.currentPage === 'adminStudents' || state.currentPage === 'adminReports' || state.currentPage === 'adminQReports') renderWhenIdle();
       }
     });
 }
