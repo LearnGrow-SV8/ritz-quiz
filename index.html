@@ -16843,6 +16843,7 @@ function renderRaceBoard() {
       var dMedal = di === 0 ? '🥇' : di === 1 ? '🥈' : di === 2 ? '🥉' : (di + 1);
       var per = dr.n ? Math.round(dr.correct / dr.n * 10) / 10 : 0;
       // 部门奖加权：名册里配了级别时，右侧主数字显示加权分（T/L/S ×1、B/A ×1.5、G ×2）；
+      // 「加权分」是小字前缀放在主数字左侧，下面一行始终显示正确率（不再被标签占用）。
       // 没配级别时 weighted === correct，展示与旧版完全一致。
       var hasW = (typeof dr.weighted === 'number') && Math.abs(dr.weighted - dr.correct) > 0.001;
       var bigNum = hasW ? dr.weighted : dr.correct;
@@ -16865,8 +16866,11 @@ function renderRaceBoard() {
         html += '<div style="font-size:16px;font-weight:700;color:#000;">' + dr.value + '</div>';
         html += '<div style="font-size:12px;color:#888;">' + (state.lang === 'en' ? 'days' : '天') + '</div>';
       } else {
-        html += '<div style="font-size:16px;font-weight:700;color:#000;">' + bigNum + '</div>';
-        html += '<div style="font-size:12px;color:#888;">' + (hasW ? (state.lang === 'en' ? 'weighted' : '加权分') : (dr.acc + '%')) + '</div>';
+        html += '<div style="font-size:16px;font-weight:700;color:#000;">'
+          + (hasW ? '<span style="font-size:11px;font-weight:400;color:#888;margin-right:3px;vertical-align:1px;">'
+                  + (state.lang === 'en' ? 'weighted' : '加权分') + '</span>' : '')
+          + bigNum + '</div>';
+        html += '<div style="font-size:12px;color:#888;">' + dr.acc + '%</div>';
       }
       html += '</div></div>';
     }
