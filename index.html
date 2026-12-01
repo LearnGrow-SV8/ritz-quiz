@@ -1489,6 +1489,12 @@ tr:hover .ap-rowact, .ap-q-item:hover .ap-rowact, .admin-q-item:hover .ap-rowact
 .adm-tb-back:hover { border-color:var(--a-blue-d); background:#F7FAFD; color:var(--a-ink); }
 .adm-tb-back svg { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.9;
   stroke-linecap:round; stroke-linejoin:round; }
+/* 管理端顶栏「学员端」切换入口：与管理端返回同级，视觉上保持一致 */
+.adm-tb-student { display:inline-flex; align-items:center; gap:5px; height:30px; padding:0 10px;
+  border:1px solid var(--a-line); border-radius:7px; background:#fff; color:var(--a-i2);
+  font-size:12.5px; cursor:pointer; font-family:inherit; flex:0 0 auto; transition:.14s; }
+.adm-tb-student:hover { border-color:var(--a-blue-d); background:#F7FAFD; color:var(--a-ink); }
+.adm-tb-student .ats-ico { font-size:13px; line-height:1; }
 @media (min-width:901px) {
   /* 桌面 = 三段式固定布局：顶栏（固定行）/ 内容滚动区（唯一滚动容器）。
      🔴 顶栏必须留在滚动区外侧。把顶栏做成「同一个滚动容器里的 sticky」时，
@@ -5347,6 +5353,7 @@ const state = {
   searchKeyword: '',
   lang: localStorage.getItem('appLang') || 'cn',
   navStack: [],        // 学员端页面栈（仅内存，刷新即清空）：goBack() 据此
+  studentView: false,  // 管理会话有效时切到学员端视图（2026-12-01 一键切换）
   race: null,          // 进行中的限时答题赛 {conf,pool,idx,answers,startTs,...}
   raceTimer: null,
   raceBoard: null,     // 排行榜原始数据（student_snapshots 行）
@@ -10677,6 +10684,7 @@ function renderHome() {
   html += '<div class="user-info-bar">';
   html += '<span class="user-name">👤 ' + escapeHtml(displayName) + '</span>';
   html += '<span class="profile-bar-btns">';
+  html += adminConsoleEntryHtml('bar');
   html += '<button class="logout-btn" onclick="navigate(\'profile\')">✏️ ' + t('profile_btn') + '</button>';
   html += '<button class="logout-btn" onclick="doLogout()">' + t('logout') + '</button>';
   html += '</span>';
@@ -22947,11 +22955,37 @@ function adminBindHardReloadKey() {
       try {
         if (!ev || (!ev.ctrlKey && !ev.metaKey)) return;
         if (!ev.shiftKey) return;
+        // 学员视图下强制刷新只是刷新学员页，不是"退出后台"的信号
+        if (state && state.studentView) return;
         var k = String(ev.key || '').toLowerCase();
         if (k === 'r' || k === 'f5' || ev.keyCode === 82 || ev.keyCode === 116) adminHardReloadMark();
       } catch (e2) {}
     }, true);
   } catch (e3) {}
+}
+// ===== 管理端 ↔ 学员端一键切换（2026-12-01）=====
+// 管理会话不退出：管理员在后台点「学员端」切到本机学员视图，学员端再点「管理端」切回。
+// 视图标记只写本标签页 session，刷新后仍停在学员端；Ctrl+Shift+R 会连同标记一起清掉。
+var STUDENT_VIEW_KEY = '__adminStudentView';
+function adminStudentViewMark(on) {
+  try {
+    if (on) sessionStorage.setItem(STUDENT_VIEW_KEY, '1');
+    else sessionStorage.removeItem(STUDENT_VIEW_KEY);
+  } catch (e) {}
+}
+function adminStudentViewPending() {
+  try { return sessionStorage.getItem(STUDENT_VIEW_KEY) === '1'; } catch (e) { return false; }
+}
+// 学员端「管理端」入口：只在管理会话仍有效且当前处于学员视图时出现，普通学员看不到。
+function adminConsoleEntryHtml(kind) {
+  try {
+    if (!adminState.authenticated || !state.studentView) return '';
+  } catch (e) { return ''; }
+  var en = state.lang === 'en';
+  var cls = (kind === 'bar') ? 'logout-btn' : 'home-btn';
+  return '<button class="' + cls + '" onclick="adminBackToConsole()" title="'
+    + (en ? 'Back to admin console' : '返回管理后台') + '">🔐<span class="back-label">'
+    + (en ? 'Admin' : '管理端') + '</span></button>';
 }
 var ROUTE_RESTORABLE = {
   home: 1, lusty: 1, bank: 1, paperSelect: 1, search: 1, wrongList: 1, wrongAll: 1,
@@ -22982,9 +23016,9 @@ var ROUTE_SIG = '', ROUTE_SIG_AT = 0;
 function routeSnapshotNow() {
   // 未登录（登录页 / 扫码页）不记：刷新后该回登录页。
   // 管理端走自己那份快照（adminRouteSnapshot），别把后台界面顶给员工。
-  if (!state.currentUser || adminState.authenticated) {
+  if (!state.currentUser || (adminState.authenticated && !state.studentView)) {
     routeClearStored();
-    if (adminState.authenticated) adminRouteSnapshot();
+    if (adminState.authenticated && !state.studentView) adminRouteSnapshot();
     return;
   }
   var page = routeRestoreTargetOf(state.currentPage || 'home');
@@ -23194,7 +23228,7 @@ try {
   if (typeof history !== 'undefined' && 'scrollRestoration' in history) history.scrollRestoration = 'manual';
 } catch (eSr) {}
 function histArmed() {
-  try { return !!state.currentUser && !adminState.authenticated; } catch (e) { return false; }
+  try { return !!state.currentUser && (!adminState.authenticated || !!state.studentView); } catch (e) { return false; }
 }
 function histScrollY() {
   try { return window.pageYOffset || document.documentElement.scrollTop || 0; } catch (e) { return 0; }
@@ -23330,6 +23364,7 @@ function renderAppHeader(opt) {
   if (showHome) {
     html += '<button class="home-btn" onclick="navHome()" title="' + t('nav_home_hint') + '" aria-label="' + t('nav_home') + '">🏠<span class="back-label">' + t('nav_home') + '</span></button>';
   }
+  html += adminConsoleEntryHtml();
   html += '</div>';
   // banner 右下角放"我的头像"（语言切换/首页按钮的下面一行）：员工在榜上看到别人
   // 都有头像，抬眼就能看到自己的 —— 带 ✎ 角标，点一下直达头像编辑页。
@@ -24620,6 +24655,8 @@ function adminLoginAttempt() {
     adminState.authenticated = true;
     adminAuthPersist(); // Stage-5: survive refresh for ADMIN_SESSION_HOURS
     adminRouteClear();  // 新会话从首页起，不恢复上一次会话停在哪
+    adminStudentViewMark(false);  // 重新登录管理端一律落在后台，不继承学员视图
+    state.studentView = false;
     navigate('adminDashboard');
     // Stage 10b/10c: 登录即对账 + 续跑重试队列；有注册待核查就当场提醒。
     try { adminFixReconcile(); } catch (e) {}
@@ -24641,8 +24678,28 @@ function adminLogout() {
   adminState.authenticated = false;
   adminAuthClear();
   adminRouteClear();   // 退出后不留旧页快照
+  adminStudentViewMark(false);
+  state.studentView = false;
   state.navStack = [];
   navigate('home');
+}
+
+// 后台 → 学员端：保留管理会话，只切视图。学员已登录就回首页；未登录则由 render 落登录页。
+function adminBackToStudent() {
+  if (!adminState.authenticated) return;
+  state.studentView = true;
+  adminStudentViewMark(true);
+  adminRouteClear();   // 后台路由不留，免得硬刷新后又从学员页跳回后台
+  state.navStack = [];
+  navigate('home', { replace: true, hist: 'none' });
+}
+// 学员端 → 后台：同一个设备上来回切，不用重新输管理密码。
+function adminBackToConsole() {
+  if (!adminState.authenticated) return;
+  state.studentView = false;
+  adminStudentViewMark(false);
+  state.navStack = [];
+  navigate('adminDashboard', { replace: true, hist: 'none' });
 }
 
 // ===== 管理端统一返回（2026-11-06）=====================================
@@ -33320,6 +33377,9 @@ function adminShellHtml(page, inner) {
   h += '<div class="adm-main">';
   h += '<div class="adm-topbar">';
   h += adminShellBackHtml(page, en);
+  h += '<button class="adm-tb-student" onclick="adminBackToStudent()" title="'
+    + (en ? 'Back to this device student app' : '回到本机学员端') + '">'
+    + '<span class="ats-ico">🎓</span><span>' + (en ? 'Student' : '学员端') + '</span></button>';
   h += '<div class="adm-crumb"><b>' + adminPageTitleOf(page) + '</b></div>';
   h += '<div class="adm-gsearch">'
     + '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'
@@ -33391,7 +33451,7 @@ function render() {
     app.innerHTML = renderAdminLogin();
     return;
   }
-  if (adminState.authenticated) {
+  if (adminState.authenticated && !state.studentView) {
     switch(state.currentPage) {
       case 'adminDashboard': app.innerHTML = adminShellHtml('adminDashboard', renderAdminDashboard()); return;
       case 'adminBankHub': app.innerHTML = adminShellHtml('adminBankHub', renderAdminBankHub()); return;
@@ -33612,8 +33672,14 @@ try { routeRestoreOnBoot(); } catch (eRoute) {}
 // 普通刷新无标记 → 会话仍有效就回到刚才那一页。
 try { adminBindHardReloadKey(); } catch (eBind) {}
 try {
-  if (adminHardReloadPending()) { adminAuthClear(); adminRouteClear(); state.currentPage = 'adminLogin'; }
-  else { adminRouteRestoreOnBoot(); }
+  if (adminHardReloadPending()) {
+    adminAuthClear(); adminRouteClear(); adminStudentViewMark(false); state.studentView = false;
+    state.currentPage = 'adminLogin';
+  } else if (adminStudentViewPending()) {
+    state.studentView = true;   // 学员视图跨刷新保持：刷新学页面不会被管理路由拽回后台
+  } else {
+    adminRouteRestoreOnBoot();
+  }
 } catch (eAdminRoute) {}
 // 手机侧滑返回（2026-11-12）：把"进来的那一条"标成第 0 层，之后每次切页都补一条记录。
 // 必须早于第一次 render，且晚于 routeRestoreOnBoot（恢复来的页面 navStack 是空的）。
