@@ -11932,20 +11932,20 @@ var BADGE_DESC_TEXT = {
   bd_acc15:   { cn: '单场连续答对 15 题不出错，百发百中', en: '15 correct in a row in one run — dead on target' },
   bd_acc20:   { cn: '单场连续答对 20 题不出错，万无一失', en: '20 correct in a row in one run — infallible' },
   bd_theme1:  { cn: '✨ 月度限定 · 当期打卡满 8 天且累计答对 50 题', en: '\u2728 Monthly limited \u00b7 8 check-ins + 50 correct answers this round' },
-  // 12 月场第二期预留：当前目录未收录，届时随徽章一起启用
+  // 12 月场第二期：品牌文化探索狮（brand & hotel knowledge）
   bd_theme2:  { cn: '✨ 月度限定 · 品牌与酒店知识打卡 8 天、答对 50 题', en: '\u2728 Monthly limited \u00b7 8 check-ins + 50 correct answers in Brand & Hotel Knowledge' }
 };
 // ── 徽章图标占用表（2026-11-20 起 · 新增徽章必须先查这里）─────────────────
 // 硬规则：全站徽章图标必须唯一，不做"一图多章"。
 // 新增徽章前：先按语义在本表检索 → 若已有图标更贴合新徽章，不要直接复用，
 // 先告诉用户"图标重复"，并给出旧徽章可替换的候选，等确认后再改（详见项目记忆）。
-// 当前占用（24 枚，逐枚权威定义见 badgeDefaultCatalog().list 的 icon 字段）：
+// 当前占用（25 枚，逐枚权威定义见 badgeDefaultCatalog().list 的 icon 字段）：
 //   打卡系 ✨ 🔥 🌋 🏅 🏆 · 📅 🌟 🗓️ · 🌿 🌳 👑
 //   竞速系 ⭐
 //   学习系 🔍 🔖 📖
 //   彩蛋系 🌱 🦉 ⚔️ 💯 ⚡
 //   精准系 🎯 🏹 💎
-//   限定系 ⛵
+//   限定系 ⛵ 🦁
 // ─────────────────────────────────────────────────────────────────────────
 // 预设徽章：先用一套合理的，管理端随时可改（改完发布即生效）。
 // 命名走「主题名 + 规则说明」：名号给人身份感（学习王者），副标题说清怎么拿到。
@@ -11956,7 +11956,7 @@ function badgeDefaultCatalog() {
   var WG = BADGE_RULE_WRONG, FV = BADGE_RULE_FAV, PR = BADGE_RULE_PRACTICE, TH = BADGE_RULE_THEME;
   var AC = BADGE_RULE_ACC;
   var cat = {
-    ver: 8,
+    ver: 9,
     list: [
       badgeDef('bd_s3', S, 3, '星火初燃', 'First Spark', '✨', 1, '#ffd27f', '#ff9a3c'),
       badgeDef('bd_s5', S, 5, '灼灼微光', 'Steady Glow', '🔥', 2, '#ffc46b', '#ff7a00'),
@@ -11989,8 +11989,10 @@ function badgeDefaultCatalog() {
       badgeDef('bd_acc20', AC, 20, '万无一失', 'Infallible', '💎', 5, '#a9c9e8', '#2b5f96'),
       // 限定主题：整月赛事 = 打卡 8 天 + 当期答对 50 题（约 10~12 局，摊到 8 天每天一局半）。
       // 门槛：打卡偏松（保参与），答对收紧（保证真学了产品知识）。
-      // 2026-11 第一期「产品知识启航狮」发放中；第二期按用户要求等 12 月场再上。
-      badgeDef('bd_theme1', TH, 8, '产品知识启航狮', 'Product Launch Lion', '⛵', 3, '#ffd7a8', '#c2410c', '', 50)
+      // 2026-11 第一期「产品知识启航狮」已停发（历史荣誉仍可查）；12 月发第二期。
+      // 12 月第二期「品牌文化探索狮」：8 天 + 50 题只认「品牌与酒店知识」板块流水。
+      Object.assign(badgeDef('bd_theme1', TH, 8, '产品知识启航狮', 'Product Launch Lion', '⛵', 3, '#ffd7a8', '#c2410c', '', 50), { on: false }),
+      badgeDef('bd_theme2', TH, 8, '品牌文化探索狮', 'Brand Culture Explorer Lion', '🦁', 3, '#ffd7a8', '#c2410c', '', 50, 'general')
     ]
   };
   // 挂上逐条定稿的员工端说明（见 BADGE_DESC_TEXT）
@@ -12070,7 +12072,7 @@ function badgeNormList(list) {
 // 只在 ver < 4 时合并一次：v2/v3 的老目录既缺挑战彩蛋、也缺这些新徽章；
 // 之后管理员删掉某枚再发布（ver ≥ 5）不会被强行加回。
 // 2026-11-19：竞速类旧四枚退役，换成 bd_gen_master（否则会把已收回的旧徽章补回来）。
-var BADGE_NEW_DEFAULT_IDS = ['bd_gen_master', 'bd_wrong', 'bd_fav', 'bd_prac', 'bd_theme1',
+var BADGE_NEW_DEFAULT_IDS = ['bd_gen_master', 'bd_wrong', 'bd_fav', 'bd_prac', 'bd_theme1', 'bd_theme2',
   'bd_newb', 'bd_night', 'bd_wkend', 'bd_perf', 'bd_fast'];
 function badgeMergeNewDefaults(list) {
   var have = {}, i, added = false;
@@ -12116,34 +12118,43 @@ function badgePatchThemeMc(list) {
   }
   return changed;
 }
-// 主题徽章换代回滚（2026-11-18）：第二期原定 12 月才启用，但这批改动被提前带上线，
-// 导致 11 月场的「产品知识启航狮」被误停发。按值回滚到 11 月口径：
-//   ① 目录里还有"原封未动的第二期徽章"= 确实被换代污染过，才执行回滚（幂等、尊重手动目录）；
-//   ② 被换代停发的第一期徽章 → 恢复发放；
-//   ③ 换代自动补入的第二期徽章（门槛 8 天+50 题，刚上线无人拿到）→ 撤下，12 月场再加回；
-//   ④ 月度全勤狮 🗓️ 保留（用户已确认换图标，不撞新徽章）。
-// 发布过的目录 ver 是 Date.now()，不能靠 ver 比较，只能按值判定；管理员改过的图标 / 名字一律尊重。
-function badgePatchThemeUnroll(list) {
-  var changed = false, i, b, polluted = false;
+// 12 月主题徽章上线（2026-12-01）：停旧发新。
+//   ① 目录还没有第二期 = 仍是 11 月口径 → 把"原封未动"的启航狮停发（已获历史荣誉仍可查）；
+//   ② 按预设补入「品牌文化探索狮」（8 天 + 50 题，只认「品牌与酒店知识」板块流水）；
+//   ③ 目录里已有第二期（含 11 月被提前带上线、回滚后留在缓存里的那份）→ 一律保留，不再撤下；
+//   ④ 月度全勤狮图标让位迁移独立保留（🦁 → 🗓️），不撞新徽章。
+// 发布过的目录 ver 是 Date.now()，不能靠 ver 比较，只能按值判定；管理员手动改过的名字 / 图标 / rid / 门槛一律尊重。
+function badgePatchThemeDecember(list) {
+  var changed = false, i, b, has2 = false, def2 = null, defs = badgeDefaultCatalog().list;
+  for (i = 0; i < defs.length; i++) if (defs[i].id === 'bd_theme2') { def2 = defs[i]; break; }
+  if (!def2) return changed;
   for (i = 0; i < list.length; i++) {
     b = list[i];
     if (!b) continue;
     // 图标让位独立于徽章换代：老目录里还是 🦁 的照样迁到 🗓️（幂等）。
     if (b.id === 'bd_p20' && b.icon === '🦁') { b.icon = '🗓️'; changed = true; }
-    if (b.id === 'bd_theme2' && b.cn === '品牌文化探索狮' && b.icon === '🦁' && b.on !== false && !b.rid) {
-      polluted = true;
+    if (b.id === 'bd_theme2') {
+      has2 = true;
+      // 11 月被提前带上线那批也可能没带 sec；原封未动的才补，管理员改过的不碰。
+      if (b.rule === BADGE_RULE_THEME && b.cn === '品牌文化探索狮' && b.icon === '🦁'
+        && !b.rid && parseInt(b.n, 10) === 8 && parseInt(b.mc, 10) === 50
+        && badgeSecValid(b.sec) !== 'general') {
+        b.sec = 'general'; changed = true;
+      }
     }
   }
-  if (!polluted) return changed;
-  for (i = list.length - 1; i >= 0; i--) {
-    b = list[i];
-    if (!b) continue;
-    if (b.id === 'bd_theme2' && b.cn === '品牌文化探索狮' && b.icon === '🦁' && b.on !== false && !b.rid) {
-      list.splice(i, 1); changed = true; continue;
+  // 只在"还没有第二期"时停旧；目录已有第二期就说明换代已经发生过，别再覆盖管理员的开关。
+  if (!has2) {
+    for (i = 0; i < list.length; i++) {
+      b = list[i];
+      if (!b || b.id !== 'bd_theme1' || b.rule !== BADGE_RULE_THEME) continue;
+      if (b.cn !== '产品知识启航狮' || b.icon !== '⛵') continue;
+      if (parseInt(b.n, 10) !== 8 || parseInt(b.mc, 10) !== 50) continue;
+      if (b.rid || badgeSecValid(b.sec) || b.on === false) continue;
+      b.on = false; changed = true;
     }
-    if (b.id === 'bd_theme1' && b.cn === '产品知识启航狮' && b.icon === '⛵' && b.on === false) {
-      b.on = true; changed = true;
-    }
+    list.push(Object.assign({}, def2));
+    changed = true;
   }
   return changed;
 }
@@ -12266,7 +12277,7 @@ function raceBadgeCatalog() {
   badgePatchThemeMc(list);
   badgePatchNightN(list);
   badgePatchSplitDeptTop(list);
-  badgePatchThemeUnroll(list);
+  badgePatchThemeDecember(list);
   // 精准作答三枚：按值注入，已在册的目录（ver=时间戳）也能拿到新系列（幂等）
   badgePatchAddAcc(list);
   // 已下线的 id 一律剔掉：云端目录若还是旧版（管理员没重发布 / 旧缓存），界面也不会再画出来
