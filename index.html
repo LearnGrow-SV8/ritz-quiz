@@ -16879,7 +16879,8 @@ function renderRaceBoard() {
       var dMedal = di === 0 ? '🥇' : di === 1 ? '🥈' : di === 2 ? '🥉' : (di + 1);
       var per = dr.n ? Math.round(dr.correct / dr.n * 10) / 10 : 0;
       // 部门奖加权：名册里配了级别时，右侧主数字显示加权分（T/L/S ×1、B/A ×1.5、G ×2）；
-      // 「加权分」是小字前缀放在主数字左侧，下面一行始终显示正确率（不再被标签占用）。
+      // 「加权分」是小字前缀放在主数字左侧，下面一行始终显示正确率（不再被标签占用）；
+      // 明细行不再重复显示原始答对，避免和加权分两个数字并列造成误读。
       // 没配级别时 weighted === correct，展示与旧版完全一致。
       var hasW = (typeof dr.weighted === 'number') && Math.abs(dr.weighted - dr.correct) > 0.001;
       var bigNum = hasW ? dr.weighted : dr.correct;
@@ -16893,8 +16894,7 @@ function renderRaceBoard() {
           ? (dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + (state.lang === 'en' ? 'runs ' : '挑战 ') + dr.runs
              + ' \u00b7 ' + (state.lang === 'en' ? 'avg ' : '人均 ') + dr.avg)
           : (dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + t('race_dept_answered') + ' ' + dr.answered
-             + ' \u00b7 ' + t('race_dept_avg') + ' ' + per
-             + (hasW ? ' \u00b7 ' + (state.lang === 'en' ? 'raw ' + dr.correct : '原始 ' + dr.correct) : '')))
+             + ' \u00b7 ' + t('race_dept_avg') + ' ' + per))
         + '</div>';
       html += '</div>';
       html += '<div style="text-align:right;">';
