@@ -51,6 +51,12 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .back-btn.wide .back-label, .home-btn .back-label { font-size:13px; font-weight:600; letter-spacing:0; margin-left:3px; }
 .home-btn { background:rgba(255,255,255,0.5); border:1px solid rgba(0,0,0,0.08); color:var(--primary); height:31px; min-width:32px; padding:0 8px; border-radius:16px; font-size:14px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
 .app-header.has-back .header-logo, .app-header.has-back h1 { padding-left:4px; }
+/* 学员端页底「管理端」入口（2026-12-01）：从 banner 挪到页底，低调一行、不挡 logo。
+   仅管理员从后台切换过来、且仍是同一学员账号时由 adminConsoleEntryHtml 输出。 */
+.admin-console-footer { margin:26px 0 6px; text-align:center; }
+.admin-console-footer .acf-btn { background:none; border:1px solid var(--border); color:var(--text-light);
+  padding:7px 15px; border-radius:16px; font-size:12px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.admin-console-footer .acf-btn .acf-ico { font-size:12px; margin-right:4px; }
 /* 第二行的"我的头像"：比语言/首页按钮略大一点，✎ 角标提示可编辑 */
 .header-avatar { position:relative; flex:0 0 auto; width:36px; height:36px; margin:0; cursor:pointer; -webkit-tap-highlight-color:transparent; }
 .header-avatar .header-avatar-pen { position:absolute; right:-4px; bottom:-4px; width:15px; height:15px; box-sizing:border-box; border-radius:50%; background:#000; color:#fff; font-size:8.5px; line-height:12px; text-align:center; border:1.5px solid #fff; }
@@ -10069,6 +10075,8 @@ function doLogout() {
   }
   localStorage.removeItem('currentUser');
   state.currentUser = '';
+  // 学员退出：解绑管理员切过来时锁定的账号。换下一位学员登录就看不到「管理端」入口（2026-12-01）。
+  try { adminStudentViewClear(); } catch (eSV) {}
   state.pendingProfile = false;
   state.pendingQuickKey = '';
   state.profile = null; // do not pre-fill the NEXT login with this account's data
@@ -10684,7 +10692,6 @@ function renderHome() {
   html += '<div class="user-info-bar">';
   html += '<span class="user-name">👤 ' + escapeHtml(displayName) + '</span>';
   html += '<span class="profile-bar-btns">';
-  html += adminConsoleEntryHtml('bar');
   html += '<button class="logout-btn" onclick="navigate(\'profile\')">✏️ ' + t('profile_btn') + '</button>';
   html += '<button class="logout-btn" onclick="doLogout()">' + t('logout') + '</button>';
   html += '</span>';
@@ -22967,6 +22974,9 @@ function adminBindHardReloadKey() {
 // 管理会话不退出：管理员在后台点「学员端」切到本机学员视图，学员端再点「管理端」切回。
 // 视图标记只写本标签页 session，刷新后仍停在学员端；Ctrl+Shift+R 会连同标记一起清掉。
 var STUDENT_VIEW_KEY = '__adminStudentView';
+// 切换时锁定的学员账号：只有"管理员从后台切过来那一次"登录的账号能看到入口。
+// 学员退出 / 换账号登录都会让账号对不上，入口自动消失 —— 防学员乱点进后台（2026-12-01）。
+var STUDENT_VIEW_USER_KEY = '__adminStudentViewUser';
 function adminStudentViewMark(on) {
   try {
     if (on) sessionStorage.setItem(STUDENT_VIEW_KEY, '1');
@@ -22976,16 +22986,28 @@ function adminStudentViewMark(on) {
 function adminStudentViewPending() {
   try { return sessionStorage.getItem(STUDENT_VIEW_KEY) === '1'; } catch (e) { return false; }
 }
-// 学员端「管理端」入口：只在管理会话仍有效且当前处于学员视图时出现，普通学员看不到。
+function adminStudentViewBindUser() {
+  try { sessionStorage.setItem(STUDENT_VIEW_USER_KEY, state.currentUser || ''); } catch (e) {}
+}
+function adminStudentViewClear() {
+  try { sessionStorage.removeItem(STUDENT_VIEW_KEY); } catch (e) {}
+  try { sessionStorage.removeItem(STUDENT_VIEW_USER_KEY); } catch (e) {}
+  state.studentView = false;
+}
+// 学员端页底「管理端」入口：管理会话有效 + 处于学员视图 + 当前账号就是切换时锁定的账号。
+// 三者缺一不显示：普通学员、换账号、退出重登都看不到。放在页底不挡 banner 的 logo。
 function adminConsoleEntryHtml(kind) {
   try {
     if (!adminState.authenticated || !state.studentView) return '';
   } catch (e) { return ''; }
+  var bound = '', cur = '';
+  try { bound = sessionStorage.getItem(STUDENT_VIEW_USER_KEY) || ''; } catch (e2) {}
+  try { cur = state.currentUser || ''; } catch (e3) {}
+  if (cur !== bound) return '';
   var en = state.lang === 'en';
-  var cls = (kind === 'bar') ? 'logout-btn' : 'home-btn';
-  return '<button class="' + cls + '" onclick="adminBackToConsole()" title="'
-    + (en ? 'Back to admin console' : '返回管理后台') + '">🔐<span class="back-label">'
-    + (en ? 'Admin' : '管理端') + '</span></button>';
+  return '<div class="admin-console-footer"><button class="acf-btn" onclick="adminBackToConsole()" title="'
+    + (en ? 'Back to admin console' : '返回管理后台') + '"><span class="acf-ico">🔐</span>'
+    + (en ? 'Admin' : '管理端') + '</button></div>';
 }
 var ROUTE_RESTORABLE = {
   home: 1, lusty: 1, bank: 1, paperSelect: 1, search: 1, wrongList: 1, wrongAll: 1,
@@ -23364,7 +23386,6 @@ function renderAppHeader(opt) {
   if (showHome) {
     html += '<button class="home-btn" onclick="navHome()" title="' + t('nav_home_hint') + '" aria-label="' + t('nav_home') + '">🏠<span class="back-label">' + t('nav_home') + '</span></button>';
   }
-  html += adminConsoleEntryHtml();
   html += '</div>';
   // banner 右下角放"我的头像"（语言切换/首页按钮的下面一行）：员工在榜上看到别人
   // 都有头像，抬眼就能看到自己的 —— 带 ✎ 角标，点一下直达头像编辑页。
@@ -24678,8 +24699,7 @@ function adminLogout() {
   adminState.authenticated = false;
   adminAuthClear();
   adminRouteClear();   // 退出后不留旧页快照
-  adminStudentViewMark(false);
-  state.studentView = false;
+  adminStudentViewClear();
   state.navStack = [];
   navigate('home');
 }
@@ -24689,6 +24709,7 @@ function adminBackToStudent() {
   if (!adminState.authenticated) return;
   state.studentView = true;
   adminStudentViewMark(true);
+  adminStudentViewBindUser();  // 锁定"谁从后台切过来的"：换账号/退出后入口自动消失
   adminRouteClear();   // 后台路由不留，免得硬刷新后又从学员页跳回后台
   state.navStack = [];
   navigate('home', { replace: true, hist: 'none' });
@@ -24696,8 +24717,7 @@ function adminBackToStudent() {
 // 学员端 → 后台：同一个设备上来回切，不用重新输管理密码。
 function adminBackToConsole() {
   if (!adminState.authenticated) return;
-  state.studentView = false;
-  adminStudentViewMark(false);
+  adminStudentViewClear();
   state.navStack = [];
   navigate('adminDashboard', { replace: true, hist: 'none' });
 }
@@ -33555,6 +33575,12 @@ function render() {
     case 'myBadges': app.innerHTML = renderMyBadges(); break;
     default: app.innerHTML = renderHome();
   }
+  // 学员端页底「管理端」入口（2026-12-01）：统一挂在所有学员页面最下方，
+  // 不再进 banner / 首页用户栏，避免长串文字挡住 logo。是否显示由 adminConsoleEntryHtml 判定。
+  try {
+    var _foot = adminConsoleEntryHtml('footer');
+    if (_foot) app.insertAdjacentHTML('beforeend', _foot);
+  } catch (eFoot) {}
   // 深链可能刚把 home 改成了 race / profile：这里补记一次，刷新才知道员工
   // 其实是在答题赛页，而不是首页。
   try { routeSnapshotNow(); } catch (eSnap2) {}
@@ -33673,7 +33699,7 @@ try { routeRestoreOnBoot(); } catch (eRoute) {}
 try { adminBindHardReloadKey(); } catch (eBind) {}
 try {
   if (adminHardReloadPending()) {
-    adminAuthClear(); adminRouteClear(); adminStudentViewMark(false); state.studentView = false;
+    adminAuthClear(); adminRouteClear(); adminStudentViewClear();
     state.currentPage = 'adminLogin';
   } else if (adminStudentViewPending()) {
     state.studentView = true;   // 学员视图跨刷新保持：刷新学页面不会被管理路由拽回后台
