@@ -6715,8 +6715,8 @@ function collectSyncSnapshot() {
     // 图片本体在 Storage，这里只放"用哪张"的指针 —— 快照每 15 秒被全量拉一次，
     // 放 base64 会把榜单流量放大到不可收拾。
     av: (p.avatar || ''),
-    // Stage 10: 注册待核查标记（'reserved' = 预留工号注册，'off-roster' = 工号
-    // 不在员工名册）。管理员核实后通过 pfFix 清除。
+    // 注册待核查标记（'reserved' 预留工号 / 'off-roster' 不在名册 / 'new' 新注册）。
+    // 所有新注册都带标记；管理员核实后通过 pfFix 清除。
     needsVerify: (p.needsVerify && p.needsVerify.reason) || '',
     ts: Date.now(),
     prog: state.practiceProgress || {},
@@ -8103,9 +8103,17 @@ function nameRosterCheck(emp, typedCn, typedEn, roster) {
   }
   return 'ok-reserved'; // 名册里只有工号没姓名 = 预留给新入职员工
 }
-/// 该注册结果是否需要打「待核查」标记（随快照上报 admin 端）。
+/// 历史判定函数：只按核验结果区分两种特殊情况，注册侧已不再用它决定是否待核查。
 function nameRosterNeedsVerify(verdict) {
   return verdict === 'ok-reserved' || verdict === 'ok-off';
+}
+// 2026-12-01 用户定稿：所有新注册账号一律进「待核查」，管理端确认后才算已核实。
+// 返回值只是原因细分，不决定是否待核查：
+//   reserved = 预留工号；off-roster = 工号不在名册；new = 名称吻合或名册暂未同步。
+function regNeedsVerifyReason(verdict) {
+  if (verdict === 'ok-reserved') return 'reserved';
+  if (verdict === 'ok-off') return 'off-roster';
+  return 'new';
 }
 
 // Stage 11c: 注册核验通过后，自动用名册姓名补全/校正注册姓名。
@@ -8114,10 +8122,12 @@ function nameRosterNeedsVerify(verdict) {
 // 就是完整名字，管理员不再需要事后手动「用名册覆盖」。
 // 规则（只在 nameRosterCheck 通过之后调用，绝不放松核验本身）：
 //   · 名册是权威源：中英文名凡名册里写了的，一律以名册为准（trim 归一）；
+//     例：工号/中文名一致，英文名只填 Sam → 自动改成名册里的 Sam Zhang；
 //   · 名册只填工号的预留行 / 工号不在名册 → 无从补全，保持注册原样（进待核查）；
 //   · 本函数只改内存里的注册草稿 d，落库走原有 finishEmpLogin → syncNow 链路。
-function rosterAutofillRegName(emp, d) {
+function rosterAutofillRegName(emp, d, verdict) {
   d = d || {};
+  if (verdict && verdict.indexOf('fail-') === 0) return false;
   var r = loadNameRoster();
   var row = (r && r.rows && r.rows[normEmpNo(emp)]) || null;
   if (!row) return false;
@@ -9338,7 +9348,13 @@ function adminFixReconcile() {
   }, function () { return 0; });
 }
 // ===== Stage 10c: 注册待核查（管理员侧）=====================================
-// 预留工号注册 / 不在名册的工号注册 → 学员快照带 needsVerify 字段，这里汇总。
+// 2026-12-01：所有新注册账号都带 needsVerify 字段，这里汇总给管理员逐个核实。
+// 待核查原因文案唯一出口（reserved / off-roster / new）。
+function adminNvReasonLabel(reason, en) {
+  if (reason === 'reserved') return en ? 'Reserved ID — no name on the roster' : '预留工号注册（名册中无姓名）';
+  if (reason === 'off-roster') return en ? 'ID not on the name roster' : '工号不在员工名册中';
+  return en ? 'New registration' : '新注册';
+}
 function adminPendingVerifyStudents() {
   var recs = adminStudentRecords();
   var out = [];
@@ -9947,12 +9963,11 @@ function loginRegisterSubmit() {
   if (verdict === 'fail-exact') { loginErr(t('reg_verify_exact')); return; }
   if (verdict === 'fail-fuzzy') { loginErr(t('reg_verify_fuzzy')); return; }
   if (verdict === 'fail-need-cn') { loginErr(t('reg_verify_need_cn')); return; }
-  d.needsVerify = nameRosterNeedsVerify(verdict)
-    ? { reason: (verdict === 'ok-reserved' ? 'reserved' : 'off-roster'), ts: Date.now() }
-    : null;
+  // 2026-12-01：新注册一律待核查，管理端点「核实」后才清除标记。
+  d.needsVerify = { reason: regNeedsVerifyReason(verdict), ts: Date.now() };
   // Stage 11c: 核验通过 → 用名册姓名自动补全注册姓名（英文名缺姓等），
   // 之后 finishEmpLogin 落库的资料/快照/目录用的都是补全后的名字。
-  rosterAutofillRegName(emp, d);
+  rosterAutofillRegName(emp, d, verdict);
   state.loginBusy = true;
   render();
   // Guardrail: re-check the directory before creating anything. If the ID was
@@ -9984,7 +9999,7 @@ function loginRegisterSubmit() {
       division: divObj, dept: deptObj,
       pinHash: pinHash(emp, d.pin), pinSetAt: Date.now()
     };
-    if (d.needsVerify) p.needsVerify = d.needsVerify; // 预留/不在名册 → 随快照上报待核查
+    if (d.needsVerify) p.needsVerify = d.needsVerify; // 所有新注册 → 随快照上报待核查
     finishEmpLogin(akey, p);
   }).catch(function() {
     // The re-check could not reach the directory. Creating the account is the
@@ -9997,7 +10012,7 @@ function loginRegisterSubmit() {
     p0.cnName = d.cn; p0.enName = d.en; p0.foreignNoCn = !!d.foreign;
     p0.pinHash = pinHash(emp, d.pin);
     p0.pinSetAt = Date.now();
-    if (d.needsVerify) p0.needsVerify = d.needsVerify;
+    if (d.needsVerify) p0.needsVerify = d.needsVerify; // 断网兜底同样带待核查标记
     finishEmpLogin(akey, p0);
   });
 }
@@ -24755,8 +24770,8 @@ function adminLoginAttempt() {
       var pv0 = adminPendingVerifyStudents();
       if (pv0.length) {
         adminToast(state.lang === 'en'
-          ? '\u23f3 ' + pv0.length + ' registration(s) need verification (reserved / unlisted IDs). Open "Registrations to Verify" on the admin home.'
-          : '\u23f3 有 ' + pv0.length + ' 位新注册学员待核查（预留工号注册或不在员工名册）。请在后台首页点击「注册待核查」逐个核实。');
+          ? '\u23f3 ' + pv0.length + ' new registration(s) need verification. Open "Registrations to Verify" on the admin home.'
+          : '\u23f3 有 ' + pv0.length + ' 位新注册学员待核查。请在后台首页点击「注册待核查」逐个核实。');
       }
     } catch (e) {}
   } else {
@@ -25967,7 +25982,7 @@ function adminDashTodoHtml(m, en) {
   if (m.verifyN > 0) {
     any = true;
     h += row('<circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/>', '#A9741B', '#FDF3E3',
-      (en ? 'Registrations to verify' : '注册信息待核查'), (en ? 'name / ID mismatch' : '姓名或工号与名册不符'),
+      (en ? 'Registrations to verify' : '注册信息待核查'), (en ? 'new registrations' : '新注册待确认'),
       m.verifyN, 'navigate(\'adminVerify\')');
   }
   if (m.fixN > 0) {
@@ -26536,8 +26551,8 @@ function adminRosterPanelHtml() {
 
   // ---- 概况 ----
   html += '<div class="save-status synced">' + (en
-    ? 'The roster below IS the allow-list: only these employee IDs can register or sign in. Leave the name blank to reserve an ID for a new hire — that registration is flagged for your review.'
-    : '下面这份名册就是有效工号名单：只有名册里的工号能注册、能登录。姓名留空的工号视为新员工预留，注册后会进「待核查」提醒你确认。') + '</div>';
+    ? 'The roster below IS the allow-list: only these employee IDs can register or sign in. Every new registration is flagged for your review.'
+    : '下面这份名册就是有效工号名单：只有名册里的工号能注册、能登录。所有新注册都会进「待核查」，确认后才纳入名单。') + '</div>';
   html += '<div class="sync-note" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px;">';
   html += '<span>📋 ' + (en ? 'Roster' : '名册') + '：<b>' + (nr.ver ? (cntOk + cntDiff + cntPending + cntIdle + cntReserved) : 0) + '</b></span>';
   html += '<span>👤 ' + (en ? 'Registered' : '已注册') + '：<b>' + cntReg + '</b></span>';
@@ -26688,7 +26703,7 @@ function adminRosterPanelHtml() {
   return html;
 }
 
-// ===== Stage 10c: 注册待核查页（预留工号 / 不在名册的注册逐个人工核实）=====
+// ===== Stage 10c: 注册待核查页（所有新注册逐个人工核实）=====
 function renderAdminVerify() {
   if (!adminState.authenticated) return renderAdminLogin();
   var en = state.lang === 'en';
@@ -26704,9 +26719,7 @@ function renderAdminVerify() {
   }
   for (var i = 0; i < list.length; i++) {
     var it = list[i];
-    var why = it.reason === 'reserved'
-      ? (en ? 'Reserved ID — no name on the roster' : '预留工号注册（名册中无姓名）')
-      : (en ? 'ID not on the name roster' : '工号不在员工名册中');
+    var why = adminNvReasonLabel(it.reason, en);
     html += '<div class="stu-row" data-stu-key="' + escapeHtml(it.key) + '">';
     html += '<div class="stu-name">\u23f3 <b>' + escapeHtml(it.name) + '</b> <span style="font-weight:400;font-size:13px;color:#8a8f96;">\u00b7 ' + escapeHtml(it.emp || '\u2014') + ' \u00b7 ' + why + '</span></div>';
     html += '<div class="action-row" style="margin-top:8px;">';
