@@ -5308,6 +5308,7 @@ const state = {
   questionShownAt: null,// timestamp when the current question was first displayed
   lastExamReplay: null, // most recent finished exam snapshot for the in-page replay UI
   replayExpanded: {},   // { <sheet index>: true } — inline "查看解析" state of the replay list (in-memory only)
+  replayWrongOnly: false, // 考试回放：只看错题（本页内存态，进页重置）
   currentUser: getCurrentUser(),
   profile: null,        // {empNo, cnName, enName, division:{en,cn}, dept:{en,cn}} per employee
   wrongAnswers: {},
@@ -5321,6 +5322,7 @@ const state = {
   reviewLog: [],      // [{k:去重键, q:题号, t:时间, r:'p'|'g'|'f', s:阶, w:来源}]
   reviewStats: null,  // {rv:复习作答次数, ps:推进阶次, gr:巩固完成题数, fl:复习答错次数, ts:最近时间}
   paperSession: null, // 专项练习卷 / 错题重做的本轮会话 {kind,title,ids,total,ok,graduated,promoted}
+  paperDoneWrongOnly: false, // 本轮小结：只看错题（本页内存态，进小结重置）
   recGuards: {},      // 本轮已记账的「题号@位置」——防止重绘把错误次数/小结重复累加
   wrongTab: 'all',    // 错题本分类：'all' 全部错题 | 'due' 需要优先巩固 | 'fav' 收藏题目 | 'tag' 薄弱知识点
   wrongTag: '',       // 错题本按知识点筛选的当前标签
@@ -5375,6 +5377,8 @@ const state = {
   raceCalOpen: {},     // { 'YYYY-MM-DD|<ts>': true } 当天哪几条挑战展开了答题清单
   raceLockUntil: 0,    // 结果页"成绩保护期"截止时刻：期间只给成绩单、不渲染任何按钮
   raceLockTick: null,  // 保护期倒计时的定时器（到点自动重画结果页）
+  raceResultRevealed: false, // 结果页是否已点开「查看答案解析」
+  raceReviewWrongOnly: false, // 答题赛结果页：只看错题（本页内存态，开新一场重置）
   raceDeepLink: (function () {
     try {
       // 本次会话已经用过二维码深链 → 不再触发，即使地址栏还挂着参数。
@@ -6467,6 +6471,9 @@ var I18N = {
   rv_done_early: {cn:'今日已作答（不重复进阶）', en:'answered today'},
   rv_done_early_tip: {cn:'同一道错题每天最多推进 1 阶：今天已巩固过的题不再进阶，明天再答对即可进到下一阶（第一次答对不受此限）。', en:'Each mistake advances at most one stage per day. Questions already consolidated today will not advance again; answer them correctly tomorrow for the next stage (the first correct answer is not limited).'},
   rv_done_review: {cn:'本轮逐题解析', en:'Answers and explanations'},
+  // 逐题回顾里的「只看错题」开关：三处小结共用，按一下切换、文案跟着状态走
+  rv_only_wrong_n: {cn:'只看错题（{n}）', en:'Wrong answers only ({n})'},
+  rv_show_all: {cn:'看全部', en:'Show all'},
   rv_finish_bar_sub: {cn:'答对 {ok}/{n} · 巩固进阶 {p} 道 · 巩固完成 {g} 道', en:'{ok}/{n} correct · {p} advanced · {g} cleared'},
   rv_finish_bar_go: {cn:'查看小结', en:'See summary'},
   rv_paper_line: {cn:'答对 {ok} / {total} 道', en:'{ok} / {total} correct'},
@@ -6601,6 +6608,18 @@ function t(key) {
   var v = entry[state.lang];
   if (v === undefined || v === null) v = entry.cn;
   return (v === undefined || v === null) ? key : v;
+}
+
+// 三处逐题回顾（答题赛小结 / 本轮小结 / 考试回放）共用的「只看错题」开关。
+// 只给一颗按钮：没有错题就不显示（没东西可筛）；文案只写动作和题数，不写解释。
+function reviewWrongOnlyBtnHtml(on, n, onclick) {
+  if (!(n > 0)) return '';
+  var label = on ? t('rv_show_all') : t('rv_only_wrong_n').replace('{n}', String(n));
+  var skin = on ? 'background:#000;color:#fff;border-color:#000;'
+                : 'background:#fff;color:#000;border-color:#000;';
+  return '<button type="button" class="action-btn secondary" onclick="' + onclick + '"'
+    + ' style="flex:0 0 auto;width:auto;padding:6px 11px;font-size:12px;border-radius:999px;' + skin + '">'
+    + (on ? '↩ ' : '❌ ') + escapeHtml(label) + '</button>';
 }
 
 function setLang(lang) {
@@ -14177,6 +14196,7 @@ var RACE_RESULT_LOCK_MS = 3000;
 function raceArmResultLock() {
   state.raceLockUntil = Date.now() + RACE_RESULT_LOCK_MS;
   state.raceResultRevealed = false;
+  state.raceReviewWrongOnly = false; // 新一场从头看，不继承上一场的筛选
   if (state.raceLockTick) { clearInterval(state.raceLockTick); state.raceLockTick = null; }
   state.raceLockTick = setInterval(function () {
     var leftMs = (state.raceLockUntil || 0) - Date.now();
@@ -16631,12 +16651,23 @@ function renderRaceResult() {
   // 本次回顾只在结果页这一次可见，关掉就没了 → 给个入口去打卡日历长期留存的版本。
   html += '<button class="action-btn secondary" style="width:100%;margin-top:10px;" onclick="raceOpenCalendar()">' + t('race_cal_open') + '</button>';
   // 逐题解析下面留「再做一次」；整场一次性重做已在上方动作区（一键重做本场错题），不重复放。
-  html += '<div style="margin-top:16px;font-size:13px;font-weight:600;">📖 ' + t('race_review') + '</div>';
+  // 「只看错题」只筛这份列表：题号沿用原序号，不动动作区那颗「一键重做本场错题」。
+  var _wrongN = 0;
+  for (var _wi = 0; _wi < r.answers.length; _wi++) {
+    var _wa = r.answers[_wi];
+    if (!_wa || !_wa.ans || !_wa.ans.length) continue;
+    if (!raceGrade(r.pool[_wi], _wa.ans)) _wrongN++;
+  }
+  html += '<div style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;gap:10px;">'
+    + '<div style="font-size:13px;font-weight:600;">📖 ' + t('race_review') + '</div>'
+    + reviewWrongOnlyBtnHtml(!!state.raceReviewWrongOnly, _wrongN, 'raceToggleReviewWrongOnly()')
+    + '</div>';
   for (var i = 0; i < r.answers.length; i++) {
     var a = r.answers[i];
     if (!a || !a.ans || !a.ans.length) continue;
     var q = r.pool[i];
     var ok = raceGrade(q, a.ans);
+    if (state.raceReviewWrongOnly && ok) continue;
     html += '<div class="q-card" style="margin-top:10px;border-left:3px solid ' + (ok ? '#27ae60' : '#c0392b') + ';">';
     html += '<div style="font-size:14px;font-weight:600;">' + (i + 1) + '. ' + escapeHtml(raceQText(q)).replace(/\n/g, '<br>') + '</div>';
     html += '<div style="font-size:13px;margin-top:6px;' + (ok ? 'color:#27ae60;' : 'color:#c0392b;') + '">' + (ok ? '✓ ' : '✗ ') + escapeHtml(raceUserText(q, a.ans)) + '</div>';
@@ -16651,6 +16682,11 @@ function renderRaceResult() {
   }
   html += '</div>';
   return html;
+}
+// 答题赛小结「只看错题」：只翻本页状态，题号和成绩都不变。
+function raceToggleReviewWrongOnly() {
+  state.raceReviewWrongOnly = !state.raceReviewWrongOnly;
+  render();
 }
 // 排行榜顶部切换条：第一个是「全部板块总榜」，其后每个板块一张独立榜
 function raceBoardChip(key, label, active) {
@@ -22571,12 +22607,20 @@ function renderPaperDone() {
   html += '</div>';
   // ② 唯一出口：回错题本看这一轮把哪些题推进了 / 哪些该重练
   html += '<button class="action-btn primary" style="width:100%;margin-top:12px;" onclick="paperDoneBack()">' + escapeHtml(paperDoneBackLabel()) + '</button>';
-  // ③ 逐题解析
-  html += '<div style="margin-top:20px;font-size:13px;font-weight:600;">📖 ' + t('rv_done_review') + '</div>';
+  // ③ 逐题解析：和答题赛小结同款「只看错题」开关，题号沿用原序号
+  var _wrongN = 0;
+  for (var _wi = 0; _wi < qs.length; _wi++) {
+    if (qs[_wi] && !qIsCorrect(qs[_wi], state.selectedAnswers[_wi])) _wrongN++;
+  }
+  html += '<div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:10px;">'
+    + '<div style="font-size:13px;font-weight:600;">📖 ' + t('rv_done_review') + '</div>'
+    + reviewWrongOnlyBtnHtml(!!state.paperDoneWrongOnly, _wrongN, 'paperDoneToggleWrongOnly()')
+    + '</div>';
   for (var i = 0; i < qs.length; i++) {
     var q = qs[i];
     if (!q) continue;
     var isOk = qIsCorrect(q, state.selectedAnswers[i]);
+    if (state.paperDoneWrongOnly && isOk) continue;
     var cText = qCorrectAnswerText(q);
     var isGS = q.section_en === 'Gold Standards';
     html += '<div class="q-card" style="margin-top:10px;border-left:3px solid ' + (isOk ? '#27ae60' : '#c0392b') + ';">';
@@ -22593,7 +22637,15 @@ function renderPaperDone() {
   html += '</div>';
   return html;
 }
-function openPaperDone() { navigate('paperDone'); }
+function openPaperDone() {
+  state.paperDoneWrongOnly = false; // 每轮小结从头看，不继承上一轮的筛选
+  navigate('paperDone');
+}
+// 本轮小结「只看错题」：只翻本页状态，不动答案与对错账。
+function paperDoneToggleWrongOnly() {
+  state.paperDoneWrongOnly = !state.paperDoneWrongOnly;
+  render();
+}
 // 返回按钮文案跟入口走：从答题赛解析进来就写「返回本场解析」，从错题本进来
 // 还是「返回错题本」，其余页面一律「返回」。
 function paperDoneBackLabel() {
@@ -23889,6 +23941,7 @@ function openExamReplay() {
     return;
   }
   state.replayExpanded = {};
+  state.replayWrongOnly = false; // 每次打开回放从头看，不继承上一次的筛选
   navigate('examReplay');
 }
 function renderExamReplay() {
@@ -23931,7 +23984,13 @@ function renderExamReplay() {
   html += '</div>';
   html += '</div>';
 
-  // Per-question list
+  // Per-question list — 与答题赛小结 / 本轮小结同款「只看错题」开关
+  var _wrongN = 0;
+  for (var _wi = 0; _wi < sheet.length; _wi++) { if (!sheet[_wi] || !sheet[_wi].ok) _wrongN++; }
+  html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;">'
+    + '<div style="font-size:13px;font-weight:600;">📖 ' + t('rv_done_review') + '</div>'
+    + reviewWrongOnlyBtnHtml(!!state.replayWrongOnly, _wrongN, 'replayToggleWrongOnly()')
+    + '</div>';
   for (var i = 0; i < sheet.length; i++) {
     var row = sheet[i];
     var q = findByIdAllBanks(row.qid);
@@ -23941,6 +24000,7 @@ function renderExamReplay() {
     var ansText = row.ua == null ? t('your_answer_empty') : answerDisplayText(row.ua, q);
     var caText = row.ca && row.ca.length ? answerDisplayText(row.ca, q) : '';
     var ok = !!row.ok;
+    if (state.replayWrongOnly && ok) continue;
     // Fill questions: annotate every blank with ✓/✗ so partial credit is
     // visible at a glance (e.g. "1.白金卡 ✓  2.钛金卡 ✗  3.大使卡 ✓").
     if (q && q.type === 'fill' && Array.isArray(row.ua)) {
@@ -23984,6 +24044,11 @@ function renderExamReplay() {
   html += '<button class="action-btn nav-btn secondary" onclick="goBack()">' + t('result_back') + '</button>';
   html += '</div></div>';
   return html;
+}
+// 考试回放「只看错题」：只翻本页状态，题号和得分都不变。
+function replayToggleWrongOnly() {
+  state.replayWrongOnly = !state.replayWrongOnly;
+  render();
 }
 // Expand / collapse the inline explanation of one replay card. Held on state
 // (never persisted) so switching language mid-replay keeps the card open.
