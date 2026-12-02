@@ -14056,6 +14056,15 @@ function deptDisplayName(name) {
   if (!s) return '';
   return (state.lang === 'en') ? deptEnOf(s) : s;
 }
+// 部门排名行的部门名：英文界面照旧只显示英文；中文界面「英文名 · 中文名」。
+// 只用于部门榜展示，分组 / 比较 / 导出仍用原始中文值；查不到英文的原样返回，不重复两遍。
+function deptBoardDisplayName(name) {
+  var s = String(name || '');
+  if (!s) return '';
+  if (state.lang === 'en') return deptEnOf(s);
+  var en = deptEnOf(s);
+  return (en && en !== s) ? (en + ' \u00b7 ' + s) : s;
+}
 
 // ---- 答题 ----
 // 学员点某个板块卡片 → 二次确认（点下去立刻计时，防误触）→ 开跑
@@ -16916,7 +16925,7 @@ function renderRaceBoard() {
       html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';">';
       html += '<div style="width:32px;text-align:center;font-weight:700;color:#000;">' + dMedal + '</div>';
       html += '<div style="flex:1;min-width:0;">';
-      html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(deptDisplayName(dr.dept) || t('race_dept_unknown'))
+      html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(deptBoardDisplayName(dr.dept) || t('race_dept_unknown'))
         + (isMine ? '<span style="color:#000;font-size:12px;">' + t('race_you') + '</span>' : '') + '</div>';
       html += '<div style="font-size:12px;color:#888;">'
         + (isDays
