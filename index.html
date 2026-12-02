@@ -9158,12 +9158,26 @@ function adminRosterSearchInput(v) {
     try { if (el.setSelectionRange && el.value != null) el.setSelectionRange(el.value.length, el.value.length); } catch (e) {}
   }
 }
+// 翻页 = 新一页从头看：表格滚回第一行，并把列表带回视野（分页条在表格下方）。
+// render() 的全局滚动保持只服务于「原地编辑」，翻页是明确例外（2026-12-02）。
+function adminRosterScrollToListTop() {
+  try {
+    var tw = (typeof document.querySelector === 'function') ? document.querySelector('.stu-table-wrap') : null;
+    if (!tw) return;
+    tw.scrollTop = 0;
+    if (typeof tw.scrollIntoView === 'function') {
+      try { tw.scrollIntoView({ block: 'start' }); }
+      catch (eOpt) { tw.scrollIntoView(true); }
+    }
+  } catch (e) {}
+}
 function adminRosterPageGo(delta) {
   var p = parseInt(adminState.rosterPage || 0, 10) || 0;
   p += delta;
   if (p < 0) p = 0;
   adminState.rosterPage = p;
   render();
+  adminRosterScrollToListTop();
 }
 
 
