@@ -6023,6 +6023,7 @@ var I18N = {
   race_awd_desc_done: {cn:'已填入，发布后生效', en:'Filled in — applies after Publish'},
   race_win_tag: {cn:'当前领先', en:'Currently leading'},
   race_lead_title: {cn:'当前领先', en:'Currently leading'},
+  race_lead_board: {cn:'当前在「{b}」榜领先', en:'Currently leading on the {b} board'},
   race_lead_desc: {cn:'表示你在这张榜单上处于获奖区间：正确率达 {acc}% 及以上、且排在达标选手的前 {rate}%。榜单实时变动，最终获奖名单以赛事结束后的截榜结算为准。', en:'You are in the award zone on this leaderboard: accuracy of {acc}% or above and ranked among the top {rate}% of qualifiers. Rankings change in real time; the final winners are confirmed when the contest closes.'},
   race_vch_off: {cn:'关闭', en:'Off'},
   race_vch_to_admin: {cn:'去核销', en:'Redeem'},
@@ -15852,15 +15853,22 @@ function raceBadgeInfoShow(rawId) {
   document.body.appendChild(overlay);
 }
 // 榜单名字后面的「当前领先」小皇冠：点击弹出说明（移动端点按 / 桌面点击都触发）。
-// 纯展示、不写状态；按极简原则弹窗只显示「当前领先」，不堆说明文字。
-function raceLeadInfoShow() {
+// 纯展示、不写状态。2026-12-02 起带上获奖归属榜：总榜那行显示的是最佳成绩，皇冠属于
+// 另一张达标榜（Amanda：行内 35 题来自财务部，皇冠来自品牌与酒店知识），点开说清楚
+// 「当前在 XX 榜领先」，但不解释本行成绩 —— 名字行一个字都不加，保证不换行。
+function raceLeadInfoShow(winBoard) {
   if (typeof document === 'undefined' || !document.body || !document.body.appendChild) return;
+  var boardName = winBoard ? raceSecName(winBoard) : '';
+  var boardLine = boardName
+    ? '<div class="confirm-body" style="margin:-2px 0 10px;">' + escapeHtml(t('race_lead_board').replace('{b}', boardName)) + '</div>'
+    : '';
   var overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
   overlay.innerHTML =
     '<div class="confirm-box" style="max-width:280px;text-align:center;">' +
       '<div style="font-size:30px;line-height:1.2;margin:4px 0 8px;">👑</div>' +
       '<div class="confirm-title" style="margin-bottom:10px;">' + escapeHtml(t('race_lead_title')) + '</div>' +
+      boardLine +
       '<div class="confirm-actions"><button class="confirm-btn primary" data-act="ok">' + t('race_badge_ok') + '</button></div>' +
     '</div>';
   function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
@@ -16851,28 +16859,34 @@ function renderRaceBoard() {
   //     五张发奖榜各算各的 —— 一人可在多个榜同时高亮，避免"最佳榜在别处导致本榜没人亮"被误会。
   //  ② 皇冠 👑 = 获奖名单 V3 的最佳榜归属（raceAwardWinMapOf.byBoard[sec]），一个人只在
   //     自己成绩最好的那张榜带皇冠（内部区分用，不加文字）；其余高亮榜不带皇冠。
-  //  ③ 全部板块总榜 sec=''：高亮所有获奖者（V3 winners 全集）并显示其成绩；因总榜展示的正是
-  //     最佳成绩那条，获奖者也带皇冠。非发奖榜（hr/finance/sm/eng）、打卡天数榜不画高亮也不画皇冠。
+  //  ③ 全部板块总榜 sec=''：高亮所有获奖者（V3 winners 全集）并显示其最佳成绩，获奖者也带皇冠。
+  //     但「行内成绩」与「皇冠归属榜」可能是两条不同记录（Amanda：财务 35 题 / 品牌榜获奖）。
+  //     名字行一个字都不加（保证不跨行），皇冠点击后弹「当前在 XX 榜领先」说清归属。
   //  ④ 高亮用淡金渐变（与皇冠/奖牌同色系），本人账号仍是淡蓝底，两者一眼可分。
   //  ⑤ 发奖/券码仍走 V3 + 封顶，与榜单展示口径互不干扰。
   var awCfg = raceAwardCfgOf();
   var leadSet = null;       // 本榜达标前 30% 的可见行下标（淡蓝底高亮）
   var crownEmps = null;     // 本榜带皇冠的工号集合（V3 最佳榜归属）
   var overallEmps = null;   // 总榜高亮工号集合（V3 winners 全集）
+  var crownBoards = {};     // 工号 → 获奖归属榜 key，供皇冠点击弹窗显示
   var isAwardBoard = !!sec && RACE_RANK_SECTIONS.indexOf(sec) >= 0; // 排除 '' 汇总榜与打卡天数榜
   if (tab === 'period' && !isMoverTab && !isDays && !isDeptTab && awCfg.rankOn) {
     try {
       var _c = raceConfOf() || {};
       var _wmap = raceAwardWinMapOf(state.raceBoard || [], _c.id, awCfg);
+      var _ws = (_wmap && _wmap.winners) || [];
+      for (var _wi = 0; _wi < _ws.length; _wi++) {
+        var _w = _ws[_wi];
+        if (_w && _w.emp && _w.winBoard) crownBoards[normEmpNo(_w.emp)] = _w.winBoard;
+      }
       if (isAwardBoard) {
         leadSet = raceAwardLineOfRows(rows, awCfg).set;              // 高亮：本榜各算各的
         crownEmps = (_wmap.byBoard && _wmap.byBoard[sec]) || {};     // 皇冠：仅最佳榜
       } else if (!sec) {
         overallEmps = _wmap.keys || {};                              // 总榜：所有获奖者
-        // 总榜每行展示的正是该员工的最佳成绩（=有皇冠那条），故获奖者都带皇冠。
         crownEmps = overallEmps;
       }
-    } catch (e2w) { leadSet = null; crownEmps = null; overallEmps = null; }
+    } catch (e2w) { leadSet = null; crownEmps = null; overallEmps = null; crownBoards = {}; }
   }
   // 已经有数据就当 ready（不管状态位），避免"数据都在却被状态位挡住继续转圈"。
   var hasData = Array.isArray(state.raceBoard);
@@ -17018,9 +17032,11 @@ function renderRaceBoard() {
         ? ' <span onclick="raceTierInfoShow()" style="cursor:pointer;color:#8a5a00;font-weight:600;font-size:12px;">'
           + rw.tier.icon + ' ' + (state.lang === 'en' ? rw.tier.en : rw.tier.cn) + '</span>'
         : '';
-      // 皇冠：只标在「最佳归属榜」那一张（内部区分，无文字）；点按/点击弹「当前领先」说明。
+      // 皇冠：只标在「最佳归属榜」那一张；点按/点击弹「当前在 XX 榜领先」。
+      // 归属榜只在弹窗里出现，名字行保持原样（多一个字就可能把 badge / 段位挤到第二行）。
+      var crownSec = hasCrown ? (crownBoards[rowEmp] || (crownEmps ? sec : '')) : '';
       var winTag = hasCrown
-        ? ' <span onclick="raceLeadInfoShow()" title="' + escapeHtml(t('race_win_tag')) + '"'
+        ? ' <span onclick="raceLeadInfoShow(\'' + crownSec + '\')" title="' + escapeHtml(t('race_win_tag')) + '"'
           + ' style="vertical-align:1px;margin-left:3px;font-size:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;">👑</span>'
         : '';
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(rw.name) + (isMe ? '<span style="color:#000;font-size:12px;">' + t('race_you') + '</span>' : '') + winTag + bdgTag + tierTagHtml + '</div>';
