@@ -18596,16 +18596,17 @@ function vchPageY() {
 }
 function vchScrollState() {
   var st = { items: [], el: null, y: vchPageY(), win: true };
+  // 同时记选择器：render() 会整块换掉 app.innerHTML，旧节点引用随即失效，
+  // 还原时必须去新 DOM 里按选择器重新找到同一个滚动容器（2026-12-02 现场）。
+  function add(sel, el) { if (el) st.items.push({ sel: sel, el: el, y: el.scrollTop || 0 }); }
   try {
-    var l = document.getElementById('vchListWrap');
-    if (l) st.items.push({ el: l, y: l.scrollTop || 0 });
-    var h = document.getElementById('vchHitWrap');
-    if (h) st.items.push({ el: h, y: h.scrollTop || 0 });
+    add('#vchListWrap', document.getElementById('vchListWrap'));
+    add('#vchHitWrap', document.getElementById('vchHitWrap'));
     var a = (typeof document.querySelector === 'function') ? document.querySelector('.adm-scroll') : null;
-    if (a && a.scrollHeight > a.clientHeight + 1) st.items.push({ el: a, y: a.scrollTop || 0 });
+    if (a && a.scrollHeight > a.clientHeight + 1) add('.adm-scroll', a);
     // 学员/名册表格的行滚在 .stu-table-wrap 内部（.adm-scroll 几乎不滚）
     var tw = (typeof document.querySelector === 'function') ? document.querySelector('.stu-table-wrap') : null;
-    if (tw && tw.scrollHeight > tw.clientHeight + 1) st.items.push({ el: tw, y: tw.scrollTop || 0 });
+    if (tw && tw.scrollHeight > tw.clientHeight + 1) add('.stu-table-wrap', tw);
   } catch (e) {}
   try { st.el = document.scrollingElement || document.documentElement || null; } catch (e2) {}
   return st;
@@ -18614,8 +18615,12 @@ function vchRestoreScroll(st) {
   if (!st) return;
   try {
     for (var i = 0; i < (st.items || []).length; i++) {
-      var it = st.items[i];
-      if (it.el && Math.abs((it.el.scrollTop || 0) - it.y) > 1) it.el.scrollTop = it.y;
+      var it = st.items[i], el = it.el;
+      // 内容重建后旧节点已从文档移除 —— 优先按选择器取新节点，取不到才退回旧引用。
+      if (it.sel && typeof document.querySelector === 'function') {
+        try { var fresh = document.querySelector(it.sel); if (fresh) el = fresh; } catch (eSel) {}
+      }
+      if (el && Math.abs((el.scrollTop || 0) - it.y) > 1) el.scrollTop = it.y;
     }
   } catch (e) {}
   try {
@@ -33554,6 +33559,11 @@ function render() {
     return;
   }
   if (adminState.authenticated && !state.studentView) {
+    // 2026-12-02：管理端任何重绘（编辑资料 / 保存并同步 / 名册姓名覆盖 / 核实 / 后台重拉）
+    // 都先记下滚动位置，画完放回原处。整页 return 由 finally 兜住，不必在每个操作里各写一遍。
+    // 页面切换由 navigate() 在 render() 之后显式滚到目标位置，不会被这里覆盖。
+    var __adminScrollSnap = (typeof vchScrollState === 'function') ? vchScrollState() : null;
+    try {
     switch(state.currentPage) {
       case 'adminDashboard': app.innerHTML = adminShellHtml('adminDashboard', renderAdminDashboard()); return;
       case 'adminBankHub': app.innerHTML = adminShellHtml('adminBankHub', renderAdminBankHub()); return;
@@ -33578,6 +33588,9 @@ function render() {
       case 'adminDeptStats': app.innerHTML = adminShellHtml('adminDeptStats', renderAdminDeptStats()); return;
       case 'adminDepts': app.innerHTML = adminShellHtml('adminDepts', renderAdminDepts()); return;
       case 'adminSettings': app.innerHTML = adminShellHtml('adminSettings', renderAdminSettings()); return;
+    }
+    } finally {
+      if (__adminScrollSnap && typeof vchRestoreScroll === 'function') vchRestoreScroll(__adminScrollSnap);
     }
   }
   if (!state.currentUser) {
