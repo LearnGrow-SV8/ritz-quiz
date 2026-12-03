@@ -5798,6 +5798,7 @@ var I18N = {
   race_dept_detail_days_scope: {cn:'统计范围：本届 · 每人打卡天数', en:'Scope: This round · check-in days per person'},
   race_dept_detail_total: {cn:'合计', en:'Total'},
   race_dept_detail_runs: {cn:'挑战', en:'Runs'},
+  race_dept_detail_bank: {cn:'作答题库', en:'Quiz module'},
   race_again: {cn:'再挑战一次', en:'Try again'},
   // 三处「去酒店产品知识刷题」入口（排行榜/挑战主页/打卡日历），按语境各起一个名
   race_study_board: {cn:'想冲榜？先去题库巩固一下', en:'Want a top spot? Brush up first'},
@@ -16065,8 +16066,8 @@ function raceDeptDetailShow(rawDept, rawIsDays) {
     + '<div style="flex:1;min-width:0;">' + escapeHtml(t('race_name')) + '</div>'
     + (isDays
       ? '<div style="width:44px;text-align:right;">' + escapeHtml(t('race_board_days')) + '</div><div style="width:44px;text-align:right;">' + escapeHtml(t('race_dept_detail_runs')) + '</div>'
-      : '<div style="width:60px;text-align:right;line-height:1.25;">' + (en ? 'Correct<br>Answered' : escapeHtml(t('race_correct_n')) + '<br>' + escapeHtml(t('race_answered_n'))) + '</div>'
-        + '<div style="width:92px;text-align:right;">' + escapeHtml(t('race_tag_bank')) + '</div>'
+      : '<div style="width:60px;text-align:right;line-height:1.25;">' + (en ? 'Correct<br>/Answered' : escapeHtml(t('race_correct_n')) + '<br>/' + escapeHtml(t('race_answered_n'))) + '</div>'
+        + '<div style="width:92px;text-align:right;">' + escapeHtml(t('race_dept_detail_bank')) + '</div>'
         + '<div style="width:44px;text-align:right;">' + escapeHtml(t('race_accuracy')) + '</div>')
     + '</div>';
   for (var i = 0; i < d.rows.length; i++) {
@@ -16077,7 +16078,7 @@ function raceDeptDetailShow(rawDept, rawIsDays) {
       + '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#000;">' + escapeHtml(r.name) + (mine ? '<span style="color:#000;font-size:11px;">' + escapeHtml(t('race_you')) + '</span>' : '') + '</div>'
       + (isDays
         ? '<div style="width:44px;text-align:right;color:#000;font-weight:600;">' + r.days + '</div><div style="width:44px;text-align:right;color:#888;">' + r.runs + '</div>'
-        : '<div style="width:60px;text-align:right;color:#000;font-weight:600;">' + r.correct + '/' + r.answered + '</div>'
+        : '<div style="width:60px;text-align:right;color:#000;">' + r.correct + '/' + r.answered + '</div>'
           + '<div style="width:92px;text-align:right;color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(raceSecName(r.section)) + '</div>'
           + '<div style="width:44px;text-align:right;color:#888;">' + r.acc + '%</div>')
       + '</div>';
