@@ -230,6 +230,12 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .race-hero-title-row { display:flex; align-items:flex-start; gap:8px; margin-top:10px; }
 .race-hero-title { flex:1 1 auto; min-width:0; font-size:20px; font-weight:700; line-height:1.32;
   letter-spacing:.3px; color:#0E2545; word-break:break-word; }
+/* 赛事标题即排行榜快速通道（2026-12-03）：文字/外观不变，只补手型 + 一个不占版面的小箭头 */
+.race-hero-title-btn { font-family:inherit; padding:0; border:0; background:transparent;
+  text-align:left; cursor:pointer; -webkit-appearance:none; appearance:none; }
+.race-hero-title-go { margin-left:4px; font-size:.75em; color:rgba(0,0,0,.32); }
+.race-hero-title-btn:hover .race-hero-title-go,
+.race-hero-title-btn:focus-visible .race-hero-title-go { color:#000; }
 /* 奖项说明入口（2026-11-18）：收在状态胶囊下方标题行的右侧留白里，不另起一行占版面 */
 .race-hero-award-btn { flex:0 0 auto; margin-top:3px; padding:3px 9px; border:1px solid #C7DDF3;
   border-radius:20px; background:#fff; color:#000; font-size:10.5px; font-weight:600;
@@ -6115,6 +6121,7 @@ var I18N = {
   race_theme_kicker: {cn:'本期限定徽章', en:'This round only'},
   race_theme_got: {cn:'已获得', en:'earned'},
   race_hero_kicker: {cn:'本期赛事', en:'Season'},
+  race_hero_board_tip: {cn:'点击查看排行榜', en:'Open leaderboard'},
   race_hero_section: {cn:'参赛板块', en:'Module'},
   race_hero_pool: {cn:'题目池', en:'Question pool'},
   race_hero_sub_choice: {cn:'每轮任选一个板块开赛，各板块相互独立、均可分别挑战', en:'Pick a module each round · all modules are independently playable'},
@@ -15650,7 +15657,11 @@ function raceHeroCardHtml(c, st, mode) {
   }
   html += '</div>';
   html += '<div class="race-hero-title-row">';
-  html += '<div class="race-hero-title">' + escapeHtml(raceTitleOf(conf, en)) + '</div>';
+  // 标题即排行榜快速通道（2026-12-03）：不再多占一行放按钮，点标题直达榜单；
+  // 悬停 tooltip 才说明去处，常驻只有一个小箭头（极简文案原则）。
+  html += '<button type="button" class="race-hero-title race-hero-title-btn" onclick="raceOpenBoard()"'
+    + ' title="' + escapeHtml(t('race_hero_board_tip')) + '">'
+    + escapeHtml(raceTitleOf(conf, en)) + '<span class="race-hero-title-go">›</span></button>';
   // 奖项说明入口：塞在状态胶囊下方标题行的右侧留白，不另起一行（极简文案原则）
   html += '<button type="button" class="race-hero-award-btn" onclick="raceAwardInfoShow()"'
     + ' title="' + escapeHtml(en ? 'Awards & redemption rules' : '奖项设置与兑奖说明') + '">'
