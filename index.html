@@ -236,6 +236,12 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .race-hero-title-go { margin-left:4px; font-size:.75em; color:rgba(0,0,0,.32); }
 .race-hero-title-btn:hover .race-hero-title-go,
 .race-hero-title-btn:focus-visible .race-hero-title-go { color:#000; }
+/* 排行榜题库标签即同题库快速通道（2026-12-03）：外观不变，只补手型与悬停反馈 */
+.race-board-bank-go { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.race-board-bank-go:hover, .race-board-bank-go:focus-visible { text-decoration:underline; }
+.race-board-bank-go .bank-go-arrow { color:rgba(0,0,0,.32); margin-left:2px; }
+.race-board-bank-go:hover .bank-go-arrow,
+.race-board-bank-go:focus-visible .bank-go-arrow { color:#000; }
 /* 奖项说明入口（2026-11-18）：收在状态胶囊下方标题行的右侧留白里，不另起一行占版面 */
 .race-hero-award-btn { flex:0 0 auto; margin-top:3px; padding:3px 9px; border:1px solid #C7DDF3;
   border-radius:20px; background:#fff; color:#000; font-size:10.5px; font-weight:600;
@@ -5882,6 +5888,7 @@ var I18N = {
   race_unit_correct: {cn:'\u9898', en:'correct'},
   race_board_sec: {cn:'\u677f\u5757', en:'Module'},
   race_tag_bank: {cn:'题库', en:'Question bank'},
+  race_bank_challenge_tip: {cn:'用同一题库挑战', en:'Try the same question bank'},
   dash_session: {cn:'场次', en:'Session'},
   dash_all_sessions: {cn:'全部场次', en:'All sessions'},
   dash_session_pick: {cn:'具体场次（某一次发布）', en:'Specific session (one published round)'},
@@ -17214,6 +17221,10 @@ function renderRaceBoard() {
     }
   } else {
     var me = String(state.currentUser || '');
+    // 排行榜的「题库 · XX」即同题库快速通道：只在赛事进行中给点击，
+    // 否则赛后点了只会弹一句提示，不如保持纯文字。
+    var bankConfNow = raceConfOf();
+    var bankRaceOpen = !!(bankConfNow && raceStateOf(bankConfNow) === 'open');
     var myKey = '';
     // empKeyFor() 不传参数时恒返回 ''（normEmpNo(undefined)=''）——「（我）」高亮
     // 从来没生效过。改用账户行键的规范化入口，工号键 / 老格式键都能对上。
@@ -17292,9 +17303,19 @@ function renderRaceBoard() {
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(rw.name) + (isMe ? '<span style="color:#000;font-size:12px;">' + t('race_you') + '</span>' : '') + winTag + bdgTag + tierTagHtml + '</div>';
       var deptTagHtml = '<span style="color:#888;font-size:12px;">'
         + escapeHtml(deptDisplayName(raceDeptPersonLabel(rw.div, rw.dept))) + '</span>';
+      // 题库标签即「用同一题库挑战」的入口（2026-12-03）：直接复用首页
+      // raceBegin(sec) 的确认弹窗与开赛链路，不另写一套。未开放 / 旧数据保持纯文字。
+      var bankSec = (bankRaceOpen && !isDays && !isMoverTab && rw.section && !sec
+        && raceAllowed(bankConfNow, rw.section)) ? rw.section : '';
       var secTagHtml = (!isDays && !isMoverTab && rw.section && !sec)
-        ? '<span style="color:#c8cdd3;margin:0 3px;">\uff5c</span><span style="color:#888;font-size:12px;">'
-          + raceSecIcon(rw.section) + ' ' + escapeHtml(t('race_tag_bank')) + ' \u00b7 ' + escapeHtml(raceSecName(rw.section)) + '</span>'
+        ? '<span style="color:#c8cdd3;margin:0 3px;">\uff5c</span>'
+          + (bankSec
+            ? '<span class="race-board-bank-go" onclick="raceBegin(\'' + escapeHtml(bankSec) + '\')"'
+              + ' title="' + escapeHtml(t('race_bank_challenge_tip')) + '" style="color:#888;font-size:12px;">'
+              + raceSecIcon(bankSec) + ' ' + escapeHtml(t('race_tag_bank')) + ' \u00b7 ' + escapeHtml(raceSecName(bankSec))
+              + '<span class="bank-go-arrow">\u203a</span></span>'
+            : '<span style="color:#888;font-size:12px;">'
+              + raceSecIcon(rw.section) + ' ' + escapeHtml(t('race_tag_bank')) + ' \u00b7 ' + escapeHtml(raceSecName(rw.section)) + '</span>')
         : '';
       var runsTagHtml = isDays
         ? '<span style="color:#c8cdd3;margin:0 3px;">\uff5c</span><span style="color:#888;font-size:12px;">' + (state.lang === 'en' ? 'runs ' : '挑战 ') + rw.runs + '</span>'
