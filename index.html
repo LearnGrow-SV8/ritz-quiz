@@ -16077,10 +16077,7 @@ function raceDeptDetailShow(rawDept, rawIsDays) {
       + '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#000;">' + escapeHtml(r.name) + (mine ? '<span style="color:#000;font-size:11px;">' + escapeHtml(t('race_you')) + '</span>' : '') + '</div>'
       + (isDays
         ? '<div style="width:44px;text-align:right;color:#000;font-weight:600;">' + r.days + '</div><div style="width:44px;text-align:right;color:#888;">' + r.runs + '</div>'
-        : '<div style="width:60px;text-align:right;line-height:1.25;">'
-            + '<div style="color:#000;font-weight:600;">' + r.correct + '</div>'
-            + '<div style="color:#888;font-size:11px;">/' + r.answered + '</div>'
-          + '</div>'
+        : '<div style="width:60px;text-align:right;color:#000;font-weight:600;">' + r.correct + '/' + r.answered + '</div>'
           + '<div style="width:92px;text-align:right;color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(raceSecName(r.section)) + '</div>'
           + '<div style="width:44px;text-align:right;color:#888;">' + r.acc + '%</div>')
       + '</div>';
