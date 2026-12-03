@@ -1184,6 +1184,11 @@ tr:hover .ap-rowact, .ap-q-item:hover .ap-rowact, .admin-q-item:hover .ap-rowact
 .adm-content table.stu-table { width:100%; border-collapse:collapse; font-size:13px; }
 .adm-content .stu-table thead th { text-align:left; font-size:11.5px; font-weight:600; color:var(--a-i3);
   padding:11px 14px; background:#FAFBFC; border-bottom:1px solid var(--a-line); white-space:nowrap; }
+/* 表头内嵌筛选下拉：与工具条共用状态，窄列里不挤掉列宽拖动手柄 */
+.adm-content .stu-table thead th select.col-filter { display:block; width:100%; max-width:calc(100% - 12px); box-sizing:border-box;
+  margin-top:5px; padding:3px 5px; font-size:11px; font-weight:400; font-family:inherit; color:var(--a-i2);
+  border:1px solid var(--a-line); border-radius:6px; background:#fff; outline:none; }
+.adm-content .stu-table thead th select.col-filter:focus { border-color:var(--a-blue-d,#8FB8E4); }
 .adm-content .stu-table tbody td { padding:11px 14px; border-bottom:1px solid var(--a-line2); vertical-align:middle; color:var(--a-i2); }
 /* 列宽拖动（2026-11-12 用户反馈）：fixed 布局下列宽变窄时，单元格内容必须跟着收缩，
    否则 input 按默认 177px 宽溢出、和右邻列叠在一起。 */
@@ -5478,6 +5483,10 @@ var adminState = {
   studentListLastKey: '',
   adminEmpQuery: '',   // Stage 9: name → employee-ID lookup / list filter box
   rosterQuery: '',     // 有效工号名单里的搜索词
+  rosterFilter: 'all', // 学员管理分类：all/reg/pending/diff/idle/reserved/left/off
+  rosterDept: 'all',   // 部门筛选：all / div:一级部门 / dep:一级 · 二级
+  rosterLv: 'all',     // 级别筛选：all / T/L/S/B/A/G（只在所选部门内取值）
+  rosterPage: 0,
   rosterFetched: false,// 有效工号名单是否已从云端拉过一次
   reportFilter: 'open', // 'open' | 'all' — error report filter
   cloudStatus: '',     // '' | 'loading' | 'ok' | 'error' — last cloud fetch state
@@ -5784,6 +5793,11 @@ var I18N = {
   race_dept_answered: {cn:'共答', en:'answered'},
   race_dept_avg: {cn:'人均答对', en:'avg correct'},
   race_dept_unknown: {cn:'未填写部门', en:'No department'},
+  race_dept_detail: {cn:'部门明细', en:'Team details'},
+  race_dept_detail_scope: {cn:'统计范围：本届 · 每人只计最佳一条', en:'Scope: This round · best attempt per person'},
+  race_dept_detail_days_scope: {cn:'统计范围：本届 · 每人打卡天数', en:'Scope: This round · check-in days per person'},
+  race_dept_detail_total: {cn:'合计', en:'Total'},
+  race_dept_detail_runs: {cn:'挑战', en:'Runs'},
   race_again: {cn:'再挑战一次', en:'Try again'},
   // 三处「去酒店产品知识刷题」入口（排行榜/挑战主页/打卡日历），按语境各起一个名
   race_study_board: {cn:'想冲榜？先去题库巩固一下', en:'Want a top spot? Brush up first'},
@@ -8483,6 +8497,88 @@ function adminRosterRowStatus(row) {
   if (verdict === 'ok-exact' || verdict === 'ok-fuzzy') return 'ok';
   return 'diff';
 }
+// 分类唯一出口（2026-12-03）：一个工号只落一个类目。
+// 「已注册」= 状态一致且在职在册；离职 / 不在名册 / 被拦截只留在各自类目。
+function adminRosterBucketOf(row) {
+  var st = adminRosterRowStatus(row);
+  if (row.off && nameRosterReasonOf(row.emp) === 'left') return 'left';
+  if (row.off) return 'off';
+  if (st === 'diff' || st === 'pending' || st === 'reserved' || st === 'idle') return st;
+  return 'reg';
+}
+// 部门筛选值：div:一级部门 / dep:一级 · 二级（与名单里显示的写法一致）
+function adminRosterDeptOf(row) {
+  if (!row || !row.reg) return '';
+  var d = String(row.reg.div || ''), s = String(row.reg.dept || '');
+  return d + (s ? ' · ' + s : '');
+}
+function adminRosterDeptFilterMatch(row, val) {
+  if (!val || val === 'all') return true;
+  if (!row || !row.reg) return false;
+  var div = String(row.reg.div || '');
+  var full = adminRosterDeptOf(row);
+  if (val.indexOf('dep:') === 0) return full === val.slice(4);
+  if (val.indexOf('div:') === 0) return div === val.slice(4);
+  return div === val; // 兼容早期只存一级部门的值
+}
+function adminRosterDeptOptions(all) {
+  var divs = {}, fulls = {}, out = [];
+  for (var i = 0; i < all.length; i++) {
+    var r = all[i].reg;
+    if (!r) continue;
+    var d = String(r.div || ''), s = String(r.dept || '');
+    if (d && !divs[d]) { divs[d] = true; out.push({ v: 'div:' + d, label: d, nested: false }); }
+    var f = d + (s ? ' · ' + s : '');
+    if (f && !fulls[f]) { fulls[f] = true; out.push({ v: 'dep:' + f, label: f, nested: !!s }); }
+  }
+  try {
+    var dd = (typeof loadDeptDirLocal === 'function') ? loadDeptDirLocal() : null;
+    var list = (dd && dd.depts) || dd || [];
+    for (var j = 0; j < list.length; j++) {
+      var nm = (typeof list[j] === 'string') ? list[j] : (list[j] && list[j].cn);
+      if (nm && !divs[nm]) { divs[nm] = true; out.push({ v: 'div:' + nm, label: nm, nested: false }); }
+    }
+  } catch (eDd) {}
+  out.sort(function (a, b) {
+    if (a.nested !== b.nested) return a.nested ? 1 : -1;
+    return a.label < b.label ? -1 : (a.label > b.label ? 1 : 0);
+  });
+  return out;
+}
+function adminRosterLvLabel(k, en) {
+  var CN = { T: '实习生', L: '正式工', S: '主管', B: '经理', A: '经理', G: '总监' };
+  k = normRaceLv(k);
+  return k ? (k + ' · ' + (en ? (RACE_LV_EN[k] || k) : CN[k])) : '';
+}
+function adminRosterLvOptions(all, deptVal) {
+  var hit = {}, out = [];
+  for (var i = 0; i < all.length; i++) {
+    if (!all[i].reg || !adminRosterDeptFilterMatch(all[i], deptVal)) continue;
+    var lv = normRaceLv(all[i].rosterLv);
+    if (lv) hit[lv] = true;
+  }
+  for (var j = 0; j < RACE_LV_KEYS.length; j++) if (hit[RACE_LV_KEYS[j]]) out.push(RACE_LV_KEYS[j]);
+  return out;
+}
+function adminRosterDeptSelectHtml(opts, cur, style, cls) {
+  var en = state.lang === 'en';
+  var h = '<select' + (cls ? ' class="' + cls + '"' : '') + (style ? ' style="' + style + '"' : '') + ' onchange="adminRosterDeptFilter(this.value)">';
+  h += '<option value="all"' + (cur === 'all' ? ' selected' : '') + '>' + (en ? 'All departments' : '全部部门') + '</option>';
+  for (var i = 0; i < opts.length; i++) {
+    h += '<option value="' + escapeHtml(opts[i].v) + '"' + (cur === opts[i].v ? ' selected' : '') + '>'
+      + escapeHtml((opts[i].nested ? '　' : '') + opts[i].label) + '</option>';
+  }
+  return h + '</select>';
+}
+function adminRosterLvFilterHtml(opts, cur, cls) {
+  var en = state.lang === 'en';
+  var h = '<select' + (cls ? ' class="' + cls + '"' : '') + ' onchange="adminRosterLvFilter(this.value)" title="' + (en ? 'Filter by level' : '按级别筛选') + '">';
+  h += '<option value="all"' + (cur === 'all' ? ' selected' : '') + '>' + (en ? 'All levels' : '全部级别') + '</option>';
+  for (var i = 0; i < opts.length; i++) {
+    h += '<option value="' + opts[i] + '"' + (cur === opts[i] ? ' selected' : '') + '>' + escapeHtml(adminRosterLvLabel(opts[i], en)) + '</option>';
+  }
+  return h + '</select>';
+}
 var ROSTER_PAGE_SIZE = 40;
 function adminRosterStatusChip(st) {
   var en = state.lang === 'en';
@@ -8586,21 +8682,15 @@ function adminRosterConfirmImport() {
 // 🔴 英文全称统一取 RACE_LV_EN（2026-11-18 用户指定），中文标签不动。
 function adminRosterLvSelect(emp, lv, en) {
   var W = RACE_LV_WEIGHT;
-  var CN = { T: '实习生', L: '正式工', S: '主管', B: '经理', A: '经理', G: '总监' };
-  var lbl = {};
-  for (var i = 0; i < RACE_LV_KEYS.length; i++) {
-    var k = RACE_LV_KEYS[i];
-    lbl[k] = k + ' · ' + (en ? RACE_LV_EN[k] : CN[k]) + ' ×' + W[k];
-  }
   var cur = normRaceLv(lv);
   // 英文全称较长，收起时会截断；title 让鼠标悬停可读完整标签（展开时选项本来就完整）
-  var h = '<select title="' + escapeHtml(cur ? lbl[cur] : (en ? '— none —' : '— 未设 —')) + '"'
+  var h = '<select title="' + escapeHtml(cur ? (adminRosterLvLabel(cur, en) + ' ×' + W[cur]) : (en ? '— none —' : '— 未设 —')) + '"'
     + ' onchange="adminRosterRowEdit(\'' + jsKey(emp) + '\',\'lv\',this.value)" style="padding:4px 6px;font-size:12px;border:1px solid var(--a-line2);border-radius:6px;max-width:120px;'
     + (cur ? '' : 'color:#8a8f96;') + '">';
   h += '<option value=""' + (cur ? '' : ' selected') + '>' + (en ? '— none —' : '— 未设 —') + '</option>';
   for (var i = 0; i < RACE_LV_KEYS.length; i++) {
     var k = RACE_LV_KEYS[i];
-    h += '<option value="' + k + '"' + (cur === k ? ' selected' : '') + '>' + escapeHtml(lbl[k]) + '</option>';
+    h += '<option value="' + k + '"' + (cur === k ? ' selected' : '') + '>' + escapeHtml(adminRosterLvLabel(k, en) + ' ×' + W[k]) + '</option>';
   }
   h += '</select>';
   return h;
@@ -9158,6 +9248,29 @@ function adminRosterSearchInput(v) {
     try { el.focus(); } catch (e) {}
     try { if (el.setSelectionRange && el.value != null) el.setSelectionRange(el.value.length, el.value.length); } catch (e) {}
   }
+}
+// 部门筛选：换部门后如果级别在新部门里不存在，级别自动回「全部」。
+function adminRosterDeptFilter(v) {
+  adminState.rosterDept = String(v == null ? 'all' : v);
+  var lv = String(adminState.rosterLv || 'all');
+  if (lv !== 'all' && adminRosterLvOptions(adminRosterTableData(), adminState.rosterDept).indexOf(lv) < 0) {
+    adminState.rosterLv = 'all';
+  }
+  adminState.rosterPage = 0;
+  render();
+}
+function adminRosterLvFilter(v) {
+  adminState.rosterLv = String(v == null ? 'all' : v);
+  adminState.rosterPage = 0;
+  render();
+}
+// 一键撤销 = 部门 / 级别 / 搜索全清，当前类目 chip 不变（「显示全部该类目名单」）。
+function adminRosterFilterReset() {
+  adminState.rosterDept = 'all';
+  adminState.rosterLv = 'all';
+  adminState.rosterQuery = '';
+  adminState.rosterPage = 0;
+  render();
 }
 // 翻页 = 新一页从头看：表格滚回第一行，并把列表带回视野（分页条在表格下方）。
 // render() 的全局滚动保持只服务于「原地编辑」，翻页是明确例外（2026-12-02）。
@@ -14866,6 +14979,55 @@ function raceDeptDaysMode() {
   var c = raceConfOf();
   return (c && c.deptDaysMode === 'avg') ? 'avg' : 'sum';
 }
+// 学员端「部门明细」：点部门行看这个部门分是怎么来的。
+// 口径与两张部门榜完全同源（raceRoundEntryOf / raceDeptDaysRowsFrom），只读不写。
+// 明细只取学员看得懂的原始项：姓名 · 答对/作答 · 题库 · 正确率；不含级别与加权分。
+function raceDeptDetailRows(dept, isDays) {
+  dept = String(dept || '');
+  var c = raceConfOf() || {};
+  var rid = c.id || '';
+  var sec = isDays ? '' : (state.raceBoardSec || '');
+  var out = [];
+  var list = state.raceBoard || [];
+  for (var i = 0; i < list.length; i++) {
+    var raw = list[i];
+    var race = raceRecordOf(raw);
+    if (!race) continue;
+    if (raceDeptUnitOfRow(raw, race) !== dept) continue;
+    var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
+    var name = raceRowNameOf(raw, race);
+    if (isDays) {
+      var d = raceDaysCount(race, rid || '');
+      if (!d) continue;
+      out.push({ key: key, name: name, days: d, runs: raceDaysRuns(race, rid || '') });
+    } else {
+      var e = raceRoundEntryOf(race, rid, sec);
+      if (!e) continue;
+      out.push({ key: key, name: name, correct: e.correct || 0, answered: e.answered || 0,
+        acc: e.acc || 0, section: e.section || sec || 'all', ts: e.ts || 0 });
+    }
+  }
+  out.sort(function (a, b) {
+    if (isDays) {
+      if (b.days !== a.days) return b.days - a.days;
+      if (b.runs !== a.runs) return b.runs - a.runs;
+      return String(a.name) < String(b.name) ? -1 : 1;
+    }
+    if (b.correct !== a.correct) return b.correct - a.correct;
+    if (b.acc !== a.acc) return b.acc - a.acc;
+    return (a.ts || 0) - (b.ts || 0);
+  });
+  var sum = { n: out.length, correct: 0, answered: 0, days: 0, runs: 0, acc: 0, avg: 0 };
+  for (var j = 0; j < out.length; j++) {
+    sum.correct += out[j].correct || 0;
+    sum.answered += out[j].answered || 0;
+    sum.days += out[j].days || 0;
+    sum.runs += out[j].runs || 0;
+  }
+  sum.acc = sum.answered ? Math.round(sum.correct / sum.answered * 1000) / 10 : 0;
+  sum.avg = sum.n ? Math.round(sum.days / sum.n * 10) / 10 : 0;
+  return { rows: out, sum: sum };
+}
 
 // ===== A3 段位（2026-11-03）=====
 // 按**历届累计打卡天数**升级，跟分数无关：让不刷高分但天天来的人也有身份感。
@@ -15871,6 +16033,63 @@ function raceLeadInfoShow(winBoard) {
       boardLine +
       '<div class="confirm-actions"><button class="confirm-btn primary" data-act="ok">' + t('race_badge_ok') + '</button></div>' +
     '</div>';
+  function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+  overlay.querySelector('[data-act="ok"]').onclick = close;
+  overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+  document.body.appendChild(overlay);
+}
+// 部门排名行点开 → 学员明细弹窗。纯展示：不写 state、不走 render()，
+// 所以不会重建榜单、不会把页面滚回顶部（和徽章/皇冠弹窗同一套机制）。
+// 明细只列原始答对项，不出现级别/加权分，也不解释加权计算规则。
+function raceDeptDetailShow(rawDept, rawIsDays) {
+  var dept = '';
+  try { dept = decodeURIComponent(String(rawDept == null ? '' : rawDept)); } catch (e) { dept = String(rawDept || ''); }
+  var isDays = String(rawIsDays) === '1';
+  if (typeof document === 'undefined' || !document.body || !document.body.appendChild) return;
+  var d = raceDeptDetailRows(dept, isDays);
+  var en = state.lang === 'en';
+  var myKey = '';
+  try {
+    myKey = (typeof accountRowKeyForUser === 'function')
+      ? accountRowKeyForUser(String(state.currentUser || ''), state.profile || {})
+      : String(state.currentUser || '');
+  } catch (e) { myKey = String(state.currentUser || ''); }
+  var h = '<div class="confirm-box" style="max-width:440px;padding:18px;">';
+  h += '<div class="confirm-title" style="margin-bottom:3px;">' + escapeHtml(deptBoardDisplayName(dept) || t('race_board_dept')) + '</div>';
+  h += '<div style="font-size:11px;color:#999;margin-bottom:10px;">' + escapeHtml(t(isDays ? 'race_dept_detail_days_scope' : 'race_dept_detail_scope')) + '</div>';
+  h += '<div style="max-height:56vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid #e9edf1;border-radius:8px;">';
+  h += '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:#f7f9fb;border-bottom:1px solid #e9edf1;font-size:11px;color:#888;">'
+    + '<div style="flex:1;min-width:0;">' + escapeHtml(t('race_name')) + '</div>'
+    + (isDays
+      ? '<div style="width:54px;text-align:right;">' + escapeHtml(t('race_board_days')) + '</div><div style="width:54px;text-align:right;">' + escapeHtml(t('race_dept_detail_runs')) + '</div>'
+      : '<div style="width:82px;text-align:right;">' + escapeHtml(t('race_correct_n')) + '/' + escapeHtml(t('race_answered_n')) + '</div>'
+        + '<div style="width:96px;text-align:right;">' + escapeHtml(t('race_tag_bank')) + '</div>'
+        + '<div style="width:48px;text-align:right;">' + escapeHtml(t('race_accuracy')) + '</div>')
+    + '</div>';
+  for (var i = 0; i < d.rows.length; i++) {
+    var r = d.rows[i];
+    var mine = !!(myKey && r.key === myKey);
+    h += '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #f1f3f5;font-size:12.5px;background:' + (mine ? '#eef4fa' : '#fff') + ';">'
+      + '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#000;">' + escapeHtml(r.name) + (mine ? '<span style="color:#000;font-size:11px;">' + escapeHtml(t('race_you')) + '</span>' : '') + '</div>'
+      + (isDays
+        ? '<div style="width:54px;text-align:right;color:#000;font-weight:600;">' + r.days + '</div><div style="width:54px;text-align:right;color:#888;">' + r.runs + '</div>'
+        : '<div style="width:82px;text-align:right;color:#000;font-weight:600;">' + r.correct + '/' + r.answered + '</div>'
+          + '<div style="width:96px;text-align:right;color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(raceSecName(r.section)) + '</div>'
+          + '<div style="width:48px;text-align:right;color:#888;">' + r.acc + '%</div>')
+      + '</div>';
+  }
+  h += '</div>';
+  h += '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:11.5px;color:#888;">'
+    + '<span>' + escapeHtml(t('race_dept_detail_total')) + ' \u00b7 ' + d.sum.n + ' ' + escapeHtml(t('race_dept_people')) + '</span>'
+    + '<span>' + (isDays
+      ? d.sum.days + ' ' + escapeHtml(t('race_board_days')) + ' \u00b7 ' + (en ? 'avg ' : '人均 ') + d.sum.avg
+      : d.sum.correct + ' ' + escapeHtml(t('race_correct_n')) + ' \u00b7 ' + d.sum.acc + '%')
+    + '</span></div>';
+  h += '<div class="confirm-actions"><button class="confirm-btn primary" data-act="ok">' + escapeHtml(t('race_badge_ok')) + '</button></div>';
+  h += '</div>';
+  var overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = h;
   function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
   overlay.querySelector('[data-act="ok"]').onclick = close;
   overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
@@ -16936,11 +17155,12 @@ function renderRaceBoard() {
       // 没配级别时 weighted === correct，展示与旧版完全一致。
       var hasW = (typeof dr.weighted === 'number') && Math.abs(dr.weighted - dr.correct) > 0.001;
       var bigNum = hasW ? dr.weighted : dr.correct;
-      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';">';
+      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';cursor:pointer;-webkit-tap-highlight-color:transparent;" onclick="raceDeptDetailShow(\'' + encodeURIComponent(String(dr.dept || '')) + '\',\'' + (isDays ? '1' : '0') + '\')">';
       html += '<div style="width:32px;text-align:center;font-weight:700;color:#000;">' + dMedal + '</div>';
       html += '<div style="flex:1;min-width:0;">';
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(deptBoardDisplayName(dr.dept) || t('race_dept_unknown'))
-        + (isMine ? '<span style="color:#000;font-size:12px;">' + t('race_you') + '</span>' : '') + '</div>';
+        + '<span style="color:#bbb;font-weight:400;margin-left:4px;">\u203a</span>'
+        + (isMine ? '<span style="color:#000;font-size:12px;">' + escapeHtml(t('race_you')) + '</span>' : '') + '</div>';
       html += '<div style="font-size:12px;color:#888;">'
         + (isDays
           ? (dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + (state.lang === 'en' ? 'runs ' : '挑战 ') + dr.runs
@@ -29527,17 +29747,12 @@ function adminUnifiedRosterHtml(statusLine, en) {
   }
   var nr = loadNameRoster();
   var all = adminRosterTableData();
-  var cntReg = 0, cntDiff = 0, cntPending = 0, cntOff = 0, cntLeft = 0, cntReserved = 0, cntIdle = 0;
+  // 计数与列表共用 adminRosterBucketOf：一个工号只进一个类目，数字与内容一致。
+  var cnt = { reg: 0, diff: 0, pending: 0, idle: 0, reserved: 0, left: 0, off: 0 };
   for (var i0 = 0; i0 < all.length; i0++) {
-    var st0 = adminRosterRowStatus(all[i0]);
-    if (all[i0].off && nameRosterReasonOf(all[i0].emp) === 'left') { cntLeft++; continue; }
-    if (st0 === 'diff') cntDiff++;
-    else if (st0 === 'pending') cntPending++;
-    else if (st0 === 'off') cntOff++;
-    else if (st0 === 'reserved') cntReserved++;
-    else cntIdle++;
+    var bk = adminRosterBucketOf(all[i0]);
+    if (cnt[bk] != null) cnt[bk]++;
   }
-  for (var i0b = 0; i0b < all.length; i0b++) if (all[i0b].reg) cntReg++;
 
   html += '<div class="stu-pin" id="stuPin">';
   html += '<div class="sync-note">' + statusLine + '</div>';
@@ -29548,42 +29763,28 @@ function adminUnifiedRosterHtml(statusLine, en) {
   var q = String(adminState.rosterQuery || '').trim().toLowerCase();
   var filt = String(adminState.rosterFilter || 'all');
   var deptFilt = String(adminState.rosterDept || 'all');
-  // 部门选项来自注册快照 + 部门目录
-  var deptSet = {}, deptOpts = [];
-  for (var d0 = 0; d0 < all.length; d0++) {
-    var dv = all[d0].reg && all[d0].reg.div;
-    if (dv && !deptSet[dv]) { deptSet[dv] = true; deptOpts.push(dv); }
-  }
-  try {
-    var dd = (typeof loadDeptDirLocal === 'function') ? loadDeptDirLocal() : null;
-    var dList = (dd && dd.depts) || dd || [];
-    for (var d1 = 0; d1 < dList.length; d1++) {
-      var nm = (typeof dList[d1] === 'string') ? dList[d1] : (dList[d1] && dList[d1].cn);
-      if (nm && !deptSet[nm]) { deptSet[nm] = true; deptOpts.push(nm); }
-    }
-  } catch (eDd) {}
-  deptOpts.sort();
+  var lvFilt = String(adminState.rosterLv || 'all');
+  var deptOpts = adminRosterDeptOptions(all);
+  var lvOpts = adminRosterLvOptions(all, deptFilt);
+  // 换了部门后原来选的级别可能不存在 → 回到「全部级别」，避免出现空名单却看不出原因。
+  if (lvFilt !== 'all' && lvOpts.indexOf(lvFilt) < 0) { lvFilt = 'all'; adminState.rosterLv = 'all'; }
 
   html += '<div class="stu-toolbar">';
   html += '<input type="text" id="rosterSearch" value="' + escapeHtml(adminState.rosterQuery || '') + '" placeholder="' + (en ? 'Search ID / name' : '搜索工号或姓名') + '" maxlength="24" autocomplete="off" oninput="adminRosterSearchInput(this.value)">';
-  html += '<select onchange="adminState.rosterDept=this.value;adminState.rosterPage=0;render()" style="flex:0 0 auto;max-width:220px;padding:9px 10px;font-size:13px;border:1px solid var(--a-line2);border-radius:8px;background:#fff;">';
-  html += '<option value="all"' + (deptFilt === 'all' ? ' selected' : '') + '>' + (en ? 'All departments' : '全部部门') + '</option>';
-  for (var d2 = 0; d2 < deptOpts.length; d2++) {
-    html += '<option value="' + escapeHtml(deptOpts[d2]) + '"' + (deptFilt === deptOpts[d2] ? ' selected' : '') + '>' + escapeHtml(deptOpts[d2]) + '</option>';
-  }
-  html += '</select>';
+  html += adminRosterDeptSelectHtml(deptOpts, deptFilt, 'flex:0 0 auto;max-width:220px;padding:9px 10px;font-size:13px;border:1px solid var(--a-line2);border-radius:8px;background:#fff;', '');
+  html += '<button class="admin-mini-btn" onclick="adminRosterFilterReset()" title="' + (en ? 'Clear department / level / search, keep the current category' : '撤销部门、级别与搜索筛选，保留当前类目') + '">↺ ' + (en ? 'Reset filters' : '重置筛选') + '</button>';
   html += '<span class="st-count">📋 ' + (nr.ver ? (all.length) : 0) + (en ? ' IDs' : ' 个工号') + '</span>';
   html += '</div>';
   html += '<div class="tab-bar" style="margin-top:8px;">';
   var chips = [
     ['all', (en ? 'All' : '全部')],
-    ['reg', (en ? 'Registered' : '已注册') + ' ' + cntReg],
-    ['pending', (en ? 'To verify' : '待核查') + ' ' + cntPending],
-    ['diff', (en ? 'Name differs' : '姓名不符') + ' ' + cntDiff],
-    ['idle', (en ? 'Not registered' : '未注册') + ' ' + cntIdle],
-    ['reserved', (en ? 'Reserved' : '预留工号') + ' ' + cntReserved],
-    ['left', (en ? 'Left' : '已离职') + ' ' + cntLeft],
-    ['off', (en ? 'Blocked' : '被拦截') + ' ' + cntOff]
+    ['reg', (en ? 'Registered' : '已注册') + ' ' + cnt.reg],
+    ['pending', (en ? 'To verify' : '待核查') + ' ' + cnt.pending],
+    ['diff', (en ? 'Name differs' : '姓名不符') + ' ' + cnt.diff],
+    ['idle', (en ? 'Not registered' : '未注册') + ' ' + cnt.idle],
+    ['reserved', (en ? 'Reserved' : '预留工号') + ' ' + cnt.reserved],
+    ['left', (en ? 'Left' : '已离职') + ' ' + cnt.left],
+    ['off', (en ? 'Blocked' : '被拦截') + ' ' + cnt.off]
   ];
   for (var c1 = 0; c1 < chips.length; c1++) {
     html += '<div class="chip ' + (filt === chips[c1][0] ? 'active' : '') + '" onclick="adminState.rosterFilter=\'' + chips[c1][0] + '\';adminState.rosterPage=0;render()">' + chips[c1][1] + '</div>';
@@ -29597,21 +29798,9 @@ function adminUnifiedRosterHtml(statusLine, en) {
   var shown = [];
   for (var i1 = 0; i1 < all.length; i1++) {
     var row = all[i1];
-    var st = adminRosterRowStatus(row);
-    var isLeft = !!row.off && nameRosterReasonOf(row.emp) === 'left';
-    if (filt !== 'all') {
-      if (filt === 'reg' && !row.reg) continue;
-      if (filt === 'diff' && st !== 'diff') continue;
-      if (filt === 'pending' && st !== 'pending') continue;
-      if (filt === 'idle' && st !== 'idle') continue;
-      if (filt === 'reserved' && st !== 'reserved') continue;
-      if (filt === 'off' && st !== 'off') continue;
-      if (filt === 'left' && !isLeft) continue;
-    }
-    if (deptFilt !== 'all') {
-      var rdv = row.reg && row.reg.div ? row.reg.div : '';
-      if (rdv !== deptFilt) continue;
-    }
+    if (filt !== 'all' && adminRosterBucketOf(row) !== filt) continue;
+    if (!adminRosterDeptFilterMatch(row, deptFilt)) continue;
+    if (lvFilt !== 'all' && normRaceLv(row.rosterLv) !== lvFilt) continue;
     if (q) {
       var hay = [row.emp, row.rosterCn, row.rosterEn, row.reg ? row.reg.cn : '', row.reg ? row.reg.en : ''].join(' ').toLowerCase();
       if (hay.indexOf(q) < 0) continue;
@@ -29656,7 +29845,10 @@ function adminUnifiedRosterHtml(statusLine, en) {
       (en ? 'Actions' : '操作')
     ];
     for (var thi = 0; thi < thLabels.length; thi++) {
-      html += '<th' + (thi === thLabels.length - 1 ? ' style="text-align:right;"' : '') + '>' + thLabels[thi]
+      // 级别 / 部门表头内嵌筛选下拉（2026-12-03 用户指定位置），与工具条共用同一状态。
+      var thFilter = thi === 3 ? adminRosterLvFilterHtml(lvOpts, lvFilt, 'col-filter')
+        : (thi === 5 ? adminRosterDeptSelectHtml(deptOpts, deptFilt, '', 'col-filter') : '');
+      html += '<th' + (thi === thLabels.length - 1 ? ' style="text-align:right;"' : '') + '>' + thLabels[thi] + thFilter
         + '<span class="col-grip" title="' + (en ? 'Drag to resize column' : '拖动调整列宽') + '" onmousedown="adminColGrip(event,' + thi + ')"></span></th>';
     }
     html += '</tr></thead><tbody>';
