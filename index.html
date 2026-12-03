@@ -16044,9 +16044,11 @@ function raceLeadInfoShow(winBoard) {
 // 部门排名行点开 → 学员明细弹窗。纯展示：不写 state、不走 render()，
 // 所以不会重建榜单、不会把页面滚回顶部（和徽章/皇冠弹窗同一套机制）。
 // 明细只列原始答对项，不出现级别/加权分，也不解释加权计算规则。
-function raceDeptDetailShow(rawDept, rawIsDays) {
+function raceDeptDetailShow(rawDept, rawIsDays, rawRank) {
   var dept = '';
   try { dept = decodeURIComponent(String(rawDept == null ? '' : rawDept)); } catch (e) { dept = String(rawDept || ''); }
+  var rank = '';
+  try { rank = decodeURIComponent(String(rawRank == null ? '' : rawRank)); } catch (e) { rank = String(rawRank || ''); }
   var isDays = String(rawIsDays) === '1';
   if (typeof document === 'undefined' || !document.body || !document.body.appendChild) return;
   var d = raceDeptDetailRows(dept, isDays);
@@ -16058,7 +16060,7 @@ function raceDeptDetailShow(rawDept, rawIsDays) {
       : String(state.currentUser || '');
   } catch (e) { myKey = String(state.currentUser || ''); }
   var h = '<div class="confirm-box" style="max-width:440px;padding:18px;">';
-  h += '<div class="confirm-title" style="margin-bottom:3px;">' + escapeHtml(deptBoardDisplayName(dept) || t('race_board_dept')) + '</div>';
+  h += '<div class="confirm-title" style="margin-bottom:3px;">' + (rank ? escapeHtml(rank) + ' ' : '') + escapeHtml(deptBoardDisplayName(dept) || t('race_board_dept')) + '</div>';
   h += '<div style="font-size:11px;color:#999;margin-bottom:10px;">' + escapeHtml(t(isDays ? 'race_dept_detail_days_scope' : 'race_dept_detail_scope')) + '</div>';
   h += '<div style="max-height:56vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid #e9edf1;border-radius:8px;">';
   h += '<div style="display:flex;align-items:center;gap:6px;padding:7px 10px;background:#f7f9fb;border-bottom:1px solid #e9edf1;font-size:11px;color:#888;">'
@@ -17162,7 +17164,7 @@ function renderRaceBoard() {
       // 没配级别时 weighted === correct，展示与旧版完全一致。
       var hasW = (typeof dr.weighted === 'number') && Math.abs(dr.weighted - dr.correct) > 0.001;
       var bigNum = hasW ? dr.weighted : dr.correct;
-      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';cursor:pointer;-webkit-tap-highlight-color:transparent;" onclick="raceDeptDetailShow(\'' + encodeURIComponent(String(dr.dept || '')) + '\',\'' + (isDays ? '1' : '0') + '\')">';
+      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';cursor:pointer;-webkit-tap-highlight-color:transparent;" onclick="raceDeptDetailShow(\'' + encodeURIComponent(String(dr.dept || '')) + '\',\'' + (isDays ? '1' : '0') + '\',\'' + encodeURIComponent(String(dMedal)) + '\')">';
       html += '<div style="width:32px;text-align:center;font-weight:700;color:#000;">' + dMedal + '</div>';
       html += '<div style="flex:1;min-width:0;">';
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(deptBoardDisplayName(dr.dept) || t('race_dept_unknown'))
