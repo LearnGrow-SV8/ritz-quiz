@@ -5794,7 +5794,7 @@ var I18N = {
   race_dept_avg: {cn:'人均答对', en:'avg correct'},
   race_dept_unknown: {cn:'未填写部门', en:'No department'},
   race_dept_detail: {cn:'部门明细', en:'Team details'},
-  race_dept_detail_scope: {cn:'统计范围：本届 · 每人只计最佳一条', en:'Scope: This round · best attempt per person'},
+  race_dept_detail_scope: {cn:'统计范围：本届 · 每人只统计最佳的一条作答记录', en:'Scope: This round · best single attempt per person'},
   race_dept_detail_days_scope: {cn:'统计范围：本届 · 每人打卡天数', en:'Scope: This round · check-in days per person'},
   race_dept_detail_total: {cn:'合计', en:'Total'},
   race_dept_detail_runs: {cn:'挑战', en:'Runs'},
@@ -6165,6 +6165,8 @@ var I18N = {
   race_admin_report: {cn:'📊 生成本期战报', en:'📊 Build round report'},
   race_admin_report_hint: {cn:'生成一段可直接转发到部门群的文字战报（部门排名 + 打卡榜 + 参与率）。', en:'Generate a share-ready text report (department ranking + check-in days + participation rate) to paste into group chats.'},
   race_admin_report_copy: {cn:'📋 复制战报', en:'📋 Copy report'},
+  race_admin_report_tab_wx: {cn:'微信版', en:'WeChat'},
+  race_admin_report_tab_mail: {cn:'邮件双语版', en:'Bilingual email'},
   race_admin_report_copied: {cn:'已复制，去粘贴吧。', en:'Copied \u2014 paste it into your group chat.'},
   race_admin_report_empty: {cn:'本期还没有成绩，先让学员答一轮。', en:'No scores this round yet.'},
   // A2 进步之星（2026-11-03）
@@ -16058,24 +16060,29 @@ function raceDeptDetailShow(rawDept, rawIsDays) {
   h += '<div class="confirm-title" style="margin-bottom:3px;">' + escapeHtml(deptBoardDisplayName(dept) || t('race_board_dept')) + '</div>';
   h += '<div style="font-size:11px;color:#999;margin-bottom:10px;">' + escapeHtml(t(isDays ? 'race_dept_detail_days_scope' : 'race_dept_detail_scope')) + '</div>';
   h += '<div style="max-height:56vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid #e9edf1;border-radius:8px;">';
-  h += '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:#f7f9fb;border-bottom:1px solid #e9edf1;font-size:11px;color:#888;">'
+  h += '<div style="display:flex;align-items:center;gap:6px;padding:7px 10px;background:#f7f9fb;border-bottom:1px solid #e9edf1;font-size:11px;color:#888;">'
+    + '<div style="width:22px;text-align:center;">#</div>'
     + '<div style="flex:1;min-width:0;">' + escapeHtml(t('race_name')) + '</div>'
     + (isDays
-      ? '<div style="width:54px;text-align:right;">' + escapeHtml(t('race_board_days')) + '</div><div style="width:54px;text-align:right;">' + escapeHtml(t('race_dept_detail_runs')) + '</div>'
-      : '<div style="width:82px;text-align:right;">' + escapeHtml(t('race_correct_n')) + '/' + escapeHtml(t('race_answered_n')) + '</div>'
-        + '<div style="width:96px;text-align:right;">' + escapeHtml(t('race_tag_bank')) + '</div>'
-        + '<div style="width:48px;text-align:right;">' + escapeHtml(t('race_accuracy')) + '</div>')
+      ? '<div style="width:44px;text-align:right;">' + escapeHtml(t('race_board_days')) + '</div><div style="width:44px;text-align:right;">' + escapeHtml(t('race_dept_detail_runs')) + '</div>'
+      : '<div style="width:60px;text-align:right;line-height:1.25;">' + (en ? 'Correct<br>Answered' : escapeHtml(t('race_correct_n')) + '<br>' + escapeHtml(t('race_answered_n'))) + '</div>'
+        + '<div style="width:92px;text-align:right;">' + escapeHtml(t('race_tag_bank')) + '</div>'
+        + '<div style="width:44px;text-align:right;">' + escapeHtml(t('race_accuracy')) + '</div>')
     + '</div>';
   for (var i = 0; i < d.rows.length; i++) {
     var r = d.rows[i];
     var mine = !!(myKey && r.key === myKey);
-    h += '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #f1f3f5;font-size:12.5px;background:' + (mine ? '#eef4fa' : '#fff') + ';">'
+    h += '<div style="display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid #f1f3f5;font-size:12.5px;background:' + (mine ? '#eef4fa' : '#fff') + ';">'
+      + '<div style="width:22px;text-align:center;color:' + (i < 3 ? '#000' : '#aaa') + ';font-weight:' + (i < 3 ? '700' : '400') + ';">' + (i + 1) + '</div>'
       + '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#000;">' + escapeHtml(r.name) + (mine ? '<span style="color:#000;font-size:11px;">' + escapeHtml(t('race_you')) + '</span>' : '') + '</div>'
       + (isDays
-        ? '<div style="width:54px;text-align:right;color:#000;font-weight:600;">' + r.days + '</div><div style="width:54px;text-align:right;color:#888;">' + r.runs + '</div>'
-        : '<div style="width:82px;text-align:right;color:#000;font-weight:600;">' + r.correct + '/' + r.answered + '</div>'
-          + '<div style="width:96px;text-align:right;color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(raceSecName(r.section)) + '</div>'
-          + '<div style="width:48px;text-align:right;color:#888;">' + r.acc + '%</div>')
+        ? '<div style="width:44px;text-align:right;color:#000;font-weight:600;">' + r.days + '</div><div style="width:44px;text-align:right;color:#888;">' + r.runs + '</div>'
+        : '<div style="width:60px;text-align:right;line-height:1.25;">'
+            + '<div style="color:#000;font-weight:600;">' + r.correct + '</div>'
+            + '<div style="color:#888;font-size:11px;">/' + r.answered + '</div>'
+          + '</div>'
+          + '<div style="width:92px;text-align:right;color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(raceSecName(r.section)) + '</div>'
+          + '<div style="width:44px;text-align:right;color:#888;">' + r.acc + '%</div>')
       + '</div>';
   }
   h += '</div>';
@@ -16083,7 +16090,7 @@ function raceDeptDetailShow(rawDept, rawIsDays) {
     + '<span>' + escapeHtml(t('race_dept_detail_total')) + ' \u00b7 ' + d.sum.n + ' ' + escapeHtml(t('race_dept_people')) + '</span>'
     + '<span>' + (isDays
       ? d.sum.days + ' ' + escapeHtml(t('race_board_days')) + ' \u00b7 ' + (en ? 'avg ' : '人均 ') + d.sum.avg
-      : d.sum.correct + ' ' + escapeHtml(t('race_correct_n')) + ' \u00b7 ' + d.sum.acc + '%')
+      : d.sum.correct + ' ' + escapeHtml(t('race_correct_n')) + ' \u00b7 ' + d.sum.acc + '% ' + escapeHtml(t('race_accuracy')))
     + '</span></div>';
   h += '<div class="confirm-actions"><button class="confirm-btn primary" data-act="ok">' + escapeHtml(t('race_badge_ok')) + '</button></div>';
   h += '</div>';
@@ -18068,7 +18075,11 @@ function renderAdminRace() {
   // B1 部门战报（2026-11-03）：生成一段可直接转发部门群的文字战报
   html += '<button class="action-btn secondary" style="width:100%;margin-top:10px;" onclick="adminRaceReport()">📊 ' + t('race_admin_report') + '</button>';
   html += '<div id="raceReportBox" style="display:none;margin-top:10px;">';
-  html += '<textarea id="raceReportText" readonly style="width:100%;box-sizing:border-box;height:240px;padding:10px;border:1px solid #d8dee4;border-radius:8px;font-size:12px;line-height:1.7;"></textarea>';
+  html += '<div class="rv-seg">'
+    + '<button id="raceReportTabWx" class="seg active" onclick="adminRaceReportSwitch(\'wx\')">' + t('race_admin_report_tab_wx') + '</button>'
+    + '<button id="raceReportTabMail" class="seg" onclick="adminRaceReportSwitch(\'mail\')">' + t('race_admin_report_tab_mail') + '</button>'
+    + '</div>';
+  html += '<textarea id="raceReportText" readonly style="width:100%;box-sizing:border-box;height:260px;padding:10px;border:1px solid #d8dee4;border-radius:8px;font-size:12px;line-height:1.7;"></textarea>';
   html += '<button class="action-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRaceReportCopy()">📋 ' + t('race_admin_report_copy') + '</button>';
   html += '</div>';
   html += '<div style="font-size:12px;color:#888;margin-top:6px;line-height:1.5;">'
@@ -20145,70 +20156,141 @@ function raceCsvDownload(text, name) {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   try { setTimeout(function () { URL.revokeObjectURL(a.href); }, 500); } catch (e) {}
 }
-// ===== B1 部门战报（2026-11-03）=====
-// 生成一段**可直接转发部门群**的文字战报：部门排名（带参与率）+ 部门打卡榜 +
-// 个人之星 + 进步之星。口径全部复用排行榜的纯函数，跟学员端看到的永远一致。
+// ===== B1 部门战报（2026-11-03；2026-12-03 双格式改版）=====
+// 同一份数据，两种出口：
+//   wx   = 微信版：纯中文、只留部门前三 + 本期之星 + 打卡 + 进步，一屏读完
+//   mail = 邮件双语版：中英逐行对照，部门全量 + 参与率 + 打卡 + 进步
+// 🔴 部门排名必须与部门奖同源：raceDeptAggRowsFrom 第 4 参传 rosterLvOf，
+//    否则加权分退化为原始答对数（2026-12-03 修的就是这个 bug）。
+var RACE_REPORT_MODE = 'wx';
+var raceReportTextCache = null;
+function raceReportNameOf(r, en) {
+  if (!r) return '';
+  return en ? (r.en || r.cn || r.name || '') : (r.cn || r.en || r.name || '');
+}
+function raceReportMedal(i) {
+  return i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
+}
+// 纯函数：d = {titleCn,titleEn,window,depts,star,days,movers}
+function raceReportTextOf(d, mode) {
+  var mail = mode === 'mail', L = [], i, row;
+  d = d || {};
+  var depts = d.depts || [], days = d.days || [], movers = d.movers || [];
+  L.push(mail
+    ? '⚡ ' + (d.titleCn || '限时答题赛') + ' · 部门战报 / ' + (d.titleEn || 'Speed Quiz') + ' — Department Report'
+    : '⚡ ' + (d.titleCn || '限时答题赛') + ' · 部门战报');
+  if (mail) L.push('统计范围：本届赛事' + (d.window ? '（' + d.window + '）' : '') + ' / Scope: this round');
+  if (depts.length) {
+    var weighted = !!depts[0].w;
+    L.push('');
+    L.push(mail
+      ? '🏆 部门排名（' + (weighted ? '加权分' : '答对合计') + '） / Department ranking (' + (weighted ? 'weighted score' : 'total correct') + ')'
+      : '🏆 部门排名前三（' + (weighted ? '加权分' : '答对合计') + '）');
+    var take = mail ? depts.length : 3;
+    for (i = 0; i < depts.length && i < take; i++) {
+      row = depts[i];
+      var unitCn = row.w ? '加权分' : '答对', unitEn = row.w ? 'pts (weighted)' : 'correct';
+      if (mail) {
+        L.push((i + 1) + '. ' + row.deptCn + ' — ' + row.score + ' ' + unitCn + ' · ' + row.n + ' 人 · 参与率 ' + row.rate + '%');
+        L.push('   ' + row.deptEn + ' — ' + row.score + ' ' + unitEn + ' · ' + row.n + (row.n === 1 ? ' player' : ' players') + ' · joined ' + row.rate + '%');
+      } else {
+        L.push(raceReportMedal(i) + ' ' + row.deptCn + ' ' + row.score + ' 分');
+      }
+    }
+  }
+  if (d.star) {
+    L.push('');
+    if (mail) {
+      L.push('🌟 本期之星：' + raceReportNameOf(d.star, false) + '（' + d.star.deptCn + '）' + d.star.correct + ' 题 · 正确率 ' + d.star.acc + '%');
+      L.push('   Round star: ' + raceReportNameOf(d.star, true) + ' (' + d.star.deptEn + '), ' + d.star.correct + ' correct · ' + d.star.acc + '% accuracy');
+    } else {
+      L.push('🌟 本期之星：' + raceReportNameOf(d.star, false) + ' ' + d.star.correct + ' 题 · ' + d.star.acc + '%');
+    }
+  }
+  if (days.length) {
+    if (mail) {
+      L.push('');
+      L.push('📅 部门打卡 / Check-in days by department');
+      for (i = 0; i < days.length; i++) {
+        row = days[i];
+        L.push((i + 1) + '. ' + row.deptCn + ' — ' + row.value + ' 天 · ' + row.n + ' 人');
+        L.push('   ' + row.deptEn + ' — ' + row.value + (row.value === 1 ? ' day' : ' days') + ' · ' + row.n + (row.n === 1 ? ' player' : ' players'));
+      }
+    } else {
+      var dt = [];
+      for (i = 0; i < days.length && i < 3; i++) dt.push(days[i].deptCn + ' ' + days[i].value + '天');
+      L.push('📅 打卡天数榜：' + dt.join(' · '));
+    }
+  }
+  if (movers.length) {
+    if (mail) {
+      L.push('');
+      L.push('📈 进步之星 / Top movers');
+      for (i = 0; i < movers.length && i < 3; i++) {
+        row = movers[i];
+        L.push((i + 1) + '. ' + raceReportNameOf(row, false) + ' +' + row.gain + ' 题（' + row.prev + ' → ' + row.correct + '）');
+        L.push('   ' + raceReportNameOf(row, true) + ' +' + row.gain + ' correct (' + row.prev + ' → ' + row.correct + ')');
+      }
+    } else {
+      var mt = [];
+      for (i = 0; i < movers.length && i < 3; i++) mt.push(raceReportNameOf(movers[i], false) + ' +' + movers[i].gain + '题');
+      L.push('📈 进步：' + mt.join(' · '));
+    }
+  }
+  return L.join('\n');
+}
 function adminRaceReport() {
   var c = raceConfOf();
   if (!c) { adminToast(t('race_no_conf')); return; }
   if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbListSnapshots !== 'function') { adminToast(t('race_admin_no_scores')); return; }
-  var isEn = state.lang === 'en';
-  var medal = function (i) { return i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'; };
   var after = function (rows) {
     rows = raceBoardRosterFilter(typeof sbSnapshotRecordList === 'function' ? sbSnapshotRecordList(rows) : []);
     var rid = c.id;
-    var box = document.getElementById('raceReportBox');
     var ta = document.getElementById('raceReportText');
     if (!ta) return;
-    var dAll = raceDeptAggRowsFrom(rows, '', rid);
+    var dAll = raceDeptAggRowsFrom(rows, '', rid, rosterLvOf);
     var rate = racePartRateFrom(rows, rid), rateMap = {};
     for (var i = 0; i < rate.length; i++) rateMap[rate[i].dept] = rate[i].rate;
     var dDays = raceDeptDaysRowsFrom(rows, rid, raceDeptDaysMode());
     var all = raceBoardRowsFrom(rows, 'period', '', rid);
     var movers = raceMoverRowsFrom(rows, rid);
     if (!all.length && !dDays.length) { adminToast(t('race_admin_report_empty')); return; }
-    var L = [];
-    L.push('⚡ ' + (c.title || (isEn ? 'Speed Quiz' : '限时答题赛')) + (isEn ? ' — Department Report' : ' · 部门战报'));
-    L.push('🗓 ' + new Date().toLocaleString(isEn ? 'en-US' : 'zh-CN'));
-    if (all.length) {
-      L.push('');
-      L.push(isEn ? '🏆 Department ranking (total correct)' : '🏆 部门排名（答对合计）');
-      for (var d = 0; d < dAll.length; d++) {
-        var dp = dAll[d];
-        var per = dp.n ? Math.round(dp.correct / dp.n * 10) / 10 : 0;
-        L.push(medal(d) + ' ' + (isEn ? deptDisplayName(dp.dept) : dp.dept)
-          + ' — ' + dp.correct + (isEn ? ' pts' : ' 分')
-          + '（' + dp.n + (isEn ? ' players · avg ' : ' 人 · 人均 ') + per
-          + (rateMap[dp.dept] != null ? (isEn ? ' · joined ' : ' · 参与率 ') + rateMap[dp.dept] + '%' : '') + '）');
-      }
-      var top1 = all[0];
-      L.push('');
-      L.push('🌟 ' + (isEn ? 'Round star' : '本期之星') + '：' + top1.name
-        + '（' + (isEn ? deptDisplayName(raceDeptPersonLabel(top1.div, top1.dept)) : raceDeptPersonLabel(top1.div, top1.dept))
-        + ' · ' + top1.correct + (isEn ? ' correct · ' : ' 题 · 准确率 ') + top1.acc + '%）');
+    var depts = [], days = [];
+    for (i = 0; i < dAll.length; i++) {
+      var dp = dAll[i], hasW = Math.abs(dp.weighted - dp.correct) > 0.001;
+      depts.push({
+        deptCn: dp.dept, deptEn: deptEnOf(dp.dept), n: dp.n, correct: dp.correct,
+        score: hasW ? dp.weighted : dp.correct, w: hasW,
+        rate: rateMap[dp.dept] != null ? rateMap[dp.dept] : 0
+      });
     }
-    if (dDays.length) {
-      L.push('');
-      L.push(isEn ? '📅 Check-in days by department' : '📅 部门打卡天数榜');
-      for (var k = 0; k < dDays.length; k++) {
-        var dd = dDays[k];
-        L.push(medal(k) + ' ' + (isEn ? deptDisplayName(dd.dept) : dd.dept)
-          + ' — ' + (raceDeptDaysMode() === 'avg' ? (isEn ? 'avg ' : '人均 ') + dd.avg : dd.days + (isEn ? ' days' : ' 天'))
-          + '（' + dd.n + (isEn ? ' players' : ' 人') + '）');
-      }
+    for (i = 0; i < dDays.length; i++) {
+      days.push({ deptCn: dDays[i].dept, deptEn: deptEnOf(dDays[i].dept), n: dDays[i].n,
+        value: raceDeptDaysMode() === 'avg' ? dDays[i].avg : dDays[i].days });
     }
-    if (movers.length) {
-      L.push('');
-      L.push(isEn ? '📈 Top movers (vs own all-time best)' : '📈 进步之星（比自己的历届最佳）');
-      for (var m = 0; m < movers.length && m < 3; m++) {
-        var mv = movers[m];
-        L.push(medal(m) + ' ' + mv.name + ' +' + mv.gain + '（' + mv.prev + ' → ' + mv.correct + '）');
-      }
+    var top1 = all[0], star = null;
+    if (top1) {
+      var pl = raceDeptPersonLabel(top1.div, top1.dept);
+      star = { cn: top1.cn || top1.name, en: top1.en || top1.name,
+        deptCn: pl, deptEn: deptEnOf(pl), correct: top1.correct, acc: top1.acc };
     }
-    ta.value = L.join('\n');
+    var d = { titleCn: c.title || '限时答题赛', titleEn: c.titleEn || 'Speed Quiz',
+      window: raceFmtWindow(c), depts: depts, star: star, days: days, movers: movers };
+    raceReportTextCache = { wx: raceReportTextOf(d, 'wx'), mail: raceReportTextOf(d, 'mail') };
+    var box = document.getElementById('raceReportBox');
+    adminRaceReportSwitch(RACE_REPORT_MODE);
     if (box) box.style.display = 'block';
   };
   sbListSnapshots(0, true).then(after, function () { adminToast(t('race_admin_no_scores')); });
+}
+function adminRaceReportSwitch(mode) {
+  RACE_REPORT_MODE = (mode === 'mail') ? 'mail' : 'wx';
+  var ta = document.getElementById('raceReportText');
+  var w = document.getElementById('raceReportTabWx');
+  var m = document.getElementById('raceReportTabMail');
+  if (w) w.className = 'seg' + (RACE_REPORT_MODE === 'wx' ? ' active' : '');
+  if (m) m.className = 'seg' + (RACE_REPORT_MODE === 'mail' ? ' active' : '');
+  if (ta && raceReportTextCache) ta.value = raceReportTextCache[RACE_REPORT_MODE] || '';
 }
 function adminRaceReportCopy() {
   var ta = document.getElementById('raceReportText');
