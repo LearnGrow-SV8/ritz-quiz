@@ -6282,6 +6282,8 @@ var I18N = {
   race_mk_mod_review: {cn:'本轮逐题回顾', en:'Question review'},
   // 2026-11-10 零作答拦截 + 日历明细删除 + 重做状态
   race_zero_skip: {cn:'本次未作答，未计入学习记录。', en:'No questions answered \u2014 not counted in your record.'},
+  race_spam_banner: {cn:'成绩无效', en:'Attempt not counted'},
+  race_spam_skip: {cn:'本次作答过快且正确率偏低，判定为无效成绩，不计入学习记录与排行榜。', en:'Answered too quickly with low accuracy \u2014 this attempt is not counted in your record or the leaderboard.'},
   race_cal_del: {cn:'删除', en:'Delete'},
   race_cal_del_confirm: {cn:'统计范围：仅删除这一条挑战记录，当天打卡次数随之减 1；若这天不再有任何打卡，当天打卡记录会一并移除。已获得的徽章与历史最佳成绩不受影响。确定删除？', en:'Only this run will be removed and the day\u2019s check-in count drops by 1; if no run remains that day, the check-in itself is removed. Earned badges and personal-best records are not affected. Delete?'},
   rv_cal_mastered: {cn:'✓ 已巩固完成', en:'✓ Cleared'},
@@ -6505,9 +6507,22 @@ var I18N = {
   rv_done_early: {cn:'今日已作答（不重复进阶）', en:'answered today'},
   rv_done_early_tip: {cn:'同一道错题每天最多推进 1 阶：今天已巩固过的题不再进阶，明天再答对即可进到下一阶（第一次答对不受此限）。', en:'Each mistake advances at most one stage per day. Questions already consolidated today will not advance again; answer them correctly tomorrow for the next stage (the first correct answer is not limited).'},
   rv_done_review: {cn:'本轮逐题解析', en:'Answers and explanations'},
+  // 相关题目（2026-12-04）：本轮小结 / 答题赛成绩单 / 考试回放三处共用
+  related_btn: {cn:'相关题目', en:'Related questions'},
+  related_empty: {cn:'暂无相近题目', en:'No closely related questions'},
+  related_practice: {cn:'只练这几道', en:'Practise these'},
+  related_practice_title: {cn:'相关题目练习（{n} 道）', en:'Related practice ({n})'},
   // 逐题回顾里的「只看错题」开关：三处小结共用，按一下切换、文案跟着状态走
   rv_only_wrong_n: {cn:'只看错题（{n}）', en:'Wrong answers only ({n})'},
   rv_show_all: {cn:'看全部', en:'Show all'},
+  // 逐项对照（三处小结共用）：状态只写标签，不写解释
+  rv_diff_right: {cn:'选对', en:'Correct'},
+  rv_diff_wrong: {cn:'选错', en:'Wrong pick'},
+  rv_diff_missed: {cn:'漏选', en:'Missed'},
+  rv_diff_blank_right: {cn:'答对', en:'Correct'},
+  rv_diff_blank_wrong: {cn:'答错', en:'Incorrect'},
+  rv_diff_order: {cn:'错位', en:'Out of place'},
+  rv_diff_answer: {cn:'正确答案：', en:'Correct answer: '},
   rv_finish_bar_sub: {cn:'答对 {ok}/{n} · 巩固进阶 {p} 道 · 巩固完成 {g} 道', en:'{ok}/{n} correct · {p} advanced · {g} cleared'},
   rv_finish_bar_go: {cn:'查看小结', en:'See summary'},
   rv_paper_line: {cn:'答对 {ok} / {total} 道', en:'{ok} / {total} correct'},
@@ -6654,6 +6669,88 @@ function reviewWrongOnlyBtnHtml(on, n, onclick) {
   return '<button type="button" class="action-btn secondary" onclick="' + onclick + '"'
     + ' style="flex:0 0 auto;width:auto;padding:6px 11px;font-size:12px;border-radius:999px;' + skin + '">'
     + (on ? '↩ ' : '❌ ') + escapeHtml(label) + '</button>';
+}
+
+// 逐项对照（2026-12-04）：三处小结共用出口。选项逐行列出，每一行自带
+// A/B/C/D 锚点 + 状态标签，字数再多也不用回头比对两团长文本。
+// 只列「正确选项 ∪ 学员所选」——未选且非答案的不出现，减少噪音。
+// 状态：✓ 选对 / ✕ 选错 / ＋ 漏选；颜色只用黑、白、丽思蓝 #C7DDF3。
+function reviewAnswerDiffHtml(q, ans, en) {
+  if (!q) return '';
+  var picked = Array.isArray(ans) ? ans : [];
+  function labelOf(skin, letter, text, mark, tag) {
+    var h = '<div style="display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-bottom:.5px solid rgba(0,0,0,.08);">';
+    h += '<span style="flex:0 0 auto;width:19px;height:19px;box-sizing:border-box;border-radius:5px;'
+      + 'font-size:11px;display:flex;align-items:center;justify-content:center;' + skin + '">' + escapeHtml(letter) + '</span>';
+    h += '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;' + (skin.indexOf('#000;color:#fff') >= 0 ? 'text-decoration:line-through;opacity:.65;' : '') + '">'
+      + escapeHtml(text || '—') + '</span>';
+    h += '<span style="flex:0 0 auto;font-size:11.5px;white-space:nowrap;">' + escapeHtml(mark + ' ' + tag) + '</span>';
+    return h + '</div>';
+  }
+  // 填空：逐空标注（和考试回放原有的逐空 ✓/✗ 同口径）
+  if (q.type === 'fill') {
+    var fa = q.fill_answers || [];
+    if (!fa.length) return '';
+    var blanks = [];
+    for (var fi = 0; fi < fa.length; fi += 2) blanks.push([fa[fi], fa[fi + 1]]);
+    var res = fillBlankResults(picked, q);
+    var fh = '';
+    for (var b = 0; b < blanks.length; b++) {
+      var uv = (picked[b] == null || picked[b] === '') ? '—' : String(picked[b]);
+      var good = !!res[b];
+      fh += labelOf(good ? 'background:#C7DDF3;color:#000;' : 'background:#000;color:#fff;',
+        String(b + 1), uv, good ? '✓' : '✕', t(good ? 'rv_diff_blank_right' : 'rv_diff_blank_wrong'));
+      if (!good) {
+        var av = en ? (blanks[b][1] || blanks[b][0]) : (blanks[b][0] || blanks[b][1]);
+        fh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 27px;">'
+          + escapeHtml(t('rv_diff_answer') + (av || '—')) + '</div>';
+      }
+    }
+    return fh;
+  }
+  var opts = q.options || [];
+  function optText(i) {
+    var o = opts[i] || {};
+    return en ? (o.text_en || o.text || o.text_cn || '') : (o.text_cn || o.text || o.text_en || '');
+  }
+  // 排序：按位置逐项标注（顺序错但内容全的题，一眼看出第几位错位）
+  if (q.type === 'sort') {
+    var sc = q.correct_answer || [], n = Math.max(sc.length, picked.length);
+    if (!n) return '';
+    var sh = '';
+    for (var si = 0; si < n; si++) {
+      var pv = picked[si], cv = sc[si];
+      var sok = (pv != null && pv === cv);
+      sh += labelOf(sok ? 'background:#C7DDF3;color:#000;' : 'background:#000;color:#fff;',
+        String(si + 1), optText(pv != null ? pv : cv), sok ? '✓' : '✕',
+        t(sok ? 'rv_diff_right' : 'rv_diff_order'));
+      if (!sok && cv != null) {
+        sh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 27px;">'
+          + escapeHtml(t('rv_diff_answer') + optText(cv)) + '</div>';
+      }
+    }
+    return sh;
+  }
+  // 选择（单选 / 多选）：正确 ∪ 所选，按选项字母排序
+  var ca = q.correct_answer || [], ids = [];
+  for (var ci = 0; ci < ca.length; ci++) if (ids.indexOf(ca[ci]) < 0) ids.push(ca[ci]);
+  for (var pi = 0; pi < picked.length; pi++) if (ids.indexOf(picked[pi]) < 0) ids.push(picked[pi]);
+  if (!ids.length) return '';
+  ids.sort(function (a, b) { return a - b; });
+  var h = '';
+  for (var k = 0; k < ids.length; k++) {
+    var id = ids[k], isCor = ca.indexOf(id) >= 0, isPick = picked.indexOf(id) >= 0;
+    var skin, mark, tag;
+    if (isCor && isPick) {
+      skin = 'background:#C7DDF3;color:#000;'; mark = '✓'; tag = t('rv_diff_right');
+    } else if (!isCor && isPick) {
+      skin = 'background:#000;color:#fff;'; mark = '✕'; tag = t('rv_diff_wrong');
+    } else {
+      skin = 'background:#fff;color:#000;border:1.5px solid #C7DDF3;'; mark = '＋'; tag = t('rv_diff_missed');
+    }
+    h += labelOf(skin, String.fromCharCode(65 + id), optText(id), mark, tag);
+  }
+  return h;
 }
 
 function setLang(lang) {
@@ -14242,6 +14339,7 @@ function raceStart(sectionKey) {
   state.raceCelebrate = null;   // 彩带也一样：庆祝只属于拿到好成绩的那一轮
   state.raceTierUp = null;      // 段位晋升卡片同理
   state.raceZeroSkip = null;    // 零作答提示同理（2026-11-10）
+  state.raceSpamSkip = null;    // 乱点无效提示同理（2026-12-04）
   state.race = { conf: c, section: sec, pool: pool, spare: raceSparePoolOf(sec, pool), idx: 0, answers: [], cur: null, startTs: Date.now(), endReason: null, correct: 0, answered: 0 };
   clearRaceTimer();
   state.raceTimer = setInterval(raceTick, 250);
@@ -14345,6 +14443,25 @@ function raceGrade(q, ans) {
   var ci = q.correct_answer || [];
   return ans.length === ci.length && ans.every(function (x) { return ci.indexOf(x) >= 0; });
 }
+// 🔴 乱点无效门槛（2026-12-04）：三项同时命中才算无效 —— 宁可漏判，绝不误伤
+// 认真答题的人（尤其"闪电快手"是徽章鼓励的行为，单看速度一定会冤枉人）。
+// 运营要调松紧只改这三个常量，判定出口唯一：raceSpamOf()。
+var RACE_SPAM_MIN_ANSWERED = 20;  // 作答数 > 20
+var RACE_SPAM_MAX_AVG_SEC   = 2;  // 平均每题 < 2 秒（整场用时 / 作答数）
+var RACE_SPAM_MAX_ACC       = 35; // 正确率 < 35%
+function raceSpamOf(r, secs) {
+  if (!r) return false;
+  var ans = r.answered || 0;
+  if (ans <= RACE_SPAM_MIN_ANSWERED) return false;
+  var acc = ans ? Math.round(r.correct / ans * 1000) / 10 : 0;
+  if (acc >= RACE_SPAM_MAX_ACC) return false;
+  var s = (typeof secs === 'number' && secs > 0)
+    ? secs
+    : (r.startTs ? Math.max(1, Math.round((Date.now() - r.startTs) / 1000)) : 0);
+  // 没有可靠计时数据就不判乱点（宁可漏判，绝不误伤）
+  if (!s) return false;
+  return (s / ans) < RACE_SPAM_MAX_AVG_SEC;
+}
 function raceEnd(reason) {
   var r = state.race; if (!r || r.endReason) return;
   clearRaceTimer();
@@ -14358,10 +14475,17 @@ function raceEnd(reason) {
     if (raceGrade(r.pool[i], a.ans)) correct++;
   }
   r.correct = correct; r.answered = answered;
-  // 先把答错的题写进错题本，再交成绩 —— 交成绩会推快照，顺序反了这次错题就要
-  // 等到下一场才会出现在管理端。
-  r.studyN = raceRecordStudy(r);
-  raceSubmitScore();
+  // 乱点无效（2026-12-04）：三项同时命中 → 整场作废。不写错题本、不交成绩、
+  // 不打卡、不发徽章/券、不计段位、不上传 —— 相当于这次挑战从未发生。
+  state.raceSpamSkip = raceSpamOf(r);
+  if (state.raceSpamSkip) {
+    state.raceSyncState = '';
+  } else {
+    // 先把答错的题写进错题本，再交成绩 —— 交成绩会推快照，顺序反了这次错题就要
+    // 等到下一场才会出现在管理端。
+    r.studyN = raceRecordStudy(r);
+    raceSubmitScore();
+  }
   raceArmResultLock();
   navigate('raceResult');
 }
@@ -14418,6 +14542,10 @@ function raceSyncTipInner() {
   // 零作答拦截（2026-11-10）：这场的成绩没入库，结果页只提示一句，不挂任何同步警告
   if (state.raceZeroSkip) {
     return '<div style="font-size:12px;line-height:1.55;color:#666;">ℹ️ ' + escapeHtml(t('race_zero_skip')) + '</div>';
+  }
+  // 乱点无效拦截（2026-12-04）：同上，成绩没入库，结果页明确告知不计入
+  if (state.raceSpamSkip) {
+    return '<div style="font-size:12px;line-height:1.55;color:#666;">ℹ️ ' + escapeHtml(t('race_spam_skip')) + '</div>';
   }
   var st = state.raceSyncState;
   var msg = '', color = '#a14a00';
@@ -14557,6 +14685,13 @@ function raceSubmitScore() {
   // 不写流水、不打卡、不结算徽章、不上传 —— 这不是一次挑战，不该占打卡。
   if (!r.answered) {
     state.raceZeroSkip = true;
+    state.raceSyncState = '';
+    return Promise.resolve(false);
+  }
+  // 乱点无效保险（2026-12-04）：正常路径已在 raceEnd 拦截；这里兜住任何绕过
+  // raceEnd 直接调本函数的调用点，绝不把无效成绩写进本机流水。
+  if (state.raceSpamSkip || raceSpamOf(r)) {
+    state.raceSpamSkip = true;
     state.raceSyncState = '';
     return Promise.resolve(false);
   }
@@ -16807,19 +16942,22 @@ function renderRaceResult() {
   if (lockLeft > 0 || !state.raceResultRevealed) {
     var enL = state.lang === 'en';
     var isTO = r.endReason === 'timeout';
+    var isSpam = !!state.raceSpamSkip;
     // ① 大横幅：超时 = 时钟线稿「时间到」；做完全部题 / 手动交卷 = 对勾线稿「交卷成功」
-    // 只用黑 + 丽思蓝，去掉 emoji 与红/绿警示色；满分或新徽章时照常撒彩带
-    var cel = state.raceCelebrate;
+    // 乱点无效 = 圆圈斜杠线稿「成绩无效」。只用黑 + 丽思蓝，无 emoji 与红/绿警示色。
+    var cel = isSpam ? null : state.raceCelebrate;
     html += '<div style="text-align:center;padding:16px 0 2px;"' + (cel ? ' class="race-confetti"' : '') + '>';
     if (cel) html += raceConfettiHtml();
     html += '<div style="display:flex;align-items:center;justify-content:center;gap:9px;">';
-    if (isTO) {
+    if (isSpam) {
+      html += '<svg width="26" height="26" viewBox="0 0 44 44" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" style="flex:0 0 auto;"><circle cx="22" cy="22" r="16"/><path d="M12 32L32 12"/></svg>';
+    } else if (isTO) {
       html += '<svg width="26" height="26" viewBox="0 0 44 44" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" style="flex:0 0 auto;"><circle cx="22" cy="22" r="16"/><path d="M22 12v10l7 4"/></svg>';
     } else {
       html += '<svg width="26" height="26" viewBox="0 0 44 44" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><circle cx="22" cy="22" r="16"/><path d="M14 22l6 6 11-12"/></svg>';
     }
     html += '<span style="font-size:26px;font-weight:500;letter-spacing:8px;text-indent:8px;color:#000;font-family:\'Songti SC\',\'STSong\',\'SimSun\',serif;">'
-      + (isTO ? t('race_time_up') : t('race_lock_done')) + '</span>';
+      + (isSpam ? t('race_spam_banner') : (isTO ? t('race_time_up') : t('race_lock_done'))) + '</span>';
     html += '</div></div>';
     // ② 大成绩单：丽思蓝半透明平铺（轻盈）、不加渐变阴影。信息分三层——
     // 准确率圆环（焦点）/ 答对·作答两栏（次焦点）/ 身份与时间（注脚），大小错落、一眼读取。
@@ -16970,16 +17108,21 @@ function renderRaceResult() {
     var q = r.pool[i];
     var ok = raceGrade(q, a.ans);
     if (state.raceReviewWrongOnly && ok) continue;
-    html += '<div class="q-card" style="margin-top:10px;border-left:3px solid ' + (ok ? '#27ae60' : '#c0392b') + ';">';
+    html += '<div class="q-card" style="margin-top:10px;border-left:3px solid ' + (ok ? '#000' : '#C7DDF3') + ';">';
     html += '<div style="font-size:14px;font-weight:600;">' + (i + 1) + '. ' + escapeHtml(raceQText(q)).replace(/\n/g, '<br>') + '</div>';
-    html += '<div style="font-size:13px;margin-top:6px;' + (ok ? 'color:#27ae60;' : 'color:#c0392b;') + '">' + (ok ? '✓ ' : '✗ ') + escapeHtml(raceUserText(q, a.ans)) + '</div>';
-    if (!ok) html += '<div style="font-size:13px;color:#27ae60;margin-top:2px;">✓ ' + escapeHtml(raceCorrectText(q)) + '</div>';
+    var _diff = reviewAnswerDiffHtml(q, a.ans, state.lang === 'en');
+    if (_diff) html += '<div style="margin-top:6px;">' + _diff + '</div>';
+    else {
+      html += '<div style="font-size:13px;margin-top:6px;">' + (ok ? '✓ ' : '✕ ') + escapeHtml(raceUserText(q, a.ans)) + '</div>';
+      if (!ok) html += '<div style="font-size:13px;color:rgba(0,0,0,.6);margin-top:2px;">✓ ' + escapeHtml(raceCorrectText(q)) + '</div>';
+    }
     var exp = state.lang === 'en' ? (q.explanation_en || q.explanation || '') : (q.explanation_cn || q.explanation || '');
     if (exp) html += '<div style="font-size:12px;color:#666;margin-top:6px;line-height:1.6;">📖 ' + escapeHtml(exp).replace(/\n/g, '<br>') + '</div>';
     // 单题「再做一次」：和打卡日历里那颗按钮同名同位置，学员不用重新认一遍
     if (!ok) {
       html += '<button class="action-btn secondary" style="margin-top:8px;font-size:12px;padding:5px 14px;" onclick="startWrongRedoIds([&quot;' + q.id + '&quot;],{kind:&quot;race&quot;,title:&quot;' + escapeHtml(t('rv_cal_redo_one')) + '&quot;})">🔁 ' + t('rv_cal_redo_one') + '</button>';
     }
+    html += relatedBtnHtml(q);
     html += '</div>';
   }
   html += '</div>';
@@ -21385,7 +21528,8 @@ var REVIEW_TAG_EN = {
   '其他': 'Other'
 };
 var _tagCache = {};
-function reviewTagClearCache() { _tagCache = {}; }
+var _relatedCache = {}; // 相关题目：题库/标签变了要跟着失效，不能留着旧相似题
+function reviewTagClearCache() { _tagCache = {}; _relatedCache = {}; }
 function reviewTagBankNameOf(q) {
   var id = String((q && q.id) || '');
   if (id.indexOf('day21') === 0) return '21 天培训考试';
@@ -21421,6 +21565,110 @@ function questionTagsOf(q) {
 function reviewTagName(tag) {
   if (state.lang !== 'en') return tag;
   return REVIEW_TAG_EN[tag] || tag;
+}
+
+// ---- 相关题目（2026-12-04）----
+// 学员做完「含生食寿司的保质期」，想顺手看「不含生食的寿司」那题的答案 ——
+// 这种"长得像但不是同一道"的题，人工逐条绑定永远追不上题库更新。
+// 这里限定同一知识点，按题干文字相似度自动找：题目新增/改名自动生效。
+// 🔴 只在点按钮时算，绝不进 render() 热路径；结果按「题号 + 知识点」缓存。
+var RELATED_MIN_SCORE = 0.35; // 实测：含/不含生食寿司 0.69 · 寿司醋 0.50 · 无关题 <0.2
+var RELATED_MAX = 4;
+function relatedNormText(q, en) {
+  var s = en ? (q.question_en || q.question_cn || q.question) : (q.question_cn || q.question_en || q.question);
+  return String(s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+}
+function relatedNgrams(s) {
+  var out = {}, i;
+  if (s.length < 2) { if (s) out[s] = 1; return out; }
+  for (i = 0; i < s.length - 1; i++) out[s.slice(i, i + 2)] = 1;
+  return out;
+}
+function relatedJaccard(a, b) {
+  var A = relatedNgrams(a), B = relatedNgrams(b), hit = 0, total = 0, k;
+  for (k in A) { if (A.hasOwnProperty(k)) { total++; if (B[k]) hit++; } }
+  for (k in B) { if (B.hasOwnProperty(k) && !A[k]) total++; }
+  return total ? hit / total : 0;
+}
+function relatedScoreOf(q, c) {
+  var cn = relatedJaccard(relatedNormText(q, false), relatedNormText(c, false));
+  var en = relatedJaccard(relatedNormText(q, true), relatedNormText(c, true));
+  return Math.max(cn, en);
+}
+function relatedBankOf(q) {
+  var order = ['manual', 'day21', 'tsos'];
+  for (var b = 0; b < order.length; b++) {
+    var arr = QUESTION_DATA[order[b]] || [];
+    for (var j = 0; j < arr.length; j++) if (arr[j].id === q.id) return order[b];
+  }
+  return state.currentBank || 'manual';
+}
+function relatedQuestionsOf(q) {
+  if (!q || !q.id) return [];
+  var tag = reviewTagOf(q);
+  if (!tag) return [];
+  var ck = String(q.id) + '|' + tag;
+  if (Object.prototype.hasOwnProperty.call(_relatedCache, ck)) return _relatedCache[ck];
+  var arr = getBankQuestions(relatedBankOf(q), 'all') || [], scored = [];
+  for (var i = 0; i < arr.length; i++) {
+    var c = arr[i];
+    if (!c || !c.id || c.id === q.id) continue;
+    if (reviewTagOf(c) !== tag) continue;
+    var sc = relatedScoreOf(q, c);
+    if (sc >= RELATED_MIN_SCORE) scored.push({ q: c, s: sc });
+  }
+  scored.sort(function (a, b) { return b.s - a.s; });
+  var res = [];
+  for (var k = 0; k < Math.min(RELATED_MAX, scored.length); k++) res.push(scored[k].q);
+  _relatedCache[ck] = res;
+  return res;
+}
+// 三处解析页共用的入口按钮：只带题号，点开时才算相似题
+function relatedBtnHtml(q) {
+  if (!q || !q.id) return '';
+  return '<button class="action-btn nav-btn secondary" style="margin-top:8px;font-size:12px;padding:5px 14px;" onclick="openRelated(\'' + escapeHtml(q.id) + '\')">' + escapeHtml(t('related_btn')) + '</button>';
+}
+function closeRelated() {
+  var el = document.getElementById('relatedOverlay');
+  if (el && el.parentNode) el.parentNode.removeChild(el);
+}
+function openRelated(qid) {
+  var q = findByIdAllBanks(qid);
+  if (!q) return;
+  var list = relatedQuestionsOf(q), ids = [], body = '';
+  if (!list.length) {
+    body = '<div style="padding:24px 6px;text-align:center;font-size:13px;color:#8a97a4;">' + escapeHtml(t('related_empty')) + '</div>';
+  }
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i];
+    ids.push(c.id);
+    var ans = qCorrectAnswerText(c);
+    var exp = (c.section_en === 'Gold Standards') ? '' : qExplanationOf(c);
+    body += '<div style="border:.5px solid rgba(0,0,0,.12);border-radius:8px;padding:10px 12px;margin-top:8px;">'
+      + '<div style="font-size:13px;font-weight:600;line-height:1.6;">' + (i + 1) + '. ' + escapeHtml(qTextOf(c)).replace(/\n/g, '<br>') + '</div>'
+      + '<div style="font-size:12px;color:#2e7d32;margin-top:6px;">' + escapeHtml(t('correct_answer')) + escapeHtml(ans).replace(/\n/g, '<br>') + '</div>'
+      + (exp ? '<div style="font-size:11.5px;color:#666;margin-top:6px;line-height:1.7;">' + escapeHtml(t('explanation')) + escapeHtml(exp).replace(/\n/g, '<br>') + '</div>' : '')
+      + '</div>';
+  }
+  state.relatedPickIds = ids;
+  var overlay = document.createElement('div');
+  overlay.id = 'relatedOverlay';
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML = '<div style="background:#fff;border-radius:12px;width:min(560px,100%);max-height:78vh;display:flex;flex-direction:column;overflow:hidden;">'
+    + '<div style="padding:13px 16px;border-bottom:1px solid #C7DDF3;display:flex;align-items:center;justify-content:space-between;">'
+    + '<span style="font-size:15px;font-weight:600;">' + escapeHtml(t('related_btn')) + '</span>'
+    + '<span onclick="closeRelated()" style="cursor:pointer;font-size:20px;line-height:1;padding:0 4px;">×</span></div>'
+    + '<div style="padding:12px 16px 14px;overflow-y:auto;overscroll-behavior:contain;">' + body + '</div>'
+    + (ids.length ? '<div style="padding:12px 16px;border-top:1px solid rgba(0,0,0,.08);"><button class="action-btn primary" style="width:100%;" onclick="relatedPractice()">' + escapeHtml(t('related_practice')) + '</button></div>' : '')
+    + '</div>';
+  overlay.onclick = function (ev) { if (ev.target === overlay) closeRelated(); };
+  document.body.appendChild(overlay);
+}
+function relatedPractice() {
+  var ids = (state.relatedPickIds || []).slice();
+  closeRelated();
+  if (!ids.length) return;
+  startWrongRedoIds(ids, { kind: 'related', title: t('related_practice_title') });
 }
 
 // ---- 掌握阶与到期调度 ----
@@ -23031,15 +23279,18 @@ function renderPaperDone() {
     if (state.paperDoneWrongOnly && isOk) continue;
     var cText = qCorrectAnswerText(q);
     var isGS = q.section_en === 'Gold Standards';
-    html += '<div class="q-card" style="margin-top:10px;border-left:3px solid ' + (isOk ? '#27ae60' : '#c0392b') + ';">';
+    html += '<div class="q-card" style="margin-top:10px;border-left:3px solid ' + (isOk ? '#000' : '#C7DDF3') + ';">';
     html += '<div style="font-size:14px;font-weight:600;">' + (i + 1) + '. ' + escapeHtml(qTextOf(q)).replace(/\n/g, '<br>') + '</div>';
-    html += '<div style="font-size:13px;margin-top:6px;' + (isOk ? 'color:#27ae60;' : 'color:#c0392b;') + ';font-weight:600;">'
-      + (isOk ? '✅ ' + t('correct_msg') : '❌ ' + t('wrong_msg')) + '</div>';
-    html += '<div style="font-size:13px;color:#2e7d32;margin-top:2px;">✓ ' + escapeHtml(t('correct_answer')) + escapeHtml(cText).replace(/\n/g, '<br>') + '</div>';
+    html += '<div style="font-size:12.5px;margin-top:6px;font-weight:600;">'
+      + (isOk ? '✓ ' + t('correct_msg') : '✕ ' + t('wrong_msg')) + '</div>';
+    var _diff2 = reviewAnswerDiffHtml(q, state.selectedAnswers[i], state.lang === 'en');
+    if (_diff2) html += '<div style="margin-top:6px;">' + _diff2 + '</div>';
+    else html += '<div style="font-size:13px;color:rgba(0,0,0,.6);margin-top:2px;">✓ ' + escapeHtml(t('correct_answer')) + escapeHtml(cText).replace(/\n/g, '<br>') + '</div>';
     if (!isGS) {
       var exp = qExplanationOf(q);
       if (exp) html += '<div style="font-size:12px;color:#666;margin-top:6px;line-height:1.7;">📖 ' + escapeHtml(t('explanation')) + escapeHtml(exp).replace(/\n/g, '<br>') + '</div>';
     }
+    html += relatedBtnHtml(q);
     html += '</div>';
   }
   html += '</div>';
@@ -24433,11 +24684,15 @@ function renderExamReplay() {
     var earnedMeta = earnedQ > 0
       ? (' · <b style="color:' + (partialQ ? '#e67e22' : '#2e7d32') + ';">+' + earnedQ + (en ? ' pts' : ' 分') + (partialQ ? (en ? ' of ' + ptsQ : ' / ' + ptsQ) : '') + '</b>')
       : ptsMeta;
-    html += '<div class="q-card replay-q ' + (ok ? 'ok' : (earnedQ > 0 ? 'ok' : 'bad')) + '">';
+    html += '<div class="q-card replay-q" style="border-left:4px solid ' + (ok ? '#000' : '#C7DDF3') + ';">';
     html += '<div class="replay-q-meta">' + escapeHtml(sec) + ' · ' + escapeHtml(typeShort) + ' · ' + (en ? 'Q' : '第') + (i + 1) + (en ? '' : '题') + earnedMeta + '</div>';
     html += '<div class="replay-q-text">' + escapeHtml(qtext) + '</div>';
-    html += '<div class="replay-ans ' + (ok ? 'ok' : 'bad') + '">' + (en ? 'Your answer' : '你的作答') + '：' + escapeHtml(ansText) + '</div>';
-    if (!ok) html += '<div class="replay-ans ok">' + t('correct_answer') + escapeHtml(caText) + '</div>';
+    var _diff3 = (row.ua == null) ? '' : reviewAnswerDiffHtml(q, row.ua, en);
+    if (_diff3) html += '<div style="margin-top:6px;">' + _diff3 + '</div>';
+    else {
+      html += '<div class="replay-ans ' + (ok ? 'ok' : 'bad') + '">' + (en ? 'Your answer' : '你的作答') + '：' + escapeHtml(ansText) + '</div>';
+      if (!ok) html += '<div class="replay-ans ok">' + t('correct_answer') + escapeHtml(caText) + '</div>';
+    }
     if (q) {
       // Inline toggle: the explanation expands right here in the card. It used
       // to jump to the question page, which dropped the replay list (the back
@@ -24445,6 +24700,7 @@ function renderExamReplay() {
       var exOpen = !!(state.replayExpanded && state.replayExpanded[i]);
       html += '<button class="action-btn nav-btn secondary replay-explain" onclick="toggleReplayExplain(' + i + ')">' + (exOpen ? '🔼 ' + (en ? 'Hide' : '收起解析') : '🔍 ' + (en ? 'Explain' : '查看解析')) + '</button>';
       if (exOpen) html += replayExplainBlock(q, row, en);
+      html += relatedBtnHtml(q);
     }
     html += '</div>';
   }
