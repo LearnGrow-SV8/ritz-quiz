@@ -14460,6 +14460,9 @@ function raceAdvance() {
     else { raceEnd('pool'); return; }
   }
   render();
+  // 跟普通刷题 nextQuestion() 同口径：切到下一题从题干顶部看起，
+  // 不继承上一题下拉后的滚动位置（限时赛里每多上滑一次都在耗时间）。
+  try { window.scrollTo(0, 0); } catch (e) {}
 }
 function raceGrade(q, ans) {
   if (!q || !ans || !ans.length) return false;
