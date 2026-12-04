@@ -16593,20 +16593,23 @@ function renderRaceCalendar() {
             if (mc0) runDone.push(String(tc0[0])); else runWrong.push(String(tc0[0]));
           }
           html += '<div style="margin-top:10px;">';
-          html += '<div style="background:var(--primary-soft);border-radius:10px;padding:10px;margin-bottom:14px;">';
+          // 2026-12-04：只有同时出现「本次错题」和「已巩固题」两组重做入口时才用浅蓝底分组；
+          // 单个按钮/提示直接平铺，避免看起来像两层边框。
+          var redoGrouped = !!(runWrong.length && runDone.length);
+          if (redoGrouped) html += '<div style="background:var(--primary-soft);border-radius:10px;padding:10px;margin-bottom:14px;">';
           if (runWrong.length) {
-            html += '<button class="action-btn primary" style="width:100%;" onclick="startWrongRedoIds([' + runWrong.map(function (x) { return "'" + x + "'"; }).join(',') + '],{kind:\'cal\',title:\'' + t('rv_cal_redo_run') + '\'})">'
+            html += '<button class="action-btn primary" style="width:100%;' + (redoGrouped ? '' : 'margin-bottom:14px;') + '" onclick="startWrongRedoIds([' + runWrong.map(function (x) { return "'" + x + "'"; }).join(',') + '],{kind:\'cal\',title:\'' + t('rv_cal_redo_run') + '\'})">'
               + '🔁 ' + t('rv_cal_redo_run').replace('{n}', String(runWrong.length)) + '</button>';
           } else if (runDone.length) {
-            html += '<div style="font-size:12px;color:#27ae60;text-align:center;">✓ ' + t('rv_cal_redo_all_done') + '</div>';
+            html += '<div style="font-size:12px;color:#27ae60;text-align:center;' + (redoGrouped ? '' : 'margin-bottom:8px;') + '">✓ ' + t('rv_cal_redo_all_done') + '</div>';
           } else {
-            html += '<div style="font-size:12px;color:#27ae60;text-align:center;">✓ ' + t('rv_cal_redo_none') + '</div>';
+            html += '<div style="font-size:12px;color:#27ae60;text-align:center;margin-bottom:14px;">✓ ' + t('rv_cal_redo_none') + '</div>';
           }
           if (runDone.length) {
-            html += '<button class="action-btn secondary" style="width:100%;' + (runWrong.length ? 'margin-top:6px;' : '') + '" onclick="startWrongRedoIds([' + runDone.map(function (x) { return "'" + x + "'"; }).join(',') + '],{kind:\'cal\',title:\'' + t('rv_cal_redo_done_btn') + '\'})">'
+            html += '<button class="action-btn secondary" style="width:100%;' + (runWrong.length ? 'margin-top:6px;' : 'margin-bottom:14px;') + '" onclick="startWrongRedoIds([' + runDone.map(function (x) { return "'" + x + "'"; }).join(',') + '],{kind:\'cal\',title:\'' + t('rv_cal_redo_done_btn') + '\'})">'
               + t('rv_cal_redo_done_btn').replace('{n}', String(runDone.length)) + '</button>';
           }
-          html += '</div>';
+          if (redoGrouped) html += '</div>';
           for (var qi = 0; qi < it.q.length; qi++) {
             var trip = it.q[qi];
             var q = findByIdAllBanks(trip[0]);
