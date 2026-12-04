@@ -6678,37 +6678,45 @@ function reviewWrongOnlyBtnHtml(on, n, onclick) {
     + (on ? '↩ ' : '❌ ') + escapeHtml(label) + '</button>';
 }
 
-// 逐项对照（2026-12-04）：三处小结共用出口。选项逐行列出，每一行自带
-// 状态色块 + 文字标签，字数再多也不用回头比对两团长文本。
+// 逐项对照（2026-12-04）：三处小结共用出口。选项逐行列出，末尾不写任何文字标签。
+// 🔴 视觉语言（用户定稿）：所有正确答案统一丽思蓝底 + 蓝点；其中「没选的」再加粗，
+//    一眼就知道要补哪几项。选错的用黑点 + 黑字删除线（不用灰字，要能看清自己选了什么）。
+//    不用红绿（品牌只有黑白蓝）。
+// 🔴 单选题不存在「漏选」——所以不写这个词；蓝底加粗本身就是「你没选的正确答案」。
 // 只列「正确选项 ∪ 学员所选」——未选且非答案的不出现，减少噪音。
-// 状态：✓ 选对 / ✕ 选错 / ＋ 漏选；颜色只用黑、白、丽思蓝 #C7DDF3。
 // 🔴 选项不写 A/B/C/D：选项顺序每次打乱，字母只会让学员背位置而不是记内容。
-// 填空的空号 / 排序的位次是位置信息（要标第几位错），保留数字。
+// 填空的空号 / 排序的位次保留文字前缀（第N空 / 第N位）。
 function reviewAnswerDiffHtml(q, ans, en) {
   if (!q) return '';
   var picked = Array.isArray(ans) ? ans : [];
-  // 状态不做成大色块（显得笨），改用「7px 圆点 + 文字层级 + 标签胶囊」：
-  // 选对＝普通黑字、选错＝黑字加粗删除线 + 黑底白字胶囊、漏选＝灰字 + 蓝描边胶囊。
-  // 不用红绿（品牌只允许黑 / 白 / 丽思蓝），靠粗细、删除线与胶囊做一眼扫读。
-  function labelOf(skin, seq, text, mark, tag) {
-    var wrong = skin.indexOf('#000;color:#fff') >= 0;
-    var missed = skin.indexOf('border:1.5px solid #C7DDF3') >= 0;
-    var textColor = missed ? 'rgba(0,0,0,.55)' : '#000';
-    var labelSkin = wrong
-      ? 'background:#000;color:#fff;padding:2px 7px;border-radius:999px;font-weight:700;'
-      : (missed
-        ? 'border:1px solid #C7DDF3;color:#000;padding:1px 6px;border-radius:999px;'
-        : 'color:#000;font-weight:600;');
-    var h = '<div style="display:flex;align-items:flex-start;gap:7px;padding:4px 0;border-bottom:.5px solid rgba(0,0,0,.08);">';
-    h += '<span style="flex:0 0 auto;width:7px;height:7px;margin-top:6px;box-sizing:border-box;border-radius:50%;'
-      + skin + '"></span>';
-    h += '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;color:' + textColor + ';'
-      + (wrong ? 'text-decoration:line-through;text-decoration-thickness:1px;' : '') + '">'
+  // kind: 'right'=正确答案且选对（蓝底） / 'missed'=正确答案但没选（蓝底+加粗）
+  //       'wrong'=选错（黑字+删除线）
+  function labelOf(kind, seq, text) {
+    var right = kind === 'right' || kind === 'missed';
+    var missed = kind === 'missed';
+    var wrong = kind === 'wrong';
+    var h = '<div style="display:flex;align-items:flex-start;gap:7px;'
+      + (right
+        ? 'background:rgba(199,221,243,.5);border-radius:6px;padding:5px 8px;margin:2px 0;'
+        : 'padding:5px 0;border-bottom:.5px solid rgba(0,0,0,.08);')
+      + '">';
+    h += '<span style="flex:0 0 auto;width:6px;height:6px;margin-top:6px;box-sizing:border-box;border-radius:50%;'
+      + 'background:' + (right ? '#C7DDF3' : '#000') + ';"></span>';
+    h += '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;'
+      + (wrong ? 'color:rgba(0,0,0,.75);text-decoration:line-through;text-decoration-thickness:1px;'
+               : (missed ? 'font-weight:600;' : ''))
+      + '">'
       + (seq ? '<span style="color:rgba(0,0,0,.45);margin-right:5px;">' + escapeHtml(seq) + '</span>' : '')
       + escapeHtml(text || '—') + '</span>';
-    h += '<span style="flex:0 0 auto;font-size:11px;white-space:nowrap;' + labelSkin + '">'
-      + escapeHtml(mark + ' ' + tag) + '</span>';
     return h + '</div>';
+  }
+  // 填空/排序答错时的正确内容：同样走蓝底加粗，和选项语言一致
+  function answerLine(text) {
+    return '<div style="display:flex;align-items:flex-start;gap:7px;'
+      + 'background:rgba(199,221,243,.5);border-radius:6px;padding:5px 8px;margin:2px 0;">'
+      + '<span style="flex:0 0 auto;width:6px;height:6px;margin-top:6px;border-radius:50%;background:#C7DDF3;"></span>'
+      + '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;font-weight:600;">'
+      + escapeHtml(t('rv_diff_answer') + (text || '—')) + '</span></div>';
   }
   // 填空：逐空标注（和考试回放原有的逐空 ✓/✗ 同口径）
   if (q.type === 'fill') {
@@ -6721,13 +6729,13 @@ function reviewAnswerDiffHtml(q, ans, en) {
     for (var b = 0; b < blanks.length; b++) {
       var uv = (picked[b] == null || picked[b] === '') ? '—' : String(picked[b]);
       var good = !!res[b];
-      fh += labelOf(good ? 'background:#C7DDF3;color:#000;' : 'background:#000;color:#fff;',
-        en ? 'Blank ' + (b + 1) : '第' + (b + 1) + '空', uv,
-        good ? '✓' : '✕', t(good ? 'rv_diff_blank_right' : 'rv_diff_blank_wrong'));
-      if (!good) {
+      var bseq = en ? 'Blank ' + (b + 1) : '第' + (b + 1) + '空';
+      if (good) {
+        fh += labelOf('right', bseq, uv);
+      } else {
+        fh += labelOf('wrong', bseq, uv);
         var av = en ? (blanks[b][1] || blanks[b][0]) : (blanks[b][0] || blanks[b][1]);
-        fh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 14px;">'
-          + escapeHtml(t('rv_diff_answer') + (av || '—')) + '</div>';
+        fh += answerLine(av);
       }
     }
     return fh;
@@ -6745,12 +6753,12 @@ function reviewAnswerDiffHtml(q, ans, en) {
     for (var si = 0; si < n; si++) {
       var pv = picked[si], cv = sc[si];
       var sok = (pv != null && pv === cv);
-      sh += labelOf(sok ? 'background:#C7DDF3;color:#000;' : 'background:#000;color:#fff;',
-        en ? 'Pos ' + (si + 1) : '第' + (si + 1) + '位', optText(pv != null ? pv : cv),
-        sok ? '✓' : '✕', t(sok ? 'rv_diff_right' : 'rv_diff_order'));
-      if (!sok && cv != null) {
-        sh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 14px;">'
-          + escapeHtml(t('rv_diff_answer') + optText(cv)) + '</div>';
+      var sseq = en ? 'Pos ' + (si + 1) : '第' + (si + 1) + '位';
+      if (sok) {
+        sh += labelOf('right', sseq, optText(cv));
+      } else {
+        sh += labelOf('wrong', sseq, pv != null ? optText(pv) : '');
+        if (cv != null) sh += answerLine(optText(cv));
       }
     }
     return sh;
@@ -6764,15 +6772,7 @@ function reviewAnswerDiffHtml(q, ans, en) {
   var h = '';
   for (var k = 0; k < ids.length; k++) {
     var id = ids[k], isCor = ca.indexOf(id) >= 0, isPick = picked.indexOf(id) >= 0;
-    var skin, mark, tag;
-    if (isCor && isPick) {
-      skin = 'background:#C7DDF3;color:#000;'; mark = '✓'; tag = t('rv_diff_right');
-    } else if (!isCor && isPick) {
-      skin = 'background:#000;color:#fff;'; mark = '✕'; tag = t('rv_diff_wrong');
-    } else {
-      skin = 'background:#fff;color:#000;border:1.5px solid #C7DDF3;'; mark = '＋'; tag = t('rv_diff_missed');
-    }
-    h += labelOf(skin, '', optText(id), mark, tag);
+    h += labelOf(isCor ? (isPick ? 'right' : 'missed') : 'wrong', '', optText(id));
   }
   return h;
 }
