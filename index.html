@@ -1389,9 +1389,10 @@ tr:hover .ap-rowact, .ap-q-item:hover .ap-rowact, .admin-q-item:hover .ap-rowact
   .adm-content .admin-q-item .q-ans { flex-basis:185px; width:185px; max-width:185px; }
 }
 
-/* 题库列表悬停预览：跟鼠标浮窗，与编辑页右栏预览同款结构。
+/* 题库列表悬停预览：与编辑页右栏预览同款结构。
    长题目会出现滚动条 —— 浮窗必须接收鼠标事件，否则滚轮穿透到下方列表，滚不动（2026-12-04）。
-   鼠标一进入浮窗就锁定位置（不再跟鼠标跑）、离开才收起；点击/拖拽仍由浮窗外的行处理。 */
+   🔴 浮窗显示后必须钉住位置：跟鼠标跑的话鼠标永远差 18px 追不进浮窗，滚轮还是用不了。
+   鼠标进入浮窗才锁定（期间不切题）、离开才收起。 */
 #adminQHoverPreview { position:fixed; z-index:9000; display:none; width:460px; max-width:calc(100vw - 28px);
   max-height:calc(100vh - 28px); overflow-y:auto; overscroll-behavior:contain; cursor:default;
   background:#fff; color:#0E0E0E; border:1px solid #E8EAED; border-radius:12px; padding:14px 16px;
@@ -6512,7 +6513,7 @@ var I18N = {
   // 相关题目（2026-12-04）：本轮小结 / 答题赛成绩单 / 考试回放三处共用
   related_btn: {cn:'相关题目', en:'Related questions'},
   related_empty: {cn:'暂无相近题目', en:'No closely related questions'},
-  related_practice: {cn:'练习这几道', en:'Practice these'},
+  related_practice: {cn:'练习相关题目', en:'Practice related questions'},
   related_got_it: {cn:'我知道了', en:'Got it'},
   related_practice_title: {cn:'相关题目练习（{n} 道）', en:'Related practice ({n})'},
   // 逐题回顾里的「只看错题」开关：三处小结共用，按一下切换、文案跟着状态走
@@ -32207,6 +32208,14 @@ function adminQHoverInBox(el, x, y) {
   if (!r || typeof r.left !== 'number' || typeof r.bottom !== 'number') return false;
   return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
+// 浮窗往往盖住下方几行：鼠标往浮窗走时经过的那几行不算「换题」，否则浮窗会重新定位、又追不上。
+function adminQHoverRowCovered(el, row) {
+  if (!el || !row || !el.getBoundingClientRect || !row.getBoundingClientRect) return false;
+  var r = el.getBoundingClientRect(), q = row.getBoundingClientRect();
+  if (!r || !q || typeof q.left !== 'number') return false;
+  var cx = q.left + (q.width || 0) / 2, cy = q.top + (q.height || 0) / 2;
+  return adminQHoverInBox(el, cx, cy);
+}
 function adminQHoverPlace(x, y) {
   var el = document.getElementById('adminQHoverPreview');
   if (!el) return;
@@ -32247,8 +32256,14 @@ function adminInitQHover() {
   document.addEventListener('mouseover', function (e) {
     if (adminDragState && (adminDragState.qid !== null || adminDragState.secFrom !== null)) return;
     if (adminQHover.locked) return; // 正在浮窗里看/滚动长题目，不切题
-    if (e.target && e.target.closest && e.target.closest('#adminQHoverPreview')) return;
+    if (e.target && e.target.closest && e.target.closest('#adminQHoverPreview')) { adminQHoverKeep(); return; }
+    var pEl = document.getElementById('adminQHoverPreview');
     var row = e.target && e.target.closest ? e.target.closest('#adminQList .admin-q-item[data-qid]') : null;
+    // 浮窗就悬在下方几行之上：鼠标落在浮窗内、或经过被浮窗盖住的行，都不算换题。
+    if (pEl && pEl.style.display === 'block'
+        && (adminQHoverInBox(pEl, e.clientX, e.clientY) || adminQHoverRowCovered(pEl, row))) {
+      adminQHoverKeep(); return;
+    }
     if (!row || !adminQHoverLeftHit(e.target, row)) return;
     var qid = row.getAttribute('data-qid');
     if (adminQHover.qid === qid) return;
@@ -32260,9 +32275,9 @@ function adminInitQHover() {
   document.addEventListener('mousemove', function (e) {
     var el = document.getElementById('adminQHoverPreview');
     if (!el || el.style.display !== 'block' || adminQHover.locked) return;
-    // 鼠标已经落到浮窗上：锁定，别再跟着跑，否则用户永远追不上滚动区。
-    if (adminQHoverInBox(el, e.clientX, e.clientY)) { adminQHoverKeep(); return; }
-    adminQHoverPlace(e.clientX, e.clientY);
+    // 🔴 不再 adminQHoverPlace(e.clientX, e.clientY)：浮窗显示时已钉在题目旁，
+    // 跟着鼠标跑会让用户永远差这 18px 进不去。这里只负责识别「鼠标已进入浮窗」。
+    if (adminQHoverInBox(el, e.clientX, e.clientY)) adminQHoverKeep();
   });
   document.addEventListener('mouseout', function (e) {
     var inBox = e.target && e.target.closest ? e.target.closest('#adminQHoverPreview') : null;
