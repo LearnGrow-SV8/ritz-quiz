@@ -6683,14 +6683,27 @@ function reviewWrongOnlyBtnHtml(on, n, onclick) {
 function reviewAnswerDiffHtml(q, ans, en) {
   if (!q) return '';
   var picked = Array.isArray(ans) ? ans : [];
-  function labelOf(skin, letter, text, mark, tag) {
-    var h = '<div style="display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-bottom:.5px solid rgba(0,0,0,.08);">';
-    h += '<span style="flex:0 0 auto;width:19px;height:19px;box-sizing:border-box;border-radius:5px;'
-      + 'font-size:11px;display:flex;align-items:center;justify-content:center;' + skin + '">'
-      + (letter ? escapeHtml(letter) : '') + '</span>';
-    h += '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;' + (skin.indexOf('#000;color:#fff') >= 0 ? 'text-decoration:line-through;opacity:.65;' : '') + '">'
+  // 状态不做成大色块（显得笨），改用「7px 圆点 + 文字层级 + 标签胶囊」：
+  // 选对＝普通黑字、选错＝黑字加粗删除线 + 黑底白字胶囊、漏选＝灰字 + 蓝描边胶囊。
+  // 不用红绿（品牌只允许黑 / 白 / 丽思蓝），靠粗细、删除线与胶囊做一眼扫读。
+  function labelOf(skin, seq, text, mark, tag) {
+    var wrong = skin.indexOf('#000;color:#fff') >= 0;
+    var missed = skin.indexOf('border:1.5px solid #C7DDF3') >= 0;
+    var textColor = missed ? 'rgba(0,0,0,.55)' : '#000';
+    var labelSkin = wrong
+      ? 'background:#000;color:#fff;padding:2px 7px;border-radius:999px;font-weight:700;'
+      : (missed
+        ? 'border:1px solid #C7DDF3;color:#000;padding:1px 6px;border-radius:999px;'
+        : 'color:#000;font-weight:600;');
+    var h = '<div style="display:flex;align-items:flex-start;gap:7px;padding:4px 0;border-bottom:.5px solid rgba(0,0,0,.08);">';
+    h += '<span style="flex:0 0 auto;width:7px;height:7px;margin-top:6px;box-sizing:border-box;border-radius:50%;'
+      + skin + '"></span>';
+    h += '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;color:' + textColor + ';'
+      + (wrong ? 'text-decoration:line-through;text-decoration-thickness:1px;' : '') + '">'
+      + (seq ? '<span style="color:rgba(0,0,0,.45);margin-right:5px;">' + escapeHtml(seq) + '</span>' : '')
       + escapeHtml(text || '—') + '</span>';
-    h += '<span style="flex:0 0 auto;font-size:11.5px;white-space:nowrap;">' + escapeHtml(mark + ' ' + tag) + '</span>';
+    h += '<span style="flex:0 0 auto;font-size:11px;white-space:nowrap;' + labelSkin + '">'
+      + escapeHtml(mark + ' ' + tag) + '</span>';
     return h + '</div>';
   }
   // 填空：逐空标注（和考试回放原有的逐空 ✓/✗ 同口径）
@@ -6705,10 +6718,11 @@ function reviewAnswerDiffHtml(q, ans, en) {
       var uv = (picked[b] == null || picked[b] === '') ? '—' : String(picked[b]);
       var good = !!res[b];
       fh += labelOf(good ? 'background:#C7DDF3;color:#000;' : 'background:#000;color:#fff;',
-        String(b + 1), uv, good ? '✓' : '✕', t(good ? 'rv_diff_blank_right' : 'rv_diff_blank_wrong'));
+        en ? 'Blank ' + (b + 1) : '第' + (b + 1) + '空', uv,
+        good ? '✓' : '✕', t(good ? 'rv_diff_blank_right' : 'rv_diff_blank_wrong'));
       if (!good) {
         var av = en ? (blanks[b][1] || blanks[b][0]) : (blanks[b][0] || blanks[b][1]);
-        fh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 27px;">'
+        fh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 14px;">'
           + escapeHtml(t('rv_diff_answer') + (av || '—')) + '</div>';
       }
     }
@@ -6728,10 +6742,10 @@ function reviewAnswerDiffHtml(q, ans, en) {
       var pv = picked[si], cv = sc[si];
       var sok = (pv != null && pv === cv);
       sh += labelOf(sok ? 'background:#C7DDF3;color:#000;' : 'background:#000;color:#fff;',
-        String(si + 1), optText(pv != null ? pv : cv), sok ? '✓' : '✕',
-        t(sok ? 'rv_diff_right' : 'rv_diff_order'));
+        en ? 'Pos ' + (si + 1) : '第' + (si + 1) + '位', optText(pv != null ? pv : cv),
+        sok ? '✓' : '✕', t(sok ? 'rv_diff_right' : 'rv_diff_order'));
       if (!sok && cv != null) {
-        sh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 27px;">'
+        sh += '<div style="font-size:11px;color:rgba(0,0,0,.6);padding:2px 0 6px 14px;">'
           + escapeHtml(t('rv_diff_answer') + optText(cv)) + '</div>';
       }
     }
@@ -21302,6 +21316,9 @@ function renderQuestion() {
       }
     }
     html += attemptHintHtml(q, _passRes);
+    // 逐题解析（顺序练习 / 错题重做 / 考后「查看解析」）共用同一个相关题目入口；
+    // 考试进行中 showAnswer 不会为真，这里再显式挡一层，避免提前给提示。
+    if (state.currentMode !== 'exam' && state.currentMode !== 'formal') html += relatedBtnHtml(q);
     html += '</div>';
   }
   
