@@ -6512,7 +6512,8 @@ var I18N = {
   // 相关题目（2026-12-04）：本轮小结 / 答题赛成绩单 / 考试回放三处共用
   related_btn: {cn:'相关题目', en:'Related questions'},
   related_empty: {cn:'暂无相近题目', en:'No closely related questions'},
-  related_practice: {cn:'只练这几道', en:'Practise these'},
+  related_practice: {cn:'练习这几道', en:'Practice these'},
+  related_got_it: {cn:'我知道了', en:'Got it'},
   related_practice_title: {cn:'相关题目练习（{n} 道）', en:'Related practice ({n})'},
   // 逐题回顾里的「只看错题」开关：三处小结共用，按一下切换、文案跟着状态走
   rv_only_wrong_n: {cn:'只看错题（{n}）', en:'Wrong answers only ({n})'},
@@ -6674,16 +6675,19 @@ function reviewWrongOnlyBtnHtml(on, n, onclick) {
 }
 
 // 逐项对照（2026-12-04）：三处小结共用出口。选项逐行列出，每一行自带
-// A/B/C/D 锚点 + 状态标签，字数再多也不用回头比对两团长文本。
+// 状态色块 + 文字标签，字数再多也不用回头比对两团长文本。
 // 只列「正确选项 ∪ 学员所选」——未选且非答案的不出现，减少噪音。
 // 状态：✓ 选对 / ✕ 选错 / ＋ 漏选；颜色只用黑、白、丽思蓝 #C7DDF3。
+// 🔴 选项不写 A/B/C/D：选项顺序每次打乱，字母只会让学员背位置而不是记内容。
+// 填空的空号 / 排序的位次是位置信息（要标第几位错），保留数字。
 function reviewAnswerDiffHtml(q, ans, en) {
   if (!q) return '';
   var picked = Array.isArray(ans) ? ans : [];
   function labelOf(skin, letter, text, mark, tag) {
     var h = '<div style="display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-bottom:.5px solid rgba(0,0,0,.08);">';
     h += '<span style="flex:0 0 auto;width:19px;height:19px;box-sizing:border-box;border-radius:5px;'
-      + 'font-size:11px;display:flex;align-items:center;justify-content:center;' + skin + '">' + escapeHtml(letter) + '</span>';
+      + 'font-size:11px;display:flex;align-items:center;justify-content:center;' + skin + '">'
+      + (letter ? escapeHtml(letter) : '') + '</span>';
     h += '<span style="flex:1;min-width:0;font-size:12.5px;line-height:1.5;word-break:break-word;' + (skin.indexOf('#000;color:#fff') >= 0 ? 'text-decoration:line-through;opacity:.65;' : '') + '">'
       + escapeHtml(text || '—') + '</span>';
     h += '<span style="flex:0 0 auto;font-size:11.5px;white-space:nowrap;">' + escapeHtml(mark + ' ' + tag) + '</span>';
@@ -6733,7 +6737,7 @@ function reviewAnswerDiffHtml(q, ans, en) {
     }
     return sh;
   }
-  // 选择（单选 / 多选）：正确 ∪ 所选，按选项字母排序
+  // 选择（单选 / 多选）：正确 ∪ 所选，按题库下标排序（仅内部顺序，不写进界面）
   var ca = q.correct_answer || [], ids = [];
   for (var ci = 0; ci < ca.length; ci++) if (ids.indexOf(ca[ci]) < 0) ids.push(ca[ci]);
   for (var pi = 0; pi < picked.length; pi++) if (ids.indexOf(picked[pi]) < 0) ids.push(picked[pi]);
@@ -6750,7 +6754,7 @@ function reviewAnswerDiffHtml(q, ans, en) {
     } else {
       skin = 'background:#fff;color:#000;border:1.5px solid #C7DDF3;'; mark = '＋'; tag = t('rv_diff_missed');
     }
-    h += labelOf(skin, String.fromCharCode(65 + id), optText(id), mark, tag);
+    h += labelOf(skin, '', optText(id), mark, tag);
   }
   return h;
 }
@@ -21733,7 +21737,10 @@ function openRelated(qid) {
     + '<span style="font-size:15px;font-weight:600;">' + escapeHtml(t('related_btn')) + '</span>'
     + '<span onclick="closeRelated()" style="cursor:pointer;font-size:20px;line-height:1;padding:0 4px;">×</span></div>'
     + '<div style="padding:12px 16px 14px;overflow-y:auto;overscroll-behavior:contain;">' + body + '</div>'
-    + (ids.length ? '<div style="padding:12px 16px;border-top:1px solid rgba(0,0,0,.08);"><button class="action-btn primary" style="width:100%;" onclick="relatedPractice()">' + escapeHtml(t('related_practice')) + '</button></div>' : '')
+    + (ids.length ? '<div style="display:flex;gap:10px;padding:12px 16px;border-top:1px solid rgba(0,0,0,.08);">'
+      + '<button class="action-btn secondary" style="background:#fff;color:#000;border:1px solid rgba(0,0,0,.18);" onclick="closeRelated()">' + escapeHtml(t('related_got_it')) + '</button>'
+      + '<button class="action-btn primary" style="background:#000;color:#fff;border:none;" onclick="relatedPractice()">' + escapeHtml(t('related_practice')) + '</button>'
+      + '</div>' : '')
     + '</div>';
   overlay.onclick = function (ev) { if (ev.target === overlay) closeRelated(); };
   document.body.appendChild(overlay);
