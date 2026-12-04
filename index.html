@@ -6283,7 +6283,7 @@ var I18N = {
   // 2026-11-10 零作答拦截 + 日历明细删除 + 重做状态
   race_zero_skip: {cn:'本次未作答，未计入学习记录。', en:'No questions answered \u2014 not counted in your record.'},
   race_spam_banner: {cn:'成绩无效', en:'Attempt not counted'},
-  race_spam_skip: {cn:'本次作答过快且正确率偏低，判定为无效成绩，不计入学习记录与排行榜。', en:'Answered too quickly with low accuracy \u2014 this attempt is not counted in your record or the leaderboard.'},
+  race_spam_skip: {cn:'本次正确率过低或作答过快，判定为无效成绩，不计入学习记录与排行榜。', en:'Low accuracy or answered too quickly \u2014 this attempt is not counted in your record or the leaderboard.'},
   race_cal_del: {cn:'删除', en:'Delete'},
   race_cal_del_confirm: {cn:'统计范围：仅删除这一条挑战记录，当天打卡次数随之减 1；若这天不再有任何打卡，当天打卡记录会一并移除。已获得的徽章与历史最佳成绩不受影响。确定删除？', en:'Only this run will be removed and the day\u2019s check-in count drops by 1; if no run remains that day, the check-in itself is removed. Earned badges and personal-best records are not affected. Delete?'},
   rv_cal_mastered: {cn:'✓ 已巩固完成', en:'✓ Cleared'},
@@ -14443,22 +14443,30 @@ function raceGrade(q, ans) {
   var ci = q.correct_answer || [];
   return ans.length === ci.length && ans.every(function (x) { return ci.indexOf(x) >= 0; });
 }
-// 🔴 乱点无效门槛（2026-12-04）：三项同时命中才算无效 —— 宁可漏判，绝不误伤
-// 认真答题的人（尤其"闪电快手"是徽章鼓励的行为，单看速度一定会冤枉人）。
-// 运营要调松紧只改这三个常量，判定出口唯一：raceSpamOf()。
-var RACE_SPAM_MIN_ANSWERED = 20;  // 作答数 > 20
-var RACE_SPAM_MAX_AVG_SEC   = 2;  // 平均每题 < 2 秒（整场用时 / 作答数）
-var RACE_SPAM_MAX_ACC       = 35; // 正确率 < 35%
+// 🔴 乱点无效门槛（2026-12-04 起，12-04 追加低正确率硬门槛）
+// 两条独立路径，命中任一即无效；判定出口唯一：raceSpamOf()。
+// A 原三项：作答>20 且 平均<2秒 且 正确率<35% —— 抓"快速盲点刷量"。
+// B 新增硬门槛（2026-12-04 用户定稿）：作答≥20 且 正确率≤20% —— 抓"20题蒙对几题"。
+//   赛事限时固定 60 秒，20 题时平均 3 秒/题，路径 A 抓不到；正确率≤20% 单独成槛。
+var RACE_SPAM_MIN_ANSWERED = 20;  // 路径A：作答数 > 20
+var RACE_SPAM_MAX_AVG_SEC   = 2;  // 路径A：平均每题 < 2 秒（整场用时 / 作答数）
+var RACE_SPAM_MAX_ACC       = 35; // 路径A：正确率 < 35%
+var RACE_SPAM_LOWACC_MIN_ANS = 20; // 路径B：作答数 ≥ 20
+var RACE_SPAM_LOWACC_MAX_ACC = 20; // 路径B：正确率 ≤ 20%
 function raceSpamOf(r, secs) {
   if (!r) return false;
   var ans = r.answered || 0;
+  if (!ans) return false;
+  var acc = Math.round(r.correct / ans * 1000) / 10;
+  // 路径B：低正确率硬门槛，不看用时（限时赛事 20 题时平均 3 秒/题，路径A抓不到）
+  if (ans >= RACE_SPAM_LOWACC_MIN_ANS && acc <= RACE_SPAM_LOWACC_MAX_ACC) return true;
+  // 路径A：三项同时命中
   if (ans <= RACE_SPAM_MIN_ANSWERED) return false;
-  var acc = ans ? Math.round(r.correct / ans * 1000) / 10 : 0;
   if (acc >= RACE_SPAM_MAX_ACC) return false;
   var s = (typeof secs === 'number' && secs > 0)
     ? secs
     : (r.startTs ? Math.max(1, Math.round((Date.now() - r.startTs) / 1000)) : 0);
-  // 没有可靠计时数据就不判乱点（宁可漏判，绝不误伤）
+  // 没有可靠计时数据就不判乱点（路径A 宁可漏判，绝不误伤）
   if (!s) return false;
   return (s / ans) < RACE_SPAM_MAX_AVG_SEC;
 }
@@ -21529,7 +21537,7 @@ var REVIEW_TAG_EN = {
 };
 var _tagCache = {};
 var _relatedCache = {}; // 相关题目：题库/标签变了要跟着失效，不能留着旧相似题
-function reviewTagClearCache() { _tagCache = {}; _relatedCache = {}; }
+function reviewTagClearCache() { _tagCache = {}; _relatedCache = {}; _relatedIdfCache = {}; }
 function reviewTagBankNameOf(q) {
   var id = String((q && q.id) || '');
   if (id.indexOf('day21') === 0) return '21 天培训考试';
@@ -21570,10 +21578,14 @@ function reviewTagName(tag) {
 // ---- 相关题目（2026-12-04）----
 // 学员做完「含生食寿司的保质期」，想顺手看「不含生食的寿司」那题的答案 ——
 // 这种"长得像但不是同一道"的题，人工逐条绑定永远追不上题库更新。
-// 这里限定同一知识点，按题干文字相似度自动找：题目新增/改名自动生效。
-// 🔴 只在点按钮时算，绝不进 render() 热路径；结果按「题号 + 知识点」缓存。
-var RELATED_MIN_SCORE = 0.35; // 实测：含/不含生食寿司 0.69 · 寿司醋 0.50 · 无关题 <0.2
+// 这里限定同一知识点，只按题干 + 正确答案比对：题目新增/改名自动生效。
+// 🔴 干扰选项一律不参与匹配（选项里出现"寿司"等字样不代表两题相关）。
+// 知识点内通用句式（如"冷藏保质期为？"）用 IDF 降权，避免只因句式相同被误链。
+// 结果按「题号 + 知识点」缓存，按钮渲染时也能安全复用。
+var RELATED_MIN_SCORE = 0.5;
+var RELATED_ANS_WEIGHT = 0.1;
 var RELATED_MAX = 4;
+var _relatedIdfCache = {};
 function relatedNormText(q, en) {
   var s = en ? (q.question_en || q.question_cn || q.question) : (q.question_cn || q.question_en || q.question);
   return String(s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
@@ -21584,16 +21596,73 @@ function relatedNgrams(s) {
   for (i = 0; i < s.length - 1; i++) out[s.slice(i, i + 2)] = 1;
   return out;
 }
-function relatedJaccard(a, b) {
-  var A = relatedNgrams(a), B = relatedNgrams(b), hit = 0, total = 0, k;
+function relatedSetJaccard(A, B) {
+  var hit = 0, total = 0, k;
   for (k in A) { if (A.hasOwnProperty(k)) { total++; if (B[k]) hit++; } }
   for (k in B) { if (B.hasOwnProperty(k) && !A[k]) total++; }
   return total ? hit / total : 0;
 }
-function relatedScoreOf(q, c) {
-  var cn = relatedJaccard(relatedNormText(q, false), relatedNormText(c, false));
-  var en = relatedJaccard(relatedNormText(q, true), relatedNormText(c, true));
-  return Math.max(cn, en);
+function relatedJaccard(a, b) {
+  return relatedSetJaccard(relatedNgrams(a), relatedNgrams(b));
+}
+// 正确答案文本：只取 correct_answer / fill_answers 指向的选项，干扰项不进比对
+function relatedAnswerText(q, en) {
+  if (!q) return '';
+  if (q.type === 'fill') {
+    var fa = q.fill_answers || [], parts = [], i;
+    for (i = 0; i < fa.length; i += 2) {
+      var cn = fa[i] || '', eb = fa[i + 1] || '';
+      parts.push((cn && eb) ? (en ? eb : cn) : (cn || eb));
+    }
+    return parts.join(' ');
+  }
+  var cor = q.correct_answer || [], opts = q.options || [], out = [], j;
+  for (j = 0; j < cor.length; j++) {
+    var o = opts[cor[j]];
+    if (!o) continue;
+    out.push(en ? (o.text_en || o.text_cn || o.text || '') : (o.text_cn || o.text_en || o.text || ''));
+  }
+  return out.join(' ');
+}
+// 数字单独成词：4 小时与 24 小时不能因为都含"小时"被当成同答案
+function relatedAnswerTokens(s) {
+  var out = {}, nums = String(s || '').toLowerCase().match(/\d+(?:\.\d+)?/g) || [], k;
+  for (k = 0; k < nums.length; k++) out['n:' + nums[k]] = 1;
+  var g = relatedNgrams(String(s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, ''));
+  for (k in g) { if (g.hasOwnProperty(k)) out[k] = 1; }
+  return out;
+}
+function relatedIdfOf(list, key, tag) {
+  if (Object.prototype.hasOwnProperty.call(_relatedIdfCache, key)) return _relatedIdfCache[key];
+  var pool = [], i;
+  for (i = 0; i < list.length; i++) if (list[i] && (!tag || reviewTagOf(list[i]) === tag)) pool.push(list[i]);
+  var df = {}, n = pool.length, k, seen, g1, g2;
+  for (i = 0; i < n; i++) {
+    seen = {};
+    g1 = relatedNgrams(relatedNormText(pool[i], false));
+    g2 = relatedNgrams(relatedNormText(pool[i], true));
+    for (k in g1) { if (g1.hasOwnProperty(k)) seen[k] = 1; }
+    for (k in g2) { if (g2.hasOwnProperty(k)) seen[k] = 1; }
+    for (k in seen) { if (seen.hasOwnProperty(k)) df[k] = (df[k] || 0) + 1; }
+  }
+  var idf = { __n: n };
+  for (k in df) { if (df.hasOwnProperty(k)) idf[k] = Math.log(1 + n / (1 + df[k])); }
+  _relatedIdfCache[key] = idf;
+  return idf;
+}
+function relatedStemJaccard(a, b, idf) {
+  var A = relatedNgrams(a), B = relatedNgrams(b), hit = 0, total = 0, k, w;
+  var base = Math.log(1 + (idf.__n || 1));
+  for (k in A) { if (A.hasOwnProperty(k)) { w = idf[k] || base; total += w; if (B[k]) hit += w; } }
+  for (k in B) { if (B.hasOwnProperty(k) && !A[k]) total += idf[k] || base; }
+  return total ? hit / total : 0;
+}
+function relatedScoreOf(q, c, idf) {
+  var cn = relatedStemJaccard(relatedNormText(q, false), relatedNormText(c, false), idf);
+  var en = relatedStemJaccard(relatedNormText(q, true), relatedNormText(c, true), idf);
+  var acn = relatedSetJaccard(relatedAnswerTokens(relatedAnswerText(q, false)), relatedAnswerTokens(relatedAnswerText(c, false)));
+  var aen = relatedSetJaccard(relatedAnswerTokens(relatedAnswerText(q, true)), relatedAnswerTokens(relatedAnswerText(c, true)));
+  return Math.max(cn, en) + RELATED_ANS_WEIGHT * Math.max(acn, aen);
 }
 function relatedBankOf(q) {
   var order = ['manual', 'day21', 'tsos'];
@@ -21609,12 +21678,14 @@ function relatedQuestionsOf(q) {
   if (!tag) return [];
   var ck = String(q.id) + '|' + tag;
   if (Object.prototype.hasOwnProperty.call(_relatedCache, ck)) return _relatedCache[ck];
-  var arr = getBankQuestions(relatedBankOf(q), 'all') || [], scored = [];
+  var bank = relatedBankOf(q);
+  var arr = getBankQuestions(bank, 'all') || [], scored = [];
+  var idf = relatedIdfOf(arr, bank + '|' + tag, tag);
   for (var i = 0; i < arr.length; i++) {
     var c = arr[i];
     if (!c || !c.id || c.id === q.id) continue;
     if (reviewTagOf(c) !== tag) continue;
-    var sc = relatedScoreOf(q, c);
+    var sc = relatedScoreOf(q, c, idf);
     if (sc >= RELATED_MIN_SCORE) scored.push({ q: c, s: sc });
   }
   scored.sort(function (a, b) { return b.s - a.s; });
@@ -21623,9 +21694,10 @@ function relatedQuestionsOf(q) {
   _relatedCache[ck] = res;
   return res;
 }
-// 三处解析页共用的入口按钮：只带题号，点开时才算相似题
+// 三处解析页共用的入口按钮：没有相似题就不显示，省去点进去再退出的麻烦
 function relatedBtnHtml(q) {
   if (!q || !q.id) return '';
+  if (!relatedQuestionsOf(q).length) return '';
   return '<button class="action-btn nav-btn secondary" style="margin-top:8px;font-size:12px;padding:5px 14px;" onclick="openRelated(\'' + escapeHtml(q.id) + '\')">' + escapeHtml(t('related_btn')) + '</button>';
 }
 function closeRelated() {
