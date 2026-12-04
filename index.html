@@ -1389,13 +1389,15 @@ tr:hover .ap-rowact, .ap-q-item:hover .ap-rowact, .admin-q-item:hover .ap-rowact
   .adm-content .admin-q-item .q-ans { flex-basis:185px; width:185px; max-width:185px; }
 }
 
-/* 题库列表悬停预览：跟鼠标浮窗，与编辑页右栏预览同款结构；
-   pointer-events:none 保证不截获点击/拖拽，浮窗只做展示。 */
+/* 题库列表悬停预览：跟鼠标浮窗，与编辑页右栏预览同款结构。
+   长题目会出现滚动条 —— 浮窗必须接收鼠标事件，否则滚轮穿透到下方列表，滚不动（2026-12-04）。
+   鼠标一进入浮窗就锁定位置（不再跟鼠标跑）、离开才收起；点击/拖拽仍由浮窗外的行处理。 */
 #adminQHoverPreview { position:fixed; z-index:9000; display:none; width:460px; max-width:calc(100vw - 28px);
-  max-height:calc(100vh - 28px); overflow-y:auto; overscroll-behavior:contain;
+  max-height:calc(100vh - 28px); overflow-y:auto; overscroll-behavior:contain; cursor:default;
   background:#fff; color:#0E0E0E; border:1px solid #E8EAED; border-radius:12px; padding:14px 16px;
   box-shadow:0 14px 36px rgba(0,0,0,.15); text-align:left; font-size:13px; line-height:1.6;
-  pointer-events:none; }
+  pointer-events:auto; }
+#adminQHoverPreview.qh-locked { box-shadow:0 14px 40px rgba(0,0,0,.22); }
 #adminQHoverPreview .qh-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
 #adminQHoverPreview .qh-type { display:inline-block; font-size:11px; background:#C7DDF3; color:#0E0E0E;
   border-radius:5px; padding:1px 7px; }
@@ -32151,12 +32153,35 @@ function adminQHoverPreviewHtml(q) {
   }
   return h;
 }
-var adminQHover = { timer: 0, qid: null };
+var adminQHover = { timer: 0, hideTimer: 0, qid: null, locked: false };
 function adminQHoverHide() {
   if (adminQHover.timer) { clearTimeout(adminQHover.timer); adminQHover.timer = 0; }
+  if (adminQHover.hideTimer) { clearTimeout(adminQHover.hideTimer); adminQHover.hideTimer = 0; }
   adminQHover.qid = null;
+  adminQHover.locked = false;
   var el = document.getElementById('adminQHoverPreview');
-  if (el) el.style.display = 'none';
+  if (el) {
+    el.style.display = 'none';
+    if (el.classList && el.classList.remove) el.classList.remove('qh-locked');
+  }
+}
+// 鼠标离开题目行到浮窗之间有 18px 空隙：留一点缓冲，否则鼠标还没走到浮窗就被收掉。
+function adminQHoverHideSoon() {
+  if (adminQHover.hideTimer) clearTimeout(adminQHover.hideTimer);
+  adminQHover.hideTimer = setTimeout(function () { adminQHover.hideTimer = 0; adminQHoverHide(); }, 180);
+}
+// 鼠标进入浮窗：取消收起并锁定坐标，之后滚轮作用在浮窗自身，浮窗不再跟着鼠标乱跑。
+function adminQHoverKeep() {
+  if (adminQHover.hideTimer) { clearTimeout(adminQHover.hideTimer); adminQHover.hideTimer = 0; }
+  adminQHover.locked = true;
+  var el = document.getElementById('adminQHoverPreview');
+  if (el && el.classList && el.classList.add) el.classList.add('qh-locked');
+}
+function adminQHoverInBox(el, x, y) {
+  if (!el || !el.getBoundingClientRect) return false;
+  var r = el.getBoundingClientRect();
+  if (!r || typeof r.left !== 'number' || typeof r.bottom !== 'number') return false;
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 function adminQHoverPlace(x, y) {
   var el = document.getElementById('adminQHoverPreview');
@@ -32182,7 +32207,10 @@ function adminQHoverShow(qid, x, y) {
     document.body.appendChild(el);
   }
   if (el.__sig !== qid) { el.innerHTML = adminQHoverPreviewHtml(q); el.__sig = qid; }
+  adminQHover.locked = false;
+  if (el.classList && el.classList.remove) el.classList.remove('qh-locked');
   el.style.display = 'block';
+  el.scrollTop = 0;   // 换题后从题干顶部看起，不继承上一题的滚动位置
   adminQHoverPlace(x, y);
 }
 // 只有题号 + 题干（行左侧）才弹预览；题型/答案/操作按钮区不弹，免得挡住要点的东西。
@@ -32194,6 +32222,8 @@ function adminQHoverLeftHit(target, row) {
 function adminInitQHover() {
   document.addEventListener('mouseover', function (e) {
     if (adminDragState && (adminDragState.qid !== null || adminDragState.secFrom !== null)) return;
+    if (adminQHover.locked) return; // 正在浮窗里看/滚动长题目，不切题
+    if (e.target && e.target.closest && e.target.closest('#adminQHoverPreview')) return;
     var row = e.target && e.target.closest ? e.target.closest('#adminQList .admin-q-item[data-qid]') : null;
     if (!row || !adminQHoverLeftHit(e.target, row)) return;
     var qid = row.getAttribute('data-qid');
@@ -32205,15 +32235,30 @@ function adminInitQHover() {
   });
   document.addEventListener('mousemove', function (e) {
     var el = document.getElementById('adminQHoverPreview');
-    if (el && el.style.display === 'block') adminQHoverPlace(e.clientX, e.clientY);
+    if (!el || el.style.display !== 'block' || adminQHover.locked) return;
+    // 鼠标已经落到浮窗上：锁定，别再跟着跑，否则用户永远追不上滚动区。
+    if (adminQHoverInBox(el, e.clientX, e.clientY)) { adminQHoverKeep(); return; }
+    adminQHoverPlace(e.clientX, e.clientY);
   });
   document.addEventListener('mouseout', function (e) {
+    var inBox = e.target && e.target.closest ? e.target.closest('#adminQHoverPreview') : null;
+    if (inBox) {
+      // 浮窗内部子元素之间移动不算离开；真正离开浮窗才收起。
+      if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#adminQHoverPreview')) return;
+      adminQHoverHide();
+      return;
+    }
+    if (adminQHover.locked) return;
     var row = e.target && e.target.closest ? e.target.closest('#adminQList .admin-q-item[data-qid]') : null;
     if (!row) return;
     if (adminQHoverLeftHit(e.relatedTarget, row)) return; // 题号↔题干之间移动不算离开
+    if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#adminQHoverPreview')) return;
+    adminQHoverHideSoon();
+  });
+  document.addEventListener('mousedown', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#adminQHoverPreview')) return; // 浮窗内点选不收起
     adminQHoverHide();
   });
-  document.addEventListener('mousedown', adminQHoverHide);
   document.addEventListener('dragstart', adminQHoverHide);
   if (window && typeof window.addEventListener === 'function') window.addEventListener('blur', adminQHoverHide);
 }
