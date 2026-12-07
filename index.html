@@ -17642,9 +17642,7 @@ function renderRaceBoard() {
         ? 'linear-gradient(115deg,rgba(255,255,255,.55) 42%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.55) 58%),linear-gradient(115deg,#FFF9E8 0%,#F5E3B0 28%,#EBD08A 50%,#F5E3B0 72%,#FFF9E8 100%)'
         : (isMe ? '#eef4fa' : '#fff');
       var rowEdge = inAward ? (isMe ? '#000' : '#e0c98a') : (isMe ? '#000' : '#e2e6ea');
-      // 2026-12-07：头像框变大后长部门名断行 → 行改 flex-wrap，部门行跨整行（见下方 flex-basis:100%），
-      // 横向 padding 12→8、gap 10→6，给名字/徽章/段位多留空间。
-      html += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 8px;margin-bottom:6px;border:1px solid ' + rowEdge + ';border-radius:10px;background:' + rowBg + ';">';
+      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + rowEdge + ';border-radius:10px;background:' + rowBg + ';">';
       // 排名不再单独占一列，改成头像左下角的小标：一行省下 32px，名字能多显示两个字。
       // 前三名用金 / 银 / 铜底 + 奖牌，第 4 名起深蓝底 + 数字。
       var rankBg = i === 0 ? 'linear-gradient(135deg,#ffd76b,#d4a017)'
@@ -17714,7 +17712,7 @@ function renderRaceBoard() {
       var runsTagHtml = isDays
         ? '<span style="color:#c8cdd3;margin:0 3px;">\uff5c</span><span style="color:#888;font-size:12px;">' + (state.lang === 'en' ? 'runs ' : '挑战 ') + rw.runs + '</span>'
         : '';
-      // 部门行已从中间列移出行容器末尾（flex-basis:100%），见下方。
+      html += '<div style="font-size:12px;color:#888;margin-top:4px;">' + deptTagHtml + secTagHtml + runsTagHtml + '</div>';
       html += '</div>';
       html += '<div style="text-align:right;">';
       if (isMoverTab) {
@@ -17728,11 +17726,7 @@ function renderRaceBoard() {
         html += '<div style="font-size:16px;font-weight:700;color:#000;">' + rw.correct + '</div>';
         html += '<div style="font-size:12px;color:#888;">' + rw.acc + '%</div>';
       }
-      html += '</div>';
-      // 部门｜题库行跨整行：头像+名字+分数占第一行，这一行独占第二行通栏，
-      // 长部门名（如「水疗与健身中心｜题库·品牌与酒店知识」）就不会被挤断。
-      html += '<div style="flex:0 0 100%;font-size:12px;color:#888;">' + deptTagHtml + secTagHtml + runsTagHtml + '</div>';
-      html += '</div>';
+      html += '</div></div>';
     }
   }
   if (raceStateOf(raceConfOf()) === 'open') {
