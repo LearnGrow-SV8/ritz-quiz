@@ -7115,24 +7115,26 @@ function pushStudentSnapshotToKv(opt) {
     // 🔴 空 race 保护（2026-11-05）：快照是整条覆盖写，本地 race 为空（新设备 /
     // 清缓存 / 刚登录还没回填）时直接推会把云端的徽章与答题历史抹掉。
     // 先拉云端行，有数据就并进本机再推 —— 推出去的一定是合并后的完整记录。
-    if (raceRecIsEmpty(rec.race)) {
-      return sbJson('/rest/v1/student_snapshots?select=record&phone=eq.' + encodeURIComponent(rowKey) + '&limit=1',
-        null, SB_SNAPSHOT_TIMEOUT_MS, 'sb-race-guard')
-        .then(function (rows) {
-          var cRace = (Array.isArray(rows) && rows[0] && rows[0].record && rows[0].record.race) || null;
-          if (cRace && !raceRecIsEmpty(cRace)) {
-            var merged = raceMergeCloudRace(raceLocalRecord(), cRace);
-            raceSaveLocalRecord(merged);
-            var nb = buildStudentBody();
-            if (nb) {
-              body = nb;
-              try { rec = JSON.parse(nb); } catch (e2) {}   // rec 仍是旧对象也不至于推坏数据
-            }
+    // 🔴 推送前一律合并云端 race（2026-12-07）：旧版只在**本机 race 为空**时才先拉
+    // 云端合并；本机非空时直接整条 JSONB 覆盖写（sbUpsertSnapshot 无版本条件），
+    // 旧设备/旧本机记录晚推一步就能把别处的新成绩整条抹掉 —— 榜单上表现为
+    // 「成绩时有时无」。现在无论本机为空与否都先读云端做并集，再推出去。
+    // 拉取失败仍照常推（断网可用）；raceMergeCloudRace 内部已挡乱点复活。
+    var guardPath = '/rest/v1/student_snapshots?select=record&phone=eq.' + encodeURIComponent(rowKey) + '&limit=1';
+    return sbJson(guardPath, null, SB_SNAPSHOT_TIMEOUT_MS, 'sb-race-guard')
+      .then(function (rows) {
+        var cRace = (Array.isArray(rows) && rows[0] && rows[0].record && rows[0].record.race) || null;
+        if (cRace && !raceRecIsEmpty(cRace)) {
+          var merged = raceMergeCloudRace(raceLocalRecord(), cRace);
+          raceSaveLocalRecord(merged);
+          var nb = buildStudentBody();
+          if (nb) {
+            body = nb;
+            try { rec = JSON.parse(nb); } catch (e2) {}   // rec 仍是旧对象也不至于推坏数据
           }
-          return sbPush();
-        }, function () { return sbPush(); });
-    }
-    return sbPush();
+        }
+        return sbPush();
+      }, function () { return sbPush(); });
   } catch (e) { return Promise.resolve(false); }
 }
 
