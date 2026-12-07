@@ -13696,23 +13696,25 @@ function rfDefs(a,u){
    +'</defs>';
 }
 function rfWreath(a,u,n){
-  var s='',rx=41,ry=44,cx=60,cy=55;
+  // 2026-12-07 修正：头像要当主角，花环贴着头像外缘走，不能挤占头像。
+  // 半径从 41/44 外移到 53，枝干变细，叶片缩短并只向外张开，全部留在画板内。
+  var s='',rx=53,ry=53,cx=60,cy=60;
   [[95,255,1],[85,-65,-1]].forEach(function(br,bi){
     var a0=br[0],a1=br[1],dir=br[2],d='',steps=18,i,t,x,y;
     for(i=0;i<=steps;i++){t=(a0+(a1-a0)*i/steps)*Math.PI/180;x=cx+rx*Math.cos(t);y=cy+ry*Math.sin(t);d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);}
-    s+='<path d="'+d+'" fill="none" stroke="url(#gold'+u+')" stroke-width="2.8" stroke-linecap="round"/>';
+    s+='<path d="'+d+'" fill="none" stroke="url(#gold'+u+')" stroke-width="2.2" stroke-linecap="round"/>';
     for(i=0;i<n;i++){
       t=(a0+(a1-a0)*(i+0.45)/n)*Math.PI/180;
       x=cx+rx*Math.cos(t);y=cy+ry*Math.sin(t);
       var tang=Math.atan2(ry*Math.cos(t),-rx*Math.sin(t))*180/Math.PI*dir;
       var ang=tang+(bi===0?-12:12);
-      var len=10.5+(i%2)*3;
+      var len=6.2+(i%2)*1.6;
       var fill=i%2?'url(#g'+u+')':'url(#gold'+u+')';
       s+='<g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') rotate('+ang.toFixed(1)+')">';
-      s+='<path d="M0 0 C3 -4.4 8 -4.4 '+len+' 0 C8 4.4 3 4.4 0 0 Z" fill="'+fill+'" stroke="#6B4E12" stroke-width=".55"/>';
-      s+='<path d="M1 0 L'+(len-1)+' 0" stroke="#6B4E12" stroke-width=".4" opacity=".5"/>';
+      s+='<path d="M0 0 C2 -2.8 5 -2.8 '+len+' 0 C5 2.8 2 2.8 0 0 Z" fill="'+fill+'" stroke="#6B4E12" stroke-width=".5"/>';
+      s+='<path d="M1 0 L'+(len-1)+' 0" stroke="#6B4E12" stroke-width=".35" opacity=".5"/>';
       s+='</g>';
-      if(i%3===1){s+='<circle cx="'+(x+2).toFixed(1)+'" cy="'+(y+2).toFixed(1)+'" r="1.9" fill="'+a.l+'" stroke="#6B4E12" stroke-width=".4"/>';}
+      if(i%3===1){s+='<circle cx="'+(x+1.5).toFixed(1)+'" cy="'+(y+1.5).toFixed(1)+'" r="1.4" fill="'+a.l+'" stroke="#6B4E12" stroke-width=".35"/>';}
     }
   });
   return s;
@@ -13728,18 +13730,21 @@ function rfBadge(a,u,key,x,y,r,main){
   return s;
 }
 function raceFrameArtSvg(cat){
-  var a=RF_ART[cat]||RF_ART.checkin,u='rf'+(++RF_UID),cx=60,cy=55;
+  // 2026-12-07 修正：头像占 92/120（约 77%），花环与徽章全部退到头像外缘之外。
+  var a=RF_ART[cat]||RF_ART.checkin,u='rf'+(++RF_UID),cx=60,cy=60;
   var s='<svg viewBox="0 0 120 120" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="position:absolute;inset:0;">';
   s+=rfDefs(a,u);
-  s+='<circle cx="'+cx+'" cy="'+cy+'" r="49" fill="'+a.c+'" opacity=".14"/>';
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="51" fill="'+a.c+'" opacity=".13"/>';
   s+=rfWreath(a,u,8);
-  s+='<g filter="url(#sh'+u+')"><circle cx="'+cx+'" cy="'+cy+'" r="29" fill="url(#gold'+u+')"/><circle cx="'+cx+'" cy="'+cy+'" r="26" fill="url(#face'+u+')"/></g>';
-  var angles=[-52,52,-128,128],er=42,erad=8.2;
+  // 头像底：金色描边圈 r=48 + 白色内圈 r=46，头像本体（92/120）正好盖住内圈。
+  s+='<g filter="url(#sh'+u+')"><circle cx="'+cx+'" cy="'+cy+'" r="48" fill="url(#gold'+u+')"/><circle cx="'+cx+'" cy="'+cy+'" r="46" fill="url(#face'+u+')"/></g>';
+  // 4 枚宝石徽章嵌在花环节点上，半径缩到 5.5且退到 r=52：内缘 46.5 不侵占头像。
+  var angles=[-52,52,-128,128],er=52,erad=5.5;
   for(var i=0;i<4;i++){
     var ang=angles[i]*Math.PI/180;
     s+=rfBadge(a,u,a.elems[i],cx+er*Math.sin(ang),cy-er*Math.cos(ang),erad,false);
   }
-  s+=rfBadge(a,u,a.main,cx,12,11.5,true);
+  s+=rfBadge(a,u,a.main,cx,8.5,6.5,true);
   s+='</svg>';
   return s;
 }
@@ -13773,11 +13778,12 @@ function raceFrameCircleHtml(inner, frame, size, click) {
   var oc = (on && click) ? ' onclick="' + click + '"' : '';
   if (on) {
     // 珠宝勋章版：SVG 花环 + 4 枚宝石徽章 + 顶部主徽记，正中是真实头像。
-    // SVG 已经画了金色头像底圈（r=29），头像本体叠在半径 26 的范围内。
-    var avW = Math.round(sz * 52 / 120);              // 头像直径 = 52/120 画板
+    // 2026-12-07 修正：头像占画板 92/120（约 77%），花环只在外围，不再挤压头像。
+    // SVG 画了金色头像底圈（r=48）+ 白内圈（r=46），头像本体叠在内圈上。
+    var avW = Math.round(sz * 92 / 120);
     return '<div' + oc + ' style="position:relative;flex:0 0 auto;width:' + sz + 'px;height:' + sz + 'px;' + act + '">'
       + raceFrameArtSvg(frame.cat)
-      + '<div style="position:absolute;left:50%;top:45.83%;transform:translate(-50%,-50%);width:' + avW + 'px;height:' + avW + 'px;'
+      + '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:' + avW + 'px;height:' + avW + 'px;'
       + 'border-radius:50%;display:flex;align-items:center;justify-content:center;overflow:hidden;'
       + 'font-size:' + Math.round(avW * 0.45) + 'px;line-height:1;">'
       + inner + '</div></div>';
