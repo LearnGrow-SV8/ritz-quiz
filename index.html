@@ -15238,6 +15238,16 @@ function raceDeptPersonLabel(divCn, unitCn) {
   if (!div || div === unit) return unit;
   return div + ' \u00b7 ' + unit;
 }
+// 个人榜 / 荣誉榜里「部门」这一栏的展示写法（2026-12-07 用户定稿）：
+// 一线部门（餐饮 / 厨房 / 房务）已经下沉到二级部门，只写二级部门本身；
+// 再拼大部门（「房务部 · 客房部」）太长，会把第二行挤换行。
+// 只改显示：排名分组、部门榜标题、管理端与导出仍用 raceDeptPersonLabel / raceDeptUnitOf。
+function raceBoardDeptLabel(divCn, unitCn) {
+  var div = String(divCn || '').trim();
+  var unit = String(unitCn || '').trim();
+  if (unit && RACE_DEPT_SPLIT.indexOf(div) >= 0) return unit;
+  return raceDeptPersonLabel(div, unit);
+}
 // 部门排名：把本届每个**排名单位**的参赛员工成绩汇总，按**加权总答对题数** →
 // 原始答对 → 总准确率 → 参赛人数排序（每人只算他在本届的最佳一条，避免多刷板块给部门灌分）。
 // 加权口径（部门奖，2026-11-17）：每位成员贡献 = 答对题数 × 级别权重
@@ -17696,7 +17706,7 @@ function renderRaceBoard() {
         : '';
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(rw.name) + (isMe ? '<span style="color:#000;font-size:12px;">' + t('race_you') + '</span>' : '') + winTag + bdgTag + tierTagHtml + '</div>';
       var deptTagHtml = '<span style="color:#888;font-size:12px;">'
-        + escapeHtml(deptDisplayName(raceDeptPersonLabel(rw.div, rw.dept))) + '</span>';
+        + escapeHtml(deptDisplayName(raceBoardDeptLabel(rw.div, rw.dept))) + '</span>';
       // 题库标签即「用同一题库挑战」的入口（2026-12-03）：直接复用首页
       // raceBegin(sec) 的确认弹窗与开赛链路，不另写一套。未开放 / 旧数据保持纯文字。
       var bankSec = (bankRaceOpen && !isDays && !isMoverTab && rw.section && !sec
@@ -17774,7 +17784,7 @@ function renderRaceHall() {
     html += '<div style="flex:1;min-width:0;">';
     html += '<div style="font-size:14px;font-weight:700;">' + escapeHtml(h.scoreName || '—') + '</div>';
     html += '<div style="font-size:11px;color:#888;">' + (en ? 'Round ' : '第 ') + ym + (en ? '' : ' 届')
-      + (h.scoreDept ? ' · ' + escapeHtml(deptDisplayName(raceDeptPersonLabel(h.scoreDiv, h.scoreDept))) : '') + '</div>';
+      + (h.scoreDept ? ' · ' + escapeHtml(deptDisplayName(raceBoardDeptLabel(h.scoreDiv, h.scoreDept))) : '') + '</div>';
     html += '</div>';
     html += '<div style="text-align:right;">';
     html += '<div style="font-size:18px;font-weight:700;color:#000;">' + (h.correct || 0) + '</div>';
@@ -17785,7 +17795,7 @@ function renderRaceHall() {
       html += '<div style="font-size:16px;">📅</div>';
       html += '<div style="flex:1;min-width:0;">';
       html += '<div style="font-size:13px;font-weight:600;">' + escapeHtml(h.daysName) + '</div>';
-      html += '<div style="font-size:11px;color:#888;">' + (h.daysDept ? escapeHtml(deptDisplayName(raceDeptPersonLabel(h.daysDiv, h.daysDept))) + ' · ' : '') + '</div>';
+      html += '<div style="font-size:11px;color:#888;">' + (h.daysDept ? escapeHtml(deptDisplayName(raceBoardDeptLabel(h.daysDiv, h.daysDept))) + ' · ' : '') + '</div>';
       html += '</div>';
       html += '<div style="text-align:right;">';
       html += '<div style="font-size:15px;font-weight:700;color:#000;">' + h.days + '</div>';
