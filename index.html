@@ -11912,6 +11912,69 @@ function raceEntryBetter(a, b) {
   if (aa !== ba) return aa > ba;
   return false;
 }
+// 🔴 榜单条目是否为乱点（2026-12-07）：防止已清理的历史乱点成绩"复活"。
+// 背景：本机 localStorage / 云端快照里可能残留乱点成绩（答对题数虚高），
+// raceLocalRecord 从 byRoundSec/bestSec 回填 bestSec/best 时会把它重新顶上榜单，
+// raceMergeCloudRace 合并时也会把它并回来 —— 清一次没用，下次登录又长回来。
+// 这里在"回填/合并之前"把乱点条目挡掉，口径唯一：raceSpamOf。
+// best/bestSec 不带 secs，按 ts 从 rec.log 取回；路径B不看用时，缺 secs 也能判。
+function raceEntryIsSpam(e, rec) {
+  if (!e || typeof e !== 'object') return false;
+  var ans = e.answered || 0, correct = e.correct || 0;
+  if (!ans) return false;
+  var acc = Math.round(correct / ans * 1000) / 10;
+  // 路径B：作答≥20 且 正确率<35%，不看用时（Jina 57/15=26.3% 这类）
+  if (ans >= RACE_SPAM_LOWACC_MIN_ANS && acc < RACE_SPAM_LOWACC_MAX_ACC) return true;
+  // 路径A：作答>20 且 正确率<35% 且 平均<2秒 —— 需要 secs，从 log 按 ts 找回
+  if (ans <= RACE_SPAM_MIN_ANSWERED || acc >= RACE_SPAM_MAX_ACC) return false;
+  var secs = e.secs;
+  if (!(typeof secs === 'number' && secs > 0) && rec && Array.isArray(rec.log)) {
+    for (var i = 0; i < rec.log.length; i++) {
+      var le = rec.log[i];
+      if (le && le.ts === e.ts && typeof le.secs === 'number' && le.secs > 0) { secs = le.secs; break; }
+    }
+  }
+  if (!(typeof secs === 'number' && secs > 0)) return false; // 缺计时不判（宁可漏判）
+  return (secs / ans) < RACE_SPAM_MAX_AVG_SEC;
+}
+// 过滤一份成绩记录里的四大榜单字段，剔除乱点条目；返回是否改动过。
+function raceStripSpamBoards(rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  var changed = false;
+  function cleanEntry(e) { return (e && raceEntryIsSpam(e, rec)) ? (changed = true, null) : e; }
+  var i, rid, sec;
+  // byRound[届次] / byRoundSec[届次][板块]
+  if (rec.byRound && typeof rec.byRound === 'object') {
+    for (rid in rec.byRound) {
+      if (!Object.prototype.hasOwnProperty.call(rec.byRound, rid)) continue;
+      var ne = cleanEntry(rec.byRound[rid]);
+      if (ne) rec.byRound[rid] = ne; else delete rec.byRound[rid];
+    }
+  }
+  if (rec.byRoundSec && typeof rec.byRoundSec === 'object') {
+    for (rid in rec.byRoundSec) {
+      if (!Object.prototype.hasOwnProperty.call(rec.byRoundSec, rid)) continue;
+      var box = rec.byRoundSec[rid];
+      if (!box || typeof box !== 'object') continue;
+      for (sec in box) {
+        if (!Object.prototype.hasOwnProperty.call(box, sec)) continue;
+        var ne2 = cleanEntry(box[sec]);
+        if (ne2) box[sec] = ne2; else delete box[sec];
+      }
+    }
+  }
+  // bestSec[板块]（一层）
+  if (rec.bestSec && typeof rec.bestSec === 'object') {
+    for (sec in rec.bestSec) {
+      if (!Object.prototype.hasOwnProperty.call(rec.bestSec, sec)) continue;
+      var ne3 = cleanEntry(rec.bestSec[sec]);
+      if (ne3) rec.bestSec[sec] = ne3; else delete rec.bestSec[sec];
+    }
+  }
+  // best（单条）
+  if (rec.best && raceEntryIsSpam(rec.best, rec)) { rec.best = null; changed = true; }
+  return changed;
+}
 // ---- 本地成绩记录（会随快照上传） ----
 // 🔴 按**账号**隔离存取（2026-11-05）：旧版全局单键 'raceRecord'，同一台设备换账号
 // 登录会互相污染徽章/成绩（管理端多账号测试的重灾区），且与其它按用户键的资料
@@ -11954,6 +12017,10 @@ function raceRecIsEmpty(rec) {
 //   badges 只加不减（同一枚取更早达成日）；成绩各处取更优（raceEntryBetter）。
 function raceMergeCloudRace(local, cloud) {
   if (!cloud || typeof cloud !== 'object' || raceRecIsEmpty(cloud)) return local;
+  // 2026-12-07：云端快照里的乱点榜单条目先剔除，防止合并时把已清理的历史乱点
+  // 重新并回来（本机清了、云端没清时这条路径是复活入口）。深拷贝后再改，不碰调用方对象。
+  cloud = JSON.parse(JSON.stringify(cloud));
+  raceStripSpamBoards(cloud);
   if (raceRecIsEmpty(local)) {
     var adopted = JSON.parse(JSON.stringify(cloud));
     if (!adopted.byRound || typeof adopted.byRound !== 'object') adopted.byRound = {};
@@ -12041,8 +12108,11 @@ function raceMergeCloudRace(local, cloud) {
 }
 function raceLocalRecord() {
   var o = null;
-  try { var s = localStorage.getItem(raceRecStoreKey()); o = s ? JSON.parse(s) : null; } catch (e) { o = null; }
+  try {   var s = localStorage.getItem(raceRecStoreKey()); o = s ? JSON.parse(s) : null; } catch (e) { o = null; }
   if (!o || typeof o !== 'object') o = {};
+  // 2026-12-07：回填之前先剔除乱点成绩，防止已清理的历史乱点从本机复活榜单。
+  // 落盘一次，之后本机这份记录就是干净的，推送快照也不会再把它带回云端。
+  if (raceStripSpamBoards(o)) raceSaveLocalRecord(o);
   if (!o.byRound || typeof o.byRound !== 'object') o.byRound = {};
   if (!o.byRoundSec || typeof o.byRoundSec !== 'object') o.byRoundSec = {};
   if (!o.bestSec || typeof o.bestSec !== 'object') o.bestSec = {};
@@ -13367,22 +13437,37 @@ function raceTopBadgeOf(list) {
   }
   return best;
 }
-// 排行榜展示哪一枚：学员在「我的徽章」里自选的优先（rec.showBadge 随快照同步到云端，
-// 别人看他的榜单行时用同一份记录）；没选 / 选的已经拿不到了 → 退回「最近获得的一枚」。
-// 限定月度主题徽章在**发放那一刻**自动写入 showBadge（见 raceAwardBadges）——稀缺性先被看见，
-// 学员之后手动换别的仍以手动为准，两边不打架。
+// 排行榜展示哪一枚：默认就是「最近获得的一枚」（新获得优先）。
+// 学员在「我的徽章」里自选的 showBadge（随快照同步到云端，别人看榜单行用同一份记录）
+// 只在它**仍是最近获得**时才压过默认：一旦后面拿到了日期更新的徽章，就让位给新获得的，
+// 否则展示位会永远定格在自选那枚上（学员徽章不会动）。同一天并列拿到多枚时仍尊重自选——
+// 都是当天的新徽章，学员挑哪枚展示都算「新获得」，不该被同日另一枚顶掉。
+// 选的徽章已经拿不到了 / 没选 → 退回「最近获得的一枚」。
+// 限定月度主题徽章在**发放那一刻**自动写入 showBadge（见 raceAwardBadges）——发放即最新，
+// 自然被展示；之后有新徽章时同样按上面的规则让位。
 function raceDisplayBadgeOf(rec, list) {
   list = list || [];
+  var top = raceTopBadgeOf(list);                  // 最近获得的一枚（同日并列取等级高）
   var want = rec && rec.showBadge;
   if (want) {
-    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === want) return list[i];
+    var wantItem = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === want) { wantItem = list[i]; break; }
+    }
+    // 自选的仍是最近获得（它的达成日 >= 最近获得那枚）→ 尊重自选；
+    // 否则（后面拿到了更新的徽章）→ 让位给新获得的那枚。
+    if (wantItem && top && String(wantItem.date) >= String(top.date)) return wantItem;
   }
-  return raceTopBadgeOf(list);
+  return top;
 }
-// 学员在「我的徽章」集锦里点「设为展示」：再点一次取消（取消后回到默认的最近获得一枚）。
+// 学员在「我的徽章」集锦里点「设为展示」：点当前展示的那枚等于取消（回到默认的最近获得一枚）。
+// 判定用「实际展示的那枚」而不是裸 rec.showBadge —— 拿到更新徽章后展示位已让位给新徽章，
+// 这时打勾也在新徽章上，点它应当是取消，而不能错误地把旧的自选 id 写回去。
 function raceSetShowBadge(id) {
   var rec = raceLocalRecord() || {};
-  rec.showBadge = (rec.showBadge === id) ? '' : id;
+  var disp = raceDisplayBadgeOf(rec, raceBadgeListOf(rec, ''));
+  var curId = disp && disp.id;
+  rec.showBadge = (curId === id) ? '' : id;
   raceSaveLocalRecord(rec);
   render();
 }
@@ -13563,6 +13648,101 @@ var RACE_FRAME_STYLE = {
   acc:     { ring: 'conic-gradient(from 80deg,#eaf3fc,#c7ddf3,#5b8fc7,#b9d4ef,#eaf3fc)', bg: '#f4f9ff', glow: 'rgba(91,143,199,.66)' },
   theme:   { ring: 'conic-gradient(from 260deg,#fff0d6,#ffb347,#c2410c,#ffd7a8,#fff0d6)', bg: '#fff4e8', glow: 'rgba(200,90,20,.70)' }
 };
+// ===== 珠宝勋章版头像框（2026-12-07）=====
+// 六个系列各有主题色，统一金色描边；月桂花环 + 4 枚宝石徽章 + 顶部主徽记。
+// 只换"框"的视觉，头像本体仍走 avatarInnerHtml（照片/emoji/首字母），解锁逻辑不变。
+// 注意：本版用了规范外颜色（主题色 + 金色），是用户明确确认放宽后的结果。
+var RF_UID = 0;
+var RF_ICONS = {
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/>',
+ check:'<path d="M4 12l5 5L20 6"/>',
+ flame:'<path d="M12 22c4 0 7-3 7-7 0-4-3-7-7-13-1 6-7 8-7 13 0 4 3 7 7 7z"/><path d="M12 22c2 0 3-1.5 3-3.5 0-2-1.5-3.5-3-6.5-1.5 3-3 4.5-3 6.5 0 2 1 3.5 3 3.5z"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ star:'<path d="M12 2l3 6.5 7 1-5 5 1.5 7-6.5-3.5L5.5 21.5 7 14.5 2 9.5l7-1z"/>',
+ bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+ stopwatch:'<circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6M19 5l2-2"/>',
+ flag:'<path d="M5 22V4M5 4h12l-3 4 3 4H5"/>',
+ wind:'<path d="M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8"/>',
+ book:'<path d="M4 4h7a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H4z"/><path d="M20 4h-3a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h3z"/>',
+ pen:'<path d="M4 20l4-1 10-10-3-3L5 16z"/><path d="M14 6l3 3"/>',
+ bulb:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 4 10.5V16H8v-2.5A6 6 0 0 1 12 3z"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+ key:'<circle cx="8" cy="8" r="4"/><path d="M11 11l9 9M17 17l2-2M14 14l2-2"/>',
+ chest:'<rect x="3" y="9" width="18" height="11" rx="2"/><path d="M3 13h18M9 9V6a3 3 0 0 1 6 0v3"/>',
+ question:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .8-1.5 1.3-1.5 2.5M12 17h.01"/>',
+ target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+ crosshair:'<circle cx="12" cy="12" r="8"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+ arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+ lion:'<circle cx="12" cy="12" r="6"/><path d="M12 2l2 4M5 5l4 3M19 5l-4 3M2 12h4M18 12h4M4 19l4-3M20 19l-4-3M12 22l-2-4"/>',
+ crown:'<path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/>',
+ diamond:'<path d="M6 4h12l4 5-10 11L2 9z"/><path d="M2 9h20M6 4l-2 5 8 11 8-11-2-5"/>',
+ shield:'<path d="M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z"/><path d="M8 12l3 3 5-6"/>'
+};
+var RF_ART = {
+  checkin: { c:'#E8A33D', d:'#8A4E00', l:'#FFDE9C', main:'flame',   elems:['flame','calendar','check','clock'] },
+  speed:   { c:'#E8622C', d:'#8C2E00', l:'#FFC29C', main:'bolt',    elems:['bolt','stopwatch','flag','wind'] },
+  study:   { c:'#3E86CE', d:'#12356F', l:'#BBDDF8', main:'book',    elems:['book','pen','bulb','search'] },
+  special: { c:'#9B6BC9', d:'#4E2480', l:'#E2C8F7', main:'star',    elems:['star','key','chest','question'] },
+  acc:     { c:'#2FA883', d:'#0D5B47', l:'#B2ECD8', main:'target',  elems:['target','crosshair','check','arrow'] },
+  theme:   { c:'#C8102E', d:'#69001A', l:'#FFB3C2', main:'crown',   elems:['crown','lion','diamond','shield'] }
+};
+function rfDefs(a,u){
+  return '<defs>'
+   +'<linearGradient id="g'+u+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+a.l+'"/><stop offset=".55" stop-color="'+a.c+'"/><stop offset="1" stop-color="'+a.d+'"/></linearGradient>'
+   +'<radialGradient id="b'+u+'" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".32" stop-color="'+a.l+'"/><stop offset="1" stop-color="'+a.c+'"/></radialGradient>'
+   +'<linearGradient id="gold'+u+'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF1BA"/><stop offset=".28" stop-color="#D9B44A"/><stop offset=".58" stop-color="#F7DF9A"/><stop offset="1" stop-color="#966B10"/></linearGradient>'
+   +'<radialGradient id="face'+u+'" cx=".5" cy=".32" r=".78"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#DDE4EC"/></radialGradient>'
+   +'<filter id="sh'+u+'" x="-60%" y="-60%" width="220%" height="220%"><feDropShadow dx="0" dy="1.4" stdDeviation="1.5" flood-color="#000" flood-opacity=".5"/></filter>'
+   +'</defs>';
+}
+function rfWreath(a,u,n){
+  var s='',rx=41,ry=44,cx=60,cy=55;
+  [[95,255,1],[85,-65,-1]].forEach(function(br,bi){
+    var a0=br[0],a1=br[1],dir=br[2],d='',steps=18,i,t,x,y;
+    for(i=0;i<=steps;i++){t=(a0+(a1-a0)*i/steps)*Math.PI/180;x=cx+rx*Math.cos(t);y=cy+ry*Math.sin(t);d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);}
+    s+='<path d="'+d+'" fill="none" stroke="url(#gold'+u+')" stroke-width="2.8" stroke-linecap="round"/>';
+    for(i=0;i<n;i++){
+      t=(a0+(a1-a0)*(i+0.45)/n)*Math.PI/180;
+      x=cx+rx*Math.cos(t);y=cy+ry*Math.sin(t);
+      var tang=Math.atan2(ry*Math.cos(t),-rx*Math.sin(t))*180/Math.PI*dir;
+      var ang=tang+(bi===0?-12:12);
+      var len=10.5+(i%2)*3;
+      var fill=i%2?'url(#g'+u+')':'url(#gold'+u+')';
+      s+='<g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') rotate('+ang.toFixed(1)+')">';
+      s+='<path d="M0 0 C3 -4.4 8 -4.4 '+len+' 0 C8 4.4 3 4.4 0 0 Z" fill="'+fill+'" stroke="#6B4E12" stroke-width=".55"/>';
+      s+='<path d="M1 0 L'+(len-1)+' 0" stroke="#6B4E12" stroke-width=".4" opacity=".5"/>';
+      s+='</g>';
+      if(i%3===1){s+='<circle cx="'+(x+2).toFixed(1)+'" cy="'+(y+2).toFixed(1)+'" r="1.9" fill="'+a.l+'" stroke="#6B4E12" stroke-width=".4"/>';}
+    }
+  });
+  return s;
+}
+function rfBadge(a,u,key,x,y,r,main){
+  var s='<g filter="url(#sh'+u+')">';
+  s+='<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="url(#gold'+u+')"/>';
+  s+='<circle cx="'+x+'" cy="'+y+'" r="'+(r-1.7)+'" fill="url(#b'+u+')"/>';
+  s+='<path d="M'+(x-r+2.2)+' '+y+' A'+(r-2.2)+' '+(r-2.2)+' 0 0 1 '+x+' '+(y-r+2.2)+'" fill="none" stroke="#fff" stroke-width="1.1" opacity=".78"/>';
+  var sc=(r*1.4)/24,ox=x-12*sc,oy=y-12*sc;
+  s+='<g transform="translate('+ox.toFixed(1)+' '+oy.toFixed(1)+') scale('+sc.toFixed(3)+')" fill="none" stroke="#fff" stroke-width="'+(main?2.6:2.4)+'" stroke-linecap="round" stroke-linejoin="round">'+(RF_ICONS[key]||RF_ICONS.star)+'</g>';
+  s+='</g>';
+  return s;
+}
+function raceFrameArtSvg(cat){
+  var a=RF_ART[cat]||RF_ART.checkin,u='rf'+(++RF_UID),cx=60,cy=55;
+  var s='<svg viewBox="0 0 120 120" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="position:absolute;inset:0;">';
+  s+=rfDefs(a,u);
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="49" fill="'+a.c+'" opacity=".14"/>';
+  s+=rfWreath(a,u,8);
+  s+='<g filter="url(#sh'+u+')"><circle cx="'+cx+'" cy="'+cy+'" r="29" fill="url(#gold'+u+')"/><circle cx="'+cx+'" cy="'+cy+'" r="26" fill="url(#face'+u+')"/></g>';
+  var angles=[-52,52,-128,128],er=42,erad=8.2;
+  for(var i=0;i<4;i++){
+    var ang=angles[i]*Math.PI/180;
+    s+=rfBadge(a,u,a.elems[i],cx+er*Math.sin(ang),cy-er*Math.cos(ang),erad,false);
+  }
+  s+=rfBadge(a,u,a.main,cx,12,11.5,true);
+  s+='</svg>';
+  return s;
+}
 function raceFrameRows(counts) {
   var defs = raceBadgeDefs(false), rows = [], i, j;
   for (i = 0; i < BADGE_CATS.length; i++) {
@@ -13589,23 +13769,26 @@ function raceTopFrame(rec) {
 // 想了解框是什么、怎么拿的人自己点一下就知道了。
 function raceFrameCircleHtml(inner, frame, size, click) {
   var sz = size || 40, on = !!frame;
-  var pad = on ? Math.max(3, Math.round(sz * 0.085)) : Math.max(2, Math.round(sz / 15));
-  var ring = on ? frame.style.ring : 'linear-gradient(135deg,#eef1f4,#dce2e7)';
-  var glow = on ? (frame.style.glow || 'rgba(200,140,0,.6)') : '';
-  // 外层第一道白圈把渐变环"托"出来，第二道彩色发光让框在浅色榜单上跳出来
-  var box = on
-    ? 'box-shadow:0 0 0 ' + Math.max(1, Math.round(sz / 40)) + 'px rgba(255,255,255,.98),'
-      + '0 0 0 ' + Math.max(2, Math.round(sz / 16)) + 'px ' + glow + ','
-      + '0 0 ' + Math.round(sz / 5) + 'px ' + glow + ';'
-    : 'box-shadow:inset 0 0 0 1px rgba(0,0,0,.06);';
   var act = (on && click) ? ' cursor:pointer;-webkit-tap-highlight-color:transparent;' : '';
   var oc = (on && click) ? ' onclick="' + click + '"' : '';
-  return '<div' + oc + ' style="flex:0 0 auto;width:' + sz + 'px;height:' + sz + 'px;border-radius:50%;padding:' + pad + 'px;'
-    + 'box-sizing:border-box;background:' + ring + ';' + act + box + '">'
+  if (on) {
+    // 珠宝勋章版：SVG 花环 + 4 枚宝石徽章 + 顶部主徽记，正中是真实头像。
+    // SVG 已经画了金色头像底圈（r=29），头像本体叠在半径 26 的范围内。
+    var avW = Math.round(sz * 52 / 120);              // 头像直径 = 52/120 画板
+    return '<div' + oc + ' style="position:relative;flex:0 0 auto;width:' + sz + 'px;height:' + sz + 'px;' + act + '">'
+      + raceFrameArtSvg(frame.cat)
+      + '<div style="position:absolute;left:50%;top:45.83%;transform:translate(-50%,-50%);width:' + avW + 'px;height:' + avW + 'px;'
+      + 'border-radius:50%;display:flex;align-items:center;justify-content:center;overflow:hidden;'
+      + 'font-size:' + Math.round(avW * 0.45) + 'px;line-height:1;">'
+      + inner + '</div></div>';
+  }
+  // 未解锁：保持原来的浅灰环，不泄露"集齐后长什么样"。
+  var pad = Math.max(2, Math.round(sz / 15));
+  return '<div style="flex:0 0 auto;width:' + sz + 'px;height:' + sz + 'px;border-radius:50%;padding:' + pad + 'px;'
+    + 'box-sizing:border-box;background:linear-gradient(135deg,#eef1f4,#dce2e7);box-shadow:inset 0 0 0 1px rgba(0,0,0,.06);">'
     + '<div style="position:relative;width:100%;height:100%;border-radius:50%;display:flex;align-items:center;'
-    + 'justify-content:center;overflow:hidden;'
-    + 'font-size:' + Math.round(sz * 0.45) + 'px;line-height:1;background:' + (on ? frame.style.bg : '#fff') + ';'
-    + 'box-shadow:inset 0 0 0 ' + (on ? '1.5' : '1') + 'px rgba(255,255,255,.92);">'
+    + 'justify-content:center;overflow:hidden;font-size:' + Math.round(sz * 0.45) + 'px;line-height:1;background:#fff;'
+    + 'box-shadow:inset 0 0 0 1px rgba(255,255,255,.92);">'
     + inner + '</div></div>';
 }
 // 榜单 / 设置页共用：拼出"点这个框"的 onclick 表达式。没框就返回空串（= 不可点）。
@@ -14481,23 +14664,23 @@ function raceGrade(q, ans) {
   var ci = q.correct_answer || [];
   return ans.length === ci.length && ans.every(function (x) { return ci.indexOf(x) >= 0; });
 }
-// 🔴 乱点无效门槛（2026-12-04 起，12-04 追加低正确率硬门槛）
+// 🔴 乱点无效门槛（2026-12-04 起，12-07 路径B门槛 20%→35%）
 // 两条独立路径，命中任一即无效；判定出口唯一：raceSpamOf()。
 // A 原三项：作答>20 且 平均<2秒 且 正确率<35% —— 抓"快速盲点刷量"。
-// B 新增硬门槛（2026-12-04 用户定稿）：作答≥20 且 正确率≤20% —— 抓"20题蒙对几题"。
-//   赛事限时固定 60 秒，20 题时平均 3 秒/题，路径 A 抓不到；正确率≤20% 单独成槛。
+// B 低正确率硬门槛（2026-12-07 用户定稿 35%）：作答≥20 且 正确率<35% —— 不看用时。
+//   赛事限时固定 60 秒，20 题时平均 3 秒/题，路径 A 抓不到；正确率门槛单独成槛。
 var RACE_SPAM_MIN_ANSWERED = 20;  // 路径A：作答数 > 20
 var RACE_SPAM_MAX_AVG_SEC   = 2;  // 路径A：平均每题 < 2 秒（整场用时 / 作答数）
 var RACE_SPAM_MAX_ACC       = 35; // 路径A：正确率 < 35%
 var RACE_SPAM_LOWACC_MIN_ANS = 20; // 路径B：作答数 ≥ 20
-var RACE_SPAM_LOWACC_MAX_ACC = 20; // 路径B：正确率 ≤ 20%
+var RACE_SPAM_LOWACC_MAX_ACC = 35; // 路径B：正确率 < 35%（原20%，12-07 用户定稿改35%）
 function raceSpamOf(r, secs) {
   if (!r) return false;
   var ans = r.answered || 0;
   if (!ans) return false;
   var acc = Math.round(r.correct / ans * 1000) / 10;
   // 路径B：低正确率硬门槛，不看用时（限时赛事 20 题时平均 3 秒/题，路径A抓不到）
-  if (ans >= RACE_SPAM_LOWACC_MIN_ANS && acc <= RACE_SPAM_LOWACC_MAX_ACC) return true;
+  if (ans >= RACE_SPAM_LOWACC_MIN_ANS && acc < RACE_SPAM_LOWACC_MAX_ACC) return true;
   // 路径A：三项同时命中
   if (ans <= RACE_SPAM_MIN_ANSWERED) return false;
   if (acc >= RACE_SPAM_MAX_ACC) return false;
@@ -20731,6 +20914,10 @@ function renderMyBadges() {
   var defs = raceBadgeDefs(false);
   var counts = raceBadgeCounts(rec, '');
   var mine = raceBadgeMineSorted(counts);
+  // 榜单实际挂哪枚就打勾哪枚：和 raceDisplayBadgeOf 同口径（新获得优先，自选只在仍是最新时生效）。
+  // 不能直接读 rec.showBadge —— 自选旧徽章后拿到新徽章时，榜单展示的是新那枚，打勾要跟着走。
+  var shownBadge = raceDisplayBadgeOf(rec, raceBadgeListOf(rec, ''));
+  var shownBadgeId = shownBadge && shownBadge.id;
   var html = renderAppHeader({ title: '🏅 ' + t('race_badge_mine') });
   html += '<div class="page">';
   // 顶部总览：已解锁 / 总徽章 / 累计打卡天数
@@ -20753,8 +20940,9 @@ function renderMyBadges() {
     var cell = raceBadgeChipHtml(d, !!got, got ? got.last : '', raceBadgeProgText(d, pr, en), got ? got.count : 0, wide);
     // 拿到的徽章可以设为「排行榜展示徽章」：别人在榜单上看到的就是这枚；
     // 再点一次取消，回到默认的最近获得一枚。
+    // 打勾看实际展示（shownBadgeId）而不是 rec.showBadge：拿到更新的徽章后展示位会自动让位。
     if (got) {
-      var isShown = rec.showBadge === d.id;
+      var isShown = shownBadgeId === d.id;
       cell += '<div onclick="raceSetShowBadge(\'' + d.id + '\')" style="margin-top:5px;text-align:center;font-size:11px;font-weight:600;'
         + 'cursor:pointer;padding:4px 0;border-radius:6px;'
         + (isShown
