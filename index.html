@@ -13696,25 +13696,26 @@ function rfDefs(a,u){
    +'</defs>';
 }
 function rfWreath(a,u,n){
-  // 2026-12-07 修正：头像要当主角，花环贴着头像外缘走，不能挤占头像。
-  // 半径从 41/44 外移到 53，枝干变细，叶片缩短并只向外张开，全部留在画板内。
+  // 2026-12-07 v2：花环是面积最大的部分，必须整圈用系列主题色才能一眼区分。
+  // 之前金色/主题色叶片各半 → 远看都是金环。现在枝干用系列深色、叶片全系列色，
+  // 金色只留在徽章外圈与顶部主徽记当勋章质感。头像本体与彩圈之间留白线隔开底色。
   var s='',rx=53,ry=53,cx=60,cy=60;
   [[95,255,1],[85,-65,-1]].forEach(function(br,bi){
     var a0=br[0],a1=br[1],dir=br[2],d='',steps=18,i,t,x,y;
     for(i=0;i<=steps;i++){t=(a0+(a1-a0)*i/steps)*Math.PI/180;x=cx+rx*Math.cos(t);y=cy+ry*Math.sin(t);d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);}
-    s+='<path d="'+d+'" fill="none" stroke="url(#gold'+u+')" stroke-width="2.2" stroke-linecap="round"/>';
+    s+='<path d="'+d+'" fill="none" stroke="'+a.d+'" stroke-width="2.1" stroke-linecap="round"/>';
     for(i=0;i<n;i++){
       t=(a0+(a1-a0)*(i+0.45)/n)*Math.PI/180;
       x=cx+rx*Math.cos(t);y=cy+ry*Math.sin(t);
       var tang=Math.atan2(ry*Math.cos(t),-rx*Math.sin(t))*180/Math.PI*dir;
       var ang=tang+(bi===0?-12:12);
-      var len=6.2+(i%2)*1.6;
-      var fill=i%2?'url(#g'+u+')':'url(#gold'+u+')';
+      var len=6.6+(i%2)*1.6;
+      var fill=i%2?'url(#g'+u+')':a.c;
       s+='<g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') rotate('+ang.toFixed(1)+')">';
-      s+='<path d="M0 0 C2 -2.8 5 -2.8 '+len+' 0 C5 2.8 2 2.8 0 0 Z" fill="'+fill+'" stroke="#6B4E12" stroke-width=".5"/>';
-      s+='<path d="M1 0 L'+(len-1)+' 0" stroke="#6B4E12" stroke-width=".35" opacity=".5"/>';
+      s+='<path d="M0 0 C2 -2.9 5 -2.9 '+len+' 0 C5 2.9 2 2.9 0 0 Z" fill="'+fill+'" stroke="'+a.d+'" stroke-width=".45"/>';
+      s+='<path d="M1 0 L'+(len-1)+' 0" stroke="'+a.d+'" stroke-width=".35" opacity=".45"/>';
       s+='</g>';
-      if(i%3===1){s+='<circle cx="'+(x+1.5).toFixed(1)+'" cy="'+(y+1.5).toFixed(1)+'" r="1.4" fill="'+a.l+'" stroke="#6B4E12" stroke-width=".35"/>';}
+      if(i%3===1){s+='<circle cx="'+(x+1.5).toFixed(1)+'" cy="'+(y+1.5).toFixed(1)+'" r="1.5" fill="'+a.l+'" stroke="'+a.d+'" stroke-width=".35"/>';}
     }
   });
   return s;
@@ -13736,8 +13737,12 @@ function raceFrameArtSvg(cat){
   s+=rfDefs(a,u);
   s+='<circle cx="'+cx+'" cy="'+cy+'" r="51" fill="'+a.c+'" opacity=".13"/>';
   s+=rfWreath(a,u,8);
-  // 头像底：金色描边圈 r=48 + 白色内圈 r=46，头像本体（92/120）正好盖住内圈。
-  s+='<g filter="url(#sh'+u+')"><circle cx="'+cx+'" cy="'+cy+'" r="48" fill="url(#gold'+u+')"/><circle cx="'+cx+'" cy="'+cy+'" r="46" fill="url(#face'+u+')"/></g>';
+  // 头像底：系列主题色彩环 r=50 + 白色分隔圈 r=46。
+  // 白线把头像自带底色和彩环隔开，避免默认头像的底色把系列色吃掉。
+  s+='<g filter="url(#sh'+u+')">'
+    +'<circle cx="'+cx+'" cy="'+cy+'" r="50.5" fill="'+a.d+'"/>'
+    +'<circle cx="'+cx+'" cy="'+cy+'" r="49.3" fill="url(#g'+u+')"/>'
+    +'<circle cx="'+cx+'" cy="'+cy+'" r="46" fill="url(#face'+u+')"/></g>';
   // 4 枚宝石徽章嵌在花环节点上，半径缩到 5.5且退到 r=52：内缘 46.5 不侵占头像。
   var angles=[-52,52,-128,128],er=52,erad=5.5;
   for(var i=0;i<4;i++){
@@ -13780,7 +13785,7 @@ function raceFrameCircleHtml(inner, frame, size, click) {
     // 珠宝勋章版：SVG 花环 + 4 枚宝石徽章 + 顶部主徽记，正中是真实头像。
     // 2026-12-07 修正：头像占画板 92/120（约 77%），花环只在外围，不再挤压头像。
     // SVG 画了金色头像底圈（r=48）+ 白内圈（r=46），头像本体叠在内圈上。
-    var avW = Math.round(sz * 92 / 120);
+    var avW = Math.round(sz * 88 / 120);
     return '<div' + oc + ' style="position:relative;flex:0 0 auto;width:' + sz + 'px;height:' + sz + 'px;' + act + '">'
       + raceFrameArtSvg(frame.cat)
       + '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:' + avW + 'px;height:' + avW + 'px;'
