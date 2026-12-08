@@ -5947,6 +5947,12 @@ var I18N = {
   race_admin_trainer_contrib: {cn:'平台共建分台账', en:'Platform contribution log'},
   race_admin_trainer_download: {cn:'下载计分表', en:'Download scorecard'},
   race_admin_trainer_input: {cn:'录入建议 / 题库加分', en:'Log suggestion / question credit'},
+  race_admin_trainer_unknown: {cn:'处理待核对部门', en:'Resolve unmapped departments'},
+  race_admin_trainer_unknown_hint: {cn:'以下部门写法未能自动归入计分单位，请指定归属。指定后立即生效，分数与下载同步更新；如需恢复自动判定，请选择「保持待核对」。', en:'The department labels below could not be mapped automatically. Assign a scoring unit; the change takes effect immediately in the scorecard and download. Choose "Keep unmapped" to restore automatic matching.'},
+  race_admin_trainer_unknown_save: {cn:'保存部门归属', en:'Save department mappings'},
+  race_admin_trainer_unknown_none: {cn:'（无待核对部门）', en:'(No unmapped departments)'},
+  race_admin_trainer_keep: {cn:'保持待核对', en:'Keep unmapped'},
+  race_admin_trainer_no_score: {cn:'不计分', en:'Not scored'},
   race_admin_trainer_scope: {cn:'统计范围：分母为名册中该计分单位人数（含未注册），分子按工号回名册查归属单位。', en:'Scope: denominator = headcount per unit in the roster (including unregistered); numerator = employees mapped back by ID.'},
   race_admin_trainer_contrib_hint: {cn:'按计分单位登记当月贡献：优化建议每条 1 分（封顶 1 分），题库更新每 5 题 1 分（封顶 1 分）。保存后随管理端配置发布。', en:'Log this month\'s contribution per unit: 1 point per adopted suggestion (max 1), 1 point per 5 approved questions (max 1).'},
   race_admin_part_score: {cn:'参与计分（1 月起开启）', en:'Participation scoring (on from January)'},
@@ -8349,6 +8355,25 @@ function trainerAliasMap() {
   }
   return _trainerAlias;
 }
+// ===== 用户手动指定的部门归属（覆盖表，2026-12-08）=====
+// 存 admin_state.trainerUnitMap：{ <签名>: <单位key 或 '' 不计分> }。
+// 签名用「原始部门写法」归一，不依赖 div/dept/sub 填在哪一级——用户看到什么写法就按什么指定。
+function trainerDeptSigOf(row) {
+  row = row || {};
+  var parts = [row.div, row.dept, row.sub];
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var v = trainerNorm(parts[i]);
+    if (v && out.indexOf(v) < 0) out.push(v);
+  }
+  return out.join('|');
+}
+function trainerUnitMapLoad() {
+  try {
+    var a = (typeof adminState !== 'undefined' && adminState.trainerUnitMap) || {};
+    return (a && typeof a === 'object') ? a : {};
+  } catch (e) { return {}; }
+}
 // 返回计分单位 key；'' = 明确不计分；null = 写法未收录，需人工核对。
 // 🔴 层级规则（2026-12-08 用户用真实名单核定）：归集必须落到三级 Section，
 //    父级 Department（Front Office / Housekeeping / Western Kitchen / Sales & Marketing）
@@ -8356,6 +8381,9 @@ function trainerAliasMap() {
 function trainerUnitOf(row) {
   row = row || {};
   var map = trainerAliasMap();
+  // ① 用户手动指定优先：命中覆盖表直接返回（'' = 用户指定不计分）。
+  var ov = trainerUnitMapLoad(), sig = trainerDeptSigOf(row);
+  if (sig && Object.prototype.hasOwnProperty.call(ov, sig)) return ov[sig];
   var div = trainerNorm(row.div), dept = trainerNorm(row.dept), sub = trainerNorm(row.sub);
 
   // ① 明确排除项（任意层级命中即不计分）：IT / 四线办公室 / 行政办公室 / Dormitory / Locker
@@ -12130,6 +12158,8 @@ function racePullConf(force) {
     if (d && d.badges) applyBadgeCatalog(d.badges);
     // 培训师共建分台账搭 admin_state 同班车下发（管理端导出计分表要用）
     if (d && typeof adminState !== 'undefined' && d.trainerContrib && typeof d.trainerContrib === 'object') adminState.trainerContrib = d.trainerContrib;
+    // 用户手动指定的部门归属同班车下发（影响 trainerUnitOf，必须先于算分）
+    if (d && typeof adminState !== 'undefined' && d.trainerUnitMap && typeof d.trainerUnitMap === 'object') adminState.trainerUnitMap = d.trainerUnitMap;
     if (d && d.race && d.race.id) { applyRaceConf(d.race); return raceConfOf(); }
     // 历史兼容：老版本写在独立的 'race' 通道（RLS 一直拒，实际从未读到过）
     return sbGetChannelJson('race').then(function (r2) {
@@ -21143,11 +21173,23 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
   var ac = raceAwardCfgOf(), cfg = TRAINER_SCORE_DEF;
   var empUnit = {}, unitRoster = {}, unitKeys = trainerUnitKeys(), k;
   for (k = 0; k < unitKeys.length; k++) unitRoster[unitKeys[k]] = 0;
-  var unknown = [];
+  var unknown = [], unknownIdx = {};
   for (var emp in rosterRows) {
-    var u = trainerUnitOf(rosterRows[emp]);
+    var rr = rosterRows[emp] || {};
+    var u = trainerUnitOf(rr);
     if (!u) {
-      if (u === null && !trainerUnitExcludedOf(rosterRows[emp]) && rosterDeptTail(rosterRows[emp])) unknown.push({ emp: emp, dept: rosterDeptTail(rosterRows[emp]) });
+      if (u === null && !trainerUnitExcludedOf(rr) && rosterDeptTail(rr)) {
+        // 按部门写法签名聚合：同一写法只出一行，带人数与层级，供面板编辑。
+        var sg = trainerDeptSigOf(rr);
+        if (!unknownIdx[sg]) {
+          unknownIdx[sg] = { sig: sg, emp: emp, dept: rosterDeptTail(rr),
+            div: String(rr.div || ''), deptRaw: String(rr.dept || ''), sub: String(rr.sub || ''),
+            count: 0, emps: [] };
+          unknown.push(unknownIdx[sg]);
+        }
+        unknownIdx[sg].count++;
+        if (unknownIdx[sg].emps.length < 3) unknownIdx[sg].emps.push(emp);
+      }
       continue;
     }
     empUnit[emp] = u;
@@ -21258,9 +21300,13 @@ function adminTrainerScoreExport() {
     }
     line(['']);
     title(isEn ? 'Unmapped departments (review needed)' : '待核对部门（未归入任何计分单位）');
-    line([Q(isEn ? 'Employee ID' : '工号'), Q(isEn ? 'Department in roster' : '名册部门')]);
-    for (var u = 0; u < result.unknown.length; u++) line([Q(result.unknown[u].emp), Q(result.unknown[u].dept)]);
+    line([Q(isEn ? 'Department in roster' : '名册部门写法'), Q(isEn ? 'People' : '人数'), Q(isEn ? 'Example ID' : '示例工号')]);
+    for (var u = 0; u < result.unknown.length; u++) {
+      var un = result.unknown[u];
+      line([Q(un.dept), un.count, Q(un.emp)]);
+    }
     if (!result.unknown.length) line([Q(isEn ? 'None' : '无')]);
+    line([Q(isEn ? 'Resolve in the Trainer Scorecard panel on the Overview page (takes effect immediately).' : '可在答题赛总览的计分面板中「处理待核对部门」，指定后立即生效。')]);
     line(['']);
     title(isEn ? 'Methodology' : '口径说明');
     var notes = isEn ? [
@@ -21339,17 +21385,106 @@ function adminTrainerContribSave() {
     var box = document.getElementById('trainerContribBox');
     if (box) box.innerHTML = trainerContribHtml();
     // 总览页面板：保存后必须重画，否则表格里的建议分/题库分/合计还是旧值。
-    if (state.currentPage === 'adminRaceOverview') {
-      var ovBox = document.getElementById('ovTrainerContribBox');
-      var wasOpen = !!(ovBox && ovBox.style.display === 'block');
-      render();
-      // render 会重建面板，录入区若原本展开则重新展开并灌入最新值。
-      if (wasOpen) {
-        var ovBox2 = document.getElementById('ovTrainerContribBox');
-        if (ovBox2) { ovBox2.style.display = 'block'; ovBox2.innerHTML = trainerContribHtml(); }
-      }
-    }
+    trainerPanelReRender();
   }).catch(function () { adminToast(t('race_cloud_fail'), false); });
+}
+
+// ===== 待核对部门自助处理（2026-12-08）=====
+// 聚合名册里「自动归集不到」或「用户已手动指定」的部门写法，按签名去重、带人数。
+// 返回 {sig,label,count,unit}：unit=null=保持待核对，''=用户指定不计分，其它=计分单位key。
+function trainerUnitItemsFrom(rosterRows) {
+  rosterRows = rosterRows || {};
+  var ov = trainerUnitMapLoad(), groups = {}, out = [], sg, g;
+  for (var emp in rosterRows) {
+    var rr = rosterRows[emp] || {};
+    sg = trainerDeptSigOf(rr);
+    if (!sg) continue;
+    if (!groups[sg]) groups[sg] = { sig: sg, count: 0, div: String(rr.div || ''), dept: String(rr.dept || ''), sub: String(rr.sub || '') };
+    groups[sg].count++;
+  }
+  for (sg in groups) {
+    g = groups[sg];
+    var hasOv = Object.prototype.hasOwnProperty.call(ov, sg);
+    var auto = trainerUnitOf(g);
+    // 自动归到单位/自动排除的都不显示；只显示待核对 + 用户已指定的（可改回）
+    if (!hasOv && auto !== null) continue;
+    var parts = [g.div, g.dept, g.sub], label = [];
+    for (var i = 0; i < parts.length; i++) if (parts[i]) label.push(parts[i]);
+    out.push({ sig: sg, label: label.join(' · ') || sg, count: g.count, unit: hasOv ? ov[sg] : null });
+  }
+  out.sort(function (a, b) { return b.count - a.count || (a.label < b.label ? -1 : 1); });
+  return out;
+}
+function trainerUnknownHtml() {
+  var items = trainerUnitItemsFrom(loadNameRoster().rows || {}), en = state.lang === 'en';
+  var keys = trainerUnitKeys();
+  var h = '<div style="border:1px solid var(--a-line2);border-radius:8px;padding:10px;background:var(--a-bg2);">'
+    + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:8px;">' + escapeHtml(t('race_admin_trainer_unknown_hint')) + '</div>';
+  if (!items.length) {
+    h += '<div style="font-size:12px;color:#888;padding:6px 0;">' + escapeHtml(t('race_admin_trainer_unknown_none')) + '</div>';
+  } else {
+    h += '<div style="max-height:320px;overflow-y:auto;overscroll-behavior:contain;">'
+      + '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
+      + '<thead><tr><th style="text-align:left;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + (en ? 'Department in roster' : '名册部门写法')
+      + '</th><th style="width:48px;text-align:center;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + (en ? 'People' : '人数')
+      + '</th><th style="width:170px;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + (en ? 'Assign to' : '归属单位') + '</th></tr></thead><tbody>';
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      h += '<tr><td style="padding:4px 2px;border-bottom:1px solid var(--a-line2);">'
+        + '<input type="hidden" id="tuSig_' + i + '" value="' + escapeHtml(it.sig) + '">'
+        + escapeHtml(it.label) + '</td>'
+        + '<td style="text-align:center;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + it.count + '</td>'
+        + '<td style="padding:4px 2px;border-bottom:1px solid var(--a-line2);">'
+        + '<select id="tuUnit_' + i + '" style="width:100%;padding:3px;border:1px solid var(--a-line2);border-radius:4px;font-size:12px;">'
+        + '<option value="__keep__"' + (it.unit === null ? ' selected' : '') + '>' + escapeHtml(t('race_admin_trainer_keep')) + '</option>'
+        + '<option value="__none__"' + (it.unit === '' ? ' selected' : '') + '>' + escapeHtml(t('race_admin_trainer_no_score')) + '</option>';
+      for (var k = 0; k < keys.length; k++) {
+        h += '<option value="' + escapeHtml(keys[k]) + '"' + (it.unit === keys[k] ? ' selected' : '') + '>' + escapeHtml(trainerUnitLabel(keys[k])) + '</option>';
+      }
+      h += '</select></td></tr>';
+    }
+    h += '</tbody></table></div>'
+      + '<button class="action-btn primary" style="width:100%;margin-top:8px;" onclick="adminTrainerUnitMapSave()">'
+      + escapeHtml(t('race_admin_trainer_unknown_save')) + '</button>';
+  }
+  h += '</div>';
+  return h;
+}
+function trainerUnknownToggle() {
+  var box = document.getElementById('ovTrainerUnknownBox');
+  if (!box) return;
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.innerHTML = trainerUnknownHtml();
+}
+// 保存手动归属：__keep__=删除该键（恢复自动判定）；__none__=存 ''（不计分）；其余=单位key。
+function adminTrainerUnitMapSave() {
+  var el2 = function (id) { return document.getElementById(id); };
+  var out = {}, i = 0, sigEl;
+  while ((sigEl = el2('tuSig_' + i))) {
+    var sel = el2('tuUnit_' + i), v = sel ? sel.value : '__keep__', sg = sigEl.value;
+    if (v !== '__keep__' && sg) out[sg] = (v === '__none__' ? '' : v);
+    i++;
+  }
+  var payload = { t: 'trainerUnitMap', ver: Date.now(), ts: Date.now(), trainerUnitMap: out };
+  if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbMergeAdminState !== 'function') {
+    adminToast(t('race_cloud_fail'), false); return;
+  }
+  sbMergeAdminState(payload).then(function (ok) {
+    if (!ok) { adminToast(t('race_cloud_fail'), false); return; }
+    if (typeof adminState !== 'undefined') adminState.trainerUnitMap = out;
+    adminToast(state.lang === 'en' ? 'Saved.' : '✅ 已保存部门归属。', true);
+    trainerPanelReRender();
+  }).catch(function () { adminToast(t('race_cloud_fail'), false); });
+}
+// 保存后重画面板：保留两个展开区的开合状态，避免用户录入到一半被收起。
+function trainerPanelReRender() {
+  if (state.currentPage !== 'adminRaceOverview') return;
+  var uBox = document.getElementById('ovTrainerUnknownBox'), cBox = document.getElementById('ovTrainerContribBox');
+  var uOpen = !!(uBox && uBox.style.display === 'block'), cOpen = !!(cBox && cBox.style.display === 'block');
+  render();
+  if (uOpen) { var u2 = document.getElementById('ovTrainerUnknownBox'); if (u2) { u2.style.display = 'block'; u2.innerHTML = trainerUnknownHtml(); } }
+  if (cOpen) { var c2 = document.getElementById('ovTrainerContribBox'); if (c2) { c2.style.display = 'block'; c2.innerHTML = trainerContribHtml(); } }
 }
 
 // ===== 培训师计分在线面板（2026-12-08）=====
@@ -21379,8 +21514,9 @@ function trainerPanelHtml(en, d) {
   var h = '<div class="q-card" style="margin-top:12px;">'
     + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">'
     + '<div style="font-size:13px;font-weight:600;flex:1;min-width:160px;">' + escapeHtml(t('race_admin_trainer_score')) + '</div>'
-    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="adminTrainerScoreExport()">📥 ' + escapeHtml(t('race_admin_trainer_download')) + '</button>'
     + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerPanelContribToggle()">' + escapeHtml(t('race_admin_trainer_input')) + '</button>'
+    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerUnknownToggle()">' + escapeHtml(t('race_admin_trainer_unknown')) + (unknown.length ? ' (' + unknown.length + ')' : '') + '</button>'
+    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="adminTrainerScoreExport()">📥 ' + escapeHtml(t('race_admin_trainer_download')) + '</button>'
     + '</div>'
     + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:10px;">' + escapeHtml(t('race_admin_trainer_scope'))
     + (partOn ? '' : ' ' + escapeHtml(en ? 'Participation scoring is off (December: excellence only).' : '参与计分未开启（12 月只计优秀表现）。')) + '</div>'
@@ -21416,10 +21552,11 @@ function trainerPanelHtml(en, d) {
   }
   h += '</tbody></table></div>';
   if (unknown.length) {
-    h += '<div style="font-size:11px;color:#888;margin-top:8px;">' + (en ? 'Unmapped departments:' : '待核对部门：')
-      + escapeHtml(unknown.slice(0, 8).map(function (u) { return u.emp + ' ' + u.dept; }).join(' · '))
-      + (unknown.length > 8 ? ' …' : '') + '</div>';
+    h += '<div style="font-size:11px;color:#888;margin-top:8px;cursor:pointer;" onclick="trainerUnknownToggle()">' + (en ? 'Unmapped departments:' : '待核对部门：')
+      + escapeHtml(unknown.slice(0, 8).map(function (u) { return u.dept + ' (' + u.count + '人)'; }).join(' · '))
+      + (unknown.length > 8 ? ' …' : '') + ' →</div>';
   }
+  h += '<div id="ovTrainerUnknownBox" style="display:none;margin-top:10px;"></div>';
   h += '<div id="ovTrainerContribBox" style="display:none;margin-top:10px;"></div>';
   h += '</div>';
   return h;
