@@ -6222,6 +6222,8 @@ var I18N = {
   race_frame_hint: {cn:'集齐同一系列的全部徽章，解锁该系列的专属头像框；头像框只在本平台内展示。', en:'Collect every badge of a series to unlock its avatar frame. Frames are purely cosmetic inside this app.'},
   race_frame_locked: {cn:'还差 {n} 枚', en:'{n} to go'},
   race_frame_unlocked: {cn:'已解锁', en:'Unlocked'},
+  race_frame_set_show: {cn:'设为展示头像框', en:'Show this frame'},
+  race_frame_showing: {cn:'头像框展示中 · 点击取消', en:'Frame shown — tap to unpin'},
   race_frame_on: {cn:'头像框已生效', en:'Frame active'},
   // 点头像框看说明（2026-11-04）：不挂任何视觉标识，点开才知道是什么框、怎么拿
   race_frame_info_title: {cn:'{cat}头像框', en:'{cat} frame'},
@@ -8295,19 +8297,25 @@ var TRAINER_UNITS = [
   { k: 'F&B|Paletto',               a: ['paletto', '意大利餐厅'] },
   { k: 'F&B|Xingli',                a: ['xingli', 'xingli restaurant', '星丽中餐厅'] },
   { k: 'Finance|Finance',           a: ['finance', '财务部', 'finance office', '财务部办公室', 'accounting', '会计部', 'purchasing', '采购部'] },
+  // HR：用户 2026-12-08 定稿 Dormitory + Locker 不参与 HR Office 计分（已移入 TRAINER_EXCLUDE），
+  // HR 计分单位只有 EDR / HR Office 两个。Personnel（除 locker）归 HR Office。
   { k: 'HR|EDR',                    a: ['edr', 'employee dining', '员工餐厅'] },
-  { k: 'HR|HR Office',              a: ['hr office', 'hroffice', 'hr', 'human resources', '人力资源部', 'hr administration', '人力资源部办公室', 'dormitory', '员工宿舍', 'learning', '培训部', 'personnel', '人事部'] },
+  { k: 'HR|HR Office',              a: ['hr office', 'hroffice', 'hr', 'human resources', '人力资源部', 'hr administration', '人力资源部办公室', 'learning', '培训部', 'personnel', '人事部'] },
   { k: 'Rooms|Club Lounge',         a: ['club lounge', 'clublounge', 'ritz club', 'ritzclub', '行政酒廊'] },
-  { k: 'Rooms|GR&GS',               a: ['grgs', 'guest relations', '礼宾部', '宾客关系部'] },
-  { k: 'Rooms|FD+DM',               a: ['fddm', 'front desk', 'frontdesk', 'fo administration', 'foadministration', 'front office', 'frontoffice', '前台', '值班经理'] },
-  { k: 'Rooms|Housekeeping',        a: ['housekeeping', '客房部'] },
+  // 说明文件原文写作 GS & GR（含 Concierge / Guest Relation / Guest Service），旧名单写作 GR&GS，二者同单位。
+  { k: 'Rooms|GR&GS',               a: ['grgs', 'gsgr', 'guest relations', 'guest relation', 'guest service', 'concierge', '礼宾部', '宾客关系部'] },
+  // 说明文件原文写作 FD & DM（Front Office 的 FO Administration + Front Desk）。
+  { k: 'Rooms|FD+DM',               a: ['fddm', 'front desk', 'frontdesk', 'fo administration', 'foadministration', 'front office', 'frontoffice', 'duty manager', 'dutymanager', '前台', '值班经理'] },
+  // Housekeeping 含 Floor / HSKP Administration / Public Area；Laundry 单列。
+  { k: 'Rooms|Housekeeping',        a: ['housekeeping', '客房部', 'floor', 'hskp administration', 'public area', '楼层', '公共区域'] },
   { k: 'Rooms|Laundry',             a: ['laundry', '洗衣房'] },
   { k: 'Rooms|Loss Prevention',     a: ['loss prevention', 'lossprevention', '防损部'] },
   { k: 'Rooms|Spa & Fitness',       a: ['spa & fitness', 'spafitness', 'spa', '水疗与健身中心'] },
   { k: 'Rooms|PBX',                 a: ['pbx', '总机'] },
-  { k: 'S&M|CCS',                   a: ['ccs', 'catering', '宴会销售部'] },
+  // 说明文件写作 Catering / 宴会与会议销售部；旧名单写作 CCS，二者同单位。
+  { k: 'S&M|CCS',                   a: ['ccs', 'catering', '宴会销售部', '宴会与会议销售部'] },
   { k: 'S&M|Reservation',           a: ['reservation', '预订部'] },
-  { k: 'S&M|Sales',                 a: ['sales', '销售部', 's&m administration', 'sm administration', 'smadministration', '市场销售部办公室', 'sm office', 'smoffice'] },
+  { k: 'S&M|Sales',                 a: ['sales', '销售部', 'sales marketing', '市场销售部', 's&m administration', 'sm administration', 'smadministration', '市场销售部办公室', 'sm office', 'smoffice'] },
   { k: 'S&M|Public Relations',      a: ['public relations', 'publicrelations', '公关部', 'pr'] }
 ];
 // 明确不计分的部门（归一写法）：四线办公室 / 行政办公室 / IT。
@@ -8317,7 +8325,9 @@ var TRAINER_EXCLUDE = [
   'f&b administration', 'fb administration', 'fbadministration', '餐饮部办公室',
   'rooms administration', 'roomsadministration', '房务部办公室',
   'executive office', 'executiveoffice', '行政办公室',
-  'it', '信息技术'
+  'it', '信息技术',
+  // Dormitory + Locker（含 Personnel 的 Locker）不参与 HR Office 培训师计分（用户 2026-12-08 定稿）
+  'dormitory', 'dormitorylocker', 'domitory', '员工宿舍', '宿舍更衣室', 'locker', '更衣室'
 ];
 function trainerNorm(v) {
   return String(v == null ? '' : v).toLowerCase().replace(/[\s\u00a0&+.\/_\-·,，（）()]/g, '').trim();
@@ -8347,9 +8357,11 @@ function trainerUnitOf(row) {
     if (map.__ex[n]) return '';
     if (map[n]) return map[n];
   }
-  // ENG 只有 Operations 一个计分单位：一级部门写 ENG/Engineering 且没填下级时归它。
+  // 说明文件：Engineering / Finance 的「所有部门都放在一个里面」→ 一级部门整条线归唯一单位。
+  // 未收录的下级写法也归入；明确排除项（工程部办公室 / IT 等）已在上面 __ex 命中并提前返回 ''。
   var dv = trainerNorm(row.div);
-  if ((dv === 'eng' || dv === 'engineering' || dv === '工程部') && !trainerNorm(row.dept) && !trainerNorm(row.sub)) return 'ENG|Operations';
+  if (dv === 'eng' || dv === 'engineering' || dv === '工程部') return 'ENG|Operations';
+  if (dv === 'finance' || dv === '财务部') return 'Finance|Finance';
   return null;
 }
 function trainerUnitExcludedOf(row) {
@@ -14114,6 +14126,29 @@ function raceTopFrame(rec) {
   var rows = raceFrameRows(raceBadgeCounts(rec || {}, ''));
   for (var i = 0; i < rows.length; i++) if (rows[i].unlocked) return rows[i];
   return null;
+}
+// 头像框展示位（2026-12-08 用户定稿）：默认仍按原来那枚（系列顺序里第一个已解锁的），
+// 学员自选的 showFrame 只在该框**仍已解锁**时生效；解锁条件失效就回退默认。
+// showFrame 存在 race 记录里，随快照同步到云端，榜单上别人看到的也是本人选的框。
+function raceDisplayFrameOf(rec) {
+  var def = raceTopFrame(rec);
+  var want = rec && rec.showFrame;
+  if (!want) return def;
+  var rows = raceFrameRows(raceBadgeCounts(rec || {}, ''));
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].cat === want && rows[i].unlocked) return rows[i];
+  }
+  return def;
+}
+// 点「设为展示头像框」：点当前正在展示的框 = 取消自选，回到默认那枚。
+function raceSetShowFrame(cat) {
+  var rec = raceLocalRecord() || {};
+  var cur = raceDisplayFrameOf(rec);
+  rec.showFrame = (cur && cur.cat === cat) ? '' : String(cat || '');
+  raceSaveLocalRecord(rec);
+  // 榜单上别人也看这个框：写完立刻补一次同步，不等下一次定时上报。
+  try { scheduleSync(true); } catch (e) {}
+  render();
 }
 // 头像框预览：外圈金属渐变环 + 内侧白描边 + 彩色外发光 + 内容（图标 / 头像）
 // 尺寸越小环按比例仍保留 3px 起步，否则 36–38px 的行上看不出"有没有框"。
@@ -21639,8 +21674,9 @@ function raceMyBadgesCardHtml() {
   html += '</div>';
   return html + '</div>';
 }
-// 「我的徽章」展示顺序（2026-11-20 用户指定）：
+// 「我的徽章」展示顺序（2026-11-20 指定，2026-12-08 调整）：
 // 限定月度主题 → 打卡系列 → 精准作答 → 学习沉淀 → 竞速闯关 → 挑战彩蛋；
+// 往期主题徽章固定排在所有徽章分类之后（2026-12-08：半行格子，可与多枚并列）；
 // 专属头像框固定排最后（renderMyBadges 末尾的 raceFrameSectionHtml）。
 // 只改学员端展示顺序：管理端目录、头像框解锁列表仍用 BADGE_CATS 原序，互不干扰。
 var MY_BADGE_CAT_ORDER = [
@@ -21697,22 +21733,23 @@ function renderMyBadges() {
     return '<div' + (wide ? ' style="grid-column:1/-1;"' : '') + '>' + cell + '</div>';
   };
   // 往期主题徽章的格子：已获得才画，不显示进度，只显示达成日 + 「往期」；可设为展示。
+  // 2026-12-08：不再独占整行，和其他徽章一样占半行，多枚往期徽章可以并排。
   var pastBadgeCellHtml = function (award) {
     var d = award.def;
-    var cell = raceBadgeChipHtml(d, true, award.date, '', award.count || 0, true);
+    var cell = raceBadgeChipHtml(d, true, award.date, '', award.count || 0, false);
     var isPastShown = shownBadgeId === award.id;
     cell += '<div onclick="raceSetShowBadge(\'' + award.id + '\')" style="margin-top:5px;text-align:center;font-size:11px;font-weight:600;'
       + 'cursor:pointer;padding:4px 0;border-radius:6px;'
       + (isPastShown
         ? 'background:#fff8e1;color:#8a5a00;border:1px solid #f0b357;">📌 ' + t('race_badge_showing')
         : 'background:#f4f6f8;color:#000;border:1px dashed #d8dee4;">' + t('race_badge_set_show')) + '</div>';
-    return '<div style="grid-column:1/-1;">' + cell + '</div>';
+    return '<div>' + cell + '</div>';
   };
   var gridOpen = '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">';
   for (var g = 0; g < MY_BADGE_CAT_ORDER.length; g++) {
     var catKey = MY_BADGE_CAT_ORDER[g], catDefs = [], i;
     for (i = 0; i < defs.length; i++) if (badgeCatOf(defs[i].rule) === catKey) catDefs.push(defs[i]);
-    if (!catDefs.length && !(catKey === BADGE_CAT_THEME && past.length)) continue;
+    if (!catDefs.length) continue;
     html += '<h4 style="margin:16px 2px 4px;">' + badgeCatLabel(catKey) + '</h4>';
     if (catKey === BADGE_CAT_THEME) {
       html += '<div style="font-size:11px;color:#9aa3ad;margin:0 2px 8px;">' + t('race_badge_cat_theme_hint') + '</div>';
@@ -21739,15 +21776,17 @@ function renderMyBadges() {
     } else {
       html += gridOpen;
       for (i = 0; i < catDefs.length; i++) html += badgeCellHtml(catDefs[i], catKey === BADGE_CAT_THEME);
-      if (catKey === BADGE_CAT_THEME && past.length) {
-        html += '</div>';
-        html += '<h4 style="margin:14px 2px 4px;">' + escapeHtml(t('race_badge_past_theme')) + '</h4>';
-        html += '<div style="font-size:11px;color:#9aa3ad;margin:0 2px 8px;">' + escapeHtml(t('race_badge_past_theme_hint')) + '</div>';
-        html += gridOpen;
-        for (i = 0; i < past.length; i++) html += pastBadgeCellHtml(past[i]);
-      }
       html += '</div>';
     }
+  }
+  // 往期主题徽章固定排在所有徽章分类之后（2026-12-08 用户定稿）：已获的永久保留，
+  // 半行格子可并列；没获得的不出现在个人名下。头像框再往后排。
+  if (past.length) {
+    html += '<h4 style="margin:16px 2px 4px;">' + escapeHtml(t('race_badge_past_theme')) + '</h4>';
+    html += '<div style="font-size:11px;color:#9aa3ad;margin:0 2px 8px;">' + escapeHtml(t('race_badge_past_theme_hint')) + '</div>';
+    html += gridOpen;
+    for (pi = 0; pi < past.length; pi++) html += pastBadgeCellHtml(past[pi]);
+    html += '</div>';
   }
   // 集齐一个系列 → 专属头像框（纯荣誉，平台内生效）
   html += raceFrameSectionHtml(counts);
