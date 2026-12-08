@@ -1,21 +1,18 @@
-name: assemble badge retention
+name: apply patch
 on:
   push:
-    paths:
-      - 'upload_parts/GO'
+    paths: [p/go]
 jobs:
-  assemble:
+  a:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
-      - name: Merge parts into index.html
-        run: |
-          cat upload_parts/part_* > index.html
-          rm -rf upload_parts .github/workflows/assemble_badge_retention.yml
-          git config user.name "workbuddy-bot"
-          git config user.email "workbuddy-bot@users.noreply.github.com"
+      - run: |
+          cat p/p* | base64 -d | gunzip | git apply
+          rm -rf p .github/workflows/assemble_badge_retention.yml
+          git config user.email bot@users.noreply.github.com
+          git config user.name bot
           git add -A
-          git commit -m "往期主题徽章永久保留：已获可展示，未获不挂名下" || true
-          git push origin HEAD:main
+          git commit -m "theme badge retention" || true
+          git push
