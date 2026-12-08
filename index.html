@@ -5492,6 +5492,12 @@ function adminAuthClear() {
 }
 var adminState = {
   authenticated: adminAuthRestore(),
+  ovRange: 'race',     // 答题赛总览时间范围：race / 7d / month / all / custom
+  ovFrom: '', ovTo: '',
+  ovTopN: 10,          // 领先榜显示前 N 名
+  ovBoardTab: 'person',// person / dept
+  ovDrawer: null,      // {kind:'people'|'log'|'emp'|'dept', arg}
+  vchShow: 'all',      // 核销台清单筛选：all / todo / done
   bank: null,
   section: 'all',
   search: '',
@@ -6046,6 +6052,53 @@ var I18N = {
   race_vch_nomatch: {cn:'没有找到这个工号，请核对后重试', en:'No employee ID matches — please check and retry'},
   race_vch_redeem: {cn:'核销', en:'Redeem'},
   race_vch_ok: {cn:'已核销，可以发奖了', en:'Redeemed — hand over the gift'},
+
+  // ===== 答题赛总览（管理端实时看板）=====
+  ov_title: {cn:'答题赛总览', en:'Quiz Race Overview'},
+  ov_sub: {cn:'实时数据 · 点击卡片查看明细', en:'Live data · tap a card for details'},
+  ov_scope: {cn:'统计范围', en:'Period'},
+  ov_range_race: {cn:'本届赛事', en:'This round'},
+  ov_participants: {cn:'参与人数', en:'Participants'},
+  ov_runs: {cn:'答题流水', en:'Attempts'},
+  ov_eligible: {cn:'参与奖达标', en:'Participation eligible'},
+  ov_redeemed: {cn:'参与奖核销', en:'Vouchers redeemed'},
+  ov_people_drawer: {cn:'参与名单', en:'Participant list'},
+  ov_log_drawer: {cn:'答题流水明细', en:'Attempt log'},
+  ov_to_center: {cn:'去数据中心', en:'Open Data Center'},
+  ov_to_voucher: {cn:'去核销台', en:'Open redemption'},
+  ov_div_chart: {cn:'各部门参与人数', en:'Participants by division'},
+  ov_award_chart: {cn:'达标 vs 核销', en:'Eligible vs redeemed'},
+  ov_dept_chart: {cn:'领先部门 · 加权分', en:'Top divisions · weighted'},
+  ov_trend_chart: {cn:'按天参与趋势', en:'Daily participation'},
+  ov_lead_person: {cn:'领先个人', en:'Top performers'},
+  ov_lead_dept: {cn:'领先部门', en:'Top divisions'},
+  ov_top_n: {cn:'显示前', en:'Show top'},
+  ov_all: {cn:'全部', en:'All'},
+  ov_dept_rate: {cn:'部门参与率', en:'Participation rate'},
+  ov_progress: {cn:'核销进度', en:'Redemption progress'},
+  ov_suspicious: {cn:'疑似乱点', en:'Flagged attempts'},
+  ov_freshness: {cn:'云端最后同步', en:'Last cloud sync'},
+  ov_no_data: {cn:'该范围内暂无答题数据', en:'No attempts in this period'},
+  ov_loading: {cn:'正在拉取云端数据…', en:'Loading cloud data…'},
+  ov_refresh: {cn:'刷新数据', en:'Refresh'},
+  ov_emp: {cn:'员工', en:'Employee'},
+  ov_time: {cn:'时间', en:'Time'},
+  ov_section: {cn:'板块', en:'Module'},
+  ov_correct: {cn:'答对', en:'Correct'},
+  ov_answered: {cn:'作答', en:'Attempted'},
+  ov_accuracy: {cn:'正确率', en:'Accuracy'},
+  ov_dept: {cn:'部门', en:'Division'},
+  ov_rate: {cn:'参与率', en:'Rate'},
+  ov_registered: {cn:'在册', en:'Roster'},
+  ov_weighted: {cn:'加权分', en:'Weighted'},
+  ov_members: {cn:'成员', en:'Members'},
+  ov_wait: {cn:'待领', en:'Pending'},
+  ov_done: {cn:'已领', en:'Redeemed'},
+  ov_filter_todo: {cn:'待兑换', en:'To redeem'},
+  ov_filter_done: {cn:'已核销', en:'Redeemed'},
+  ov_filter_all: {cn:'全部', en:'All'},
+  ov_award_scope: {cn:'奖项按本届累计', en:'Awards count the whole round'},
+  ov_tip_click: {cn:'条形、姓名、部门均可点击', en:'Bars, names and divisions are clickable'},
   race_vch_dup: {cn:'这张券已于 {t} 核销，不能重复兑奖', en:'This voucher was already redeemed on {t} — do not hand out a second gift'},
   race_vch_bad: {cn:'券码无效。请核对字母与数字后重试', en:'Invalid code. Check the letters and digits and try again'},
   race_vch_not_eligible: {cn:'该工号本届未达标，不能核销', en:'This employee did not meet the threshold this round'},
@@ -18446,6 +18499,14 @@ function renderAdminRace() {
   }
   var html = renderAppHeader({ title: '⚡ ' + t('race_admin_hub'), subtitle: t('race_admin_hub_desc'), onBack: 'adminBack(\'adminDashboard\')' });
   html += '<div class="page">';
+  html += '<div class="q-card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;">';
+  html += '<div style="flex:1;min-width:180px;font-size:13px;font-weight:600;">'
+    + (en ? 'Live race dashboard' : '实时赛事总览') + '</div>';
+  html += '<button class="action-btn primary" style="padding:7px 12px;font-size:12.5px;" onclick="navigate(\'adminRaceOverview\')">'
+    + (en ? 'Open overview' : '打开总览') + '</button>';
+  html += '<button class="action-btn secondary" style="padding:7px 12px;font-size:12.5px;" onclick="navigate(\'adminVouchers\')">'
+    + t('race_vch_admin') + '</button>';
+  html += '</div>';
   html += '<div class="q-card">';
   html += '<div style="font-size:13px;font-weight:600;margin-bottom:8px;">' + (en ? 'Round settings' : '本期赛事设置') + '</div>';
   html += '<label style="font-size:12px;color:#666;">' + (en ? 'Title' : '赛事名称') + '</label>';
@@ -19822,6 +19883,15 @@ function adminVoucherListHtml() {
   } else {
     // 复用与核销框一致的匹配打分（工号后几位优先），保证「搜到的」和「输工号核销的」是同一套规则
     var list = vchMatchRows(adminState.vchQuery).list;
+    var vshow = adminState.vchShow || 'all';
+    if (vshow !== 'all') {
+      var fl = [];
+      for (var fi = 0; fi < list.length; fi++) {
+        var fdone = !!(list[fi].rec || list[fi].pendingSync);
+        if ((vshow === 'done') === fdone) fl.push(list[fi]);
+      }
+      list = fl;
+    }
     for (var i = 0; i < list.length; i++) {
       var r = list[i];
       var done = !!(r.rec || r.pendingSync);
@@ -20101,6 +20171,10 @@ function renderAdminAwardSettle() {
   html += '</div>';
   return html;
 }
+function adminVoucherSetShow(show) {
+  adminState.vchShow = show || 'all';
+  try { adminVoucherPaint(); } catch (e) {}
+}
 function adminVoucherSwitchKind(kind) {
   if (adminState.vchKind === kind) return;
   adminState.vchKind = kind;
@@ -20127,6 +20201,14 @@ function renderAdminVouchers() {
     + (en ? 'Participation' : '参与奖') + '</button>';
   html += '<button class="action-btn ' + (adminState.vchKind === 'rank' ? 'primary' : 'secondary') + '" style="flex:1;font-size:12px;" onclick="adminVoucherSwitchKind(\'rank\')">'
     + (en ? 'Individual' : '个人奖') + '</button>';
+  html += '</div>';
+  html += '<div class="tab-bar" style="margin-top:8px;">';
+  var vsh = adminState.vchShow || 'all';
+  var vf = [['all','ov_filter_all'],['todo','ov_filter_todo'],['done','ov_filter_done']];
+  for (var vi = 0; vi < vf.length; vi++) {
+    html += '<div class="chip ' + (vsh === vf[vi][0] ? 'active' : '') + '" onclick="adminVoucherSetShow(\'' + vf[vi][0] + '\')">'
+      + t(vf[vi][1]) + '</div>';
+  }
   html += '</div>';
   html += '<div style="font-size:12px;color:rgba(0,0,0,.6);margin-top:6px;line-height:1.6;">'
     + escapeHtml(t('race_vch_rule').replace('{n}', String(ac.partMin)).replace('{d}', String(ac.partDays))) + '</div>';
@@ -23996,13 +24078,15 @@ var ADMIN_ROUTE_RESTORABLE = {
   adminPaper: 1, adminPaperPicker: 1, adminStudents: 1, adminVerify: 1, adminStaff: 1,
   adminExams: 1, adminQReports: 1, adminReports: 1, adminGrading: 1,
   adminRace: 1, adminVouchers: 1, adminAwardSettle: 1, adminBadges: 1,
-  adminDash: 1, adminTeaching: 1, adminDeptStats: 1, adminDepts: 1, adminSettings: 1
+  adminDash: 1, adminTeaching: 1, adminDeptStats: 1, adminDepts: 1, adminSettings: 1,
+  adminRaceOverview: 1
 };
 // 这些字段决定"停在这一页的哪个视图"，刷新后必须一起回来，否则页面对了但内容不对。
 var ADMIN_ROUTE_FIELDS = [
   'bank', 'section', 'paper', 'pickerSection', 'pickerSource',
   'studentsTab', 'reportFilter', 'reportTab', 'reportPaper', 'reportSession',
-  'dashTab', 'dashRange', 'dashExamMode', 'dashView', 'dashRaceSec', 'dashPaper'
+  'dashTab', 'dashRange', 'dashExamMode', 'dashView', 'dashRaceSec', 'dashPaper',
+  'ovRange', 'ovFrom', 'ovTo', 'ovTopN', 'ovBoardTab', 'vchShow'
 ];
 function adminRouteClear() {
   try { sessionStorage.removeItem(ADMIN_ROUTE_KEY); } catch (e) {}
@@ -27063,6 +27147,548 @@ function adminDashTodoHtml(m, en) {
   return h;
 }
 
+
+// ===== 答题赛总览（管理端实时看板 · 2026-12-08）=====
+// 数据全部来自 adminStudentRecords() + adminState.dashRaceMap（云端快照缓存）。
+// 本页只做聚合展示与下钻，不碰成绩 / 券码 / 名册：与「数据中心 → 答题赛」同口径。
+var OV_RANGES = ['race', '7d', 'month', 'all', 'custom'];
+
+function raceOverviewBounds() {
+  var rg = adminState.ovRange || 'race';
+  if (rg === 'race') {
+    var c = raceConfOf() || {};
+    var f = c.startTime || 0, t = c.endTime || 0;
+    if (typeof f === 'string') f = Date.parse(f) || 0;
+    if (typeof t === 'string') t = Date.parse(t) || 0;
+    f = Number(f) || 0; t = Number(t) || 0;
+    return { from: f, to: t ? t + 86400000 : (Date.now() + 86400000) };
+  }
+  return dashRangeBounds(rg, adminState.ovFrom, adminState.ovTo);
+}
+
+function raceOverviewData() {
+  var c = raceConfOf() || {}, rid = c.id || '', ac = raceAwardCfgOf(c);
+  var bnd = raceOverviewBounds(), from = bnd ? bnd.from : 0, to = bnd ? bnd.to : 0;
+  var recs = adminStudentRecords(), recMap = {}, okRecs = [], i, j;
+  for (i = 0; i < recs.length; i++) {
+    var raw0 = { akey: recs[i].key, key: recs[i].key, snap: recs[i].snap };
+    if (!raceBoardRosterOk(raw0)) continue;   // 浏览账号 / 黑名单 / 名册外一致排除
+    okRecs.push(recs[i]); recMap[recs[i].key] = recs[i];
+  }
+  var map = adminState.dashRaceMap || {};
+  var rows = dashRaceRows(from, to, ''), kept = [];
+  for (i = 0; i < rows.length; i++) if (recMap[rows[i].key]) kept.push(rows[i]);
+  rows = kept;
+  var participants = rows.length, runs = 0;
+  for (i = 0; i < rows.length; i++) runs += rows[i].times || 0;
+
+  // 达标 / 核销：奖项是「本届」的，固定按本届累计，不随顶部时间范围变化。
+  var eligKeys = {}, eligRed = {}, eligible = 0, redeemed = 0;
+  for (i = 0; i < okRecs.length; i++) {
+    var rec = okRecs[i], rr = map[rec.key];
+    if (!rr) continue;
+    var e = raceRoundEntryOf(rr, rid, '');
+    var vq = racePartQualifiedOf(rr, rid, ac, e ? e.correct : 0);
+    if (!vq.ok) continue;
+    eligible++; eligKeys[rec.key] = 1;
+    var emp = normEmpNo(dashEmpNoOf(rec.snap, rec.key));
+    var done = !!(emp && raceAwardRecOf(rid, emp));
+    eligRed[rec.key] = done;
+    if (done) redeemed++;
+  }
+
+  // 一级部门参与分布（在册 = 云端快照里有档案的全部学员）
+  var noneLabel = state.lang === 'en' ? 'Unassigned' : '未填部门';
+  var dv = {}, dvOrder = [];
+  function dvOf(k) {
+    if (!dv[k]) { dv[k] = { div: k, roster: 0, people: 0, runs: 0, eligible: 0, redeemed: 0 }; dvOrder.push(k); }
+    return dv[k];
+  }
+  for (i = 0; i < okRecs.length; i++) dvOf(String(okRecs[i].snap.div || noneLabel)).roster++;
+  for (i = 0; i < rows.length; i++) {
+    var rk = rows[i].key, dg = dvOf(String((recMap[rk] && recMap[rk].snap.div) || noneLabel));
+    dg.people++; dg.runs += rows[i].times || 0;
+    if (eligKeys[rk]) { dg.eligible++; if (eligRed[rk]) dg.redeemed++; }
+  }
+  var divisions = [];
+  for (i = 0; i < dvOrder.length; i++) divisions.push(dv[dvOrder[i]]);
+  divisions.sort(function (a, b) {
+    return (b.people - a.people) || (b.roster - a.roster) || (a.div < b.div ? -1 : 1);
+  });
+
+  // 领先个人：复用官方榜单函数（correct → acc → ts），与平台榜单一致
+  var rawBoard = [];
+  for (i = 0; i < okRecs.length; i++) {
+    var rr2 = map[okRecs[i].key];
+    if (!rr2) continue;
+    rawBoard.push({ akey: okRecs[i].key, key: okRecs[i].key, snap: okRecs[i].snap, race: rr2 });
+  }
+  var board = raceBoardRowsFrom(rawBoard, 'period', '', rid);
+  // 部门榜：二级部门分组 + 级别加权（T/L/S=1，B/A=1.5，G=2）
+  var dm = {}, dOrder = [];
+  for (i = 0; i < board.length; i++) {
+    var br = board[i], unit = br.dept || br.div || noneLabel;
+    if (!dm[unit]) {
+      dm[unit] = { unit: unit, div: br.div || '', people: 0, correct: 0, answered: 0, accSum: 0, score: 0, rows: [] };
+      dOrder.push(unit);
+    }
+    var g = dm[unit], sn = (br.raw && br.raw.snap) || {};
+    var emp2 = normEmpNo(dashEmpNoOf(sn, br.key));
+    var w = raceLvWeightOf(rosterLvOf(emp2));
+    g.people++; g.correct += br.correct || 0; g.answered += br.answered || 0; g.accSum += br.acc || 0;
+    g.score += (br.correct || 0) * w;
+    g.rows.push({ name: br.name, key: br.key, correct: br.correct || 0, acc: br.acc || 0,
+                  weight: w, score: (br.correct || 0) * w });
+  }
+  var deptBoard = [];
+  for (i = 0; i < dOrder.length; i++) {
+    var g2 = dm[dOrder[i]];
+    g2.score = Math.round(g2.score * 10) / 10;
+    g2.avgAcc = Math.round(g2.accSum / Math.max(1, g2.people) * 10) / 10;
+    g2.rows.sort(function (a, b) { return b.score - a.score; });
+    deptBoard.push(g2);
+  }
+  deptBoard.sort(function (a, b) {
+    return (b.score - a.score) || (b.avgAcc - a.avgAcc) || (b.people - a.people);
+  });
+
+  // 按天趋势 + 疑似乱点（乱点判定唯一出口 raceSpamOf）
+  var dayMap = {}, flagged = [];
+  for (i = 0; i < okRecs.length; i++) {
+    var rr3 = map[okRecs[i].key];
+    if (!rr3 || !Array.isArray(rr3.log)) continue;
+    var sn3 = okRecs[i].snap;
+    var nm3 = dashNameEnOf(sn3) || dashNameCnOf(sn3) || okRecs[i].key;
+    for (j = 0; j < rr3.log.length; j++) {
+      var L = rr3.log[j]; if (!L) continue;
+      var ts = L.ts || 0;
+      if (from && ts < from) continue; if (to && ts > to) continue;
+      var dk = dayKeyOf(ts); dayMap[dk] = (dayMap[dk] || 0) + 1;
+      if (L.id === rid && raceSpamOf({ answered: L.a || 0, correct: L.c || 0 }, L.secs)) {
+        flagged.push({ key: okRecs[i].key, name: nm3, ts: ts, correct: L.c || 0, answered: L.a || 0 });
+      }
+    }
+  }
+  var trend = [];
+  for (var dk2 in dayMap) trend.push({ day: dk2, n: dayMap[dk2] });
+  trend.sort(function (a, b) { return a.day < b.day ? -1 : 1; });
+  flagged.sort(function (a, b) { return b.ts - a.ts; });
+
+  return { conf: c, rid: rid, ac: ac, from: from, to: to, rows: rows, recMap: recMap,
+           okRecs: okRecs, participants: participants, runs: runs,
+           eligible: eligible, redeemed: redeemed, eligKeys: eligKeys, eligRed: eligRed,
+           divisions: divisions, board: board, deptBoard: deptBoard,
+           trend: trend, flagged: flagged, ts: adminState.dashRaceTs || 0 };
+}
+
+function ovLocalInput(ts) {
+  var d = new Date(ts || 0);
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+    + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function ovRangeLabel(en) {
+  var rg = adminState.ovRange || 'race';
+  if (rg === 'race') return t('ov_range_race');
+  return dashRangeLabel(rg, adminState.ovFrom, adminState.ovTo, en);
+}
+function raceOverviewSetRange(rg) {
+  adminState.ovRange = rg;
+  render();
+}
+function raceOverviewApplyCustom() {
+  var f = document.getElementById('ovFrom'), t2 = document.getElementById('ovTo');
+  adminState.ovFrom = f ? f.value : '';
+  adminState.ovTo = t2 ? t2.value : '';
+  render();
+}
+function raceOverviewSetTop(n) {
+  adminState.ovTopN = (n === 'all') ? 'all' : (parseInt(n, 10) || 10);
+  render();
+}
+function raceOverviewSetTab(tab) {
+  adminState.ovBoardTab = tab;
+  render();
+}
+function raceOverviewRefresh() {
+  adminState.dashRaceTs = 0;
+  try { dashFetchRace(); } catch (e) {}
+  try { adminFetchCloudStudents(); } catch (e2) {}
+}
+function raceOverviewOpenDrawer(kind, arg) {
+  adminState.ovDrawer = { kind: kind, arg: arg || '' };
+  adminState.dashDrawer = null;
+  render();
+}
+function raceOverviewCloseDrawer() {
+  adminState.ovDrawer = null;
+  adminState.dashDrawer = null;
+  render();
+}
+function raceOverviewGoVoucher(show) {
+  adminState.vchKind = 'part';
+  adminState.vchShow = show || 'all';
+  adminState.vchQuery = '';
+  navigate('adminVouchers');
+}
+function raceOverviewGoCenter() {
+  var b = raceOverviewBounds();
+  adminState.dashTab = 'race';
+  adminState.dashRange = 'custom';
+  adminState.dashFrom = b && b.from ? ovLocalInput(b.from) : '';
+  adminState.dashTo = b && b.to ? ovLocalInput(b.to) : '';
+  adminState.dashRaceSec = '';
+  adminState.dashDrawer = null;
+  navigate('adminDash');
+}
+
+function ovBarHtml(label, val, max, click, sub, fill) {
+  var pct = max > 0 ? Math.max(2, Math.round(val / max * 100)) : 0;
+  var h = '<div class="ov-bar"' + (click ? ' onclick="' + click + '"' : '') + '>';
+  h += '<div class="ov-bar-hd"><span class="ov-bar-nm">' + escapeHtml(label) + '</span>'
+    + '<span class="ov-bar-vl">' + escapeHtml(String(val))
+    + (sub ? ' <small>' + escapeHtml(sub) + '</small>' : '') + '</span></div>';
+  h += '<div class="ov-bar-tk"><div class="ov-bar-fl" style="width:' + pct + '%;background:' + (fill || '#C7DDF3') + ';"></div></div></div>';
+  return h;
+}
+function ovTrendSvgHtml(trend) {
+  if (!trend.length) return '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  var W = 560, H = 118, pad = 26, n = trend.length, i;
+  var max = 1;
+  for (i = 0; i < n; i++) max = Math.max(max, trend[i].n);
+  var pts = [], dots = '';
+  for (i = 0; i < n; i++) {
+    var x = pad + (n === 1 ? (W - 2 * pad) / 2 : i * (W - 2 * pad) / (n - 1));
+    var y = H - 26 - (trend[i].n / max) * (H - 46);
+    pts.push(Math.round(x) + ',' + Math.round(y));
+    dots += '<circle cx="' + Math.round(x) + '" cy="' + Math.round(y) + '" r="2.6" fill="#000"/>';
+  }
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;">'
+    + '<line x1="' + pad + '" y1="' + (H - 26) + '" x2="' + (W - pad) + '" y2="' + (H - 26) + '" stroke="#C7DDF3" stroke-width="2"/>'
+    + '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
+    + dots + '</svg>'
+    + '<div style="display:flex;justify-content:space-between;font-size:10.5px;color:#888;">'
+    + '<span>' + escapeHtml(trend[0].day.slice(5)) + '</span><span>' + escapeHtml(trend[n - 1].day.slice(5)) + '</span></div>';
+}
+function ovRangeBarHtml(en) {
+  var rg = adminState.ovRange || 'race';
+  var h = '<div style="font-size:12px;color:#888;margin:2px 0 6px;">' + t('ov_scope') + '</div>';
+  h += '<div class="tab-bar">';
+  for (var i = 0; i < OV_RANGES.length; i++) {
+    var k = OV_RANGES[i];
+    var lb = (k === 'race') ? t('ov_range_race') : t('dash_range_' + k);
+    h += '<div class="chip ' + (rg === k ? 'active' : '') + '" onclick="raceOverviewSetRange(\'' + k + '\')">' + escapeHtml(lb) + '</div>';
+  }
+  h += '</div>';
+  if (rg === 'custom') {
+    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">'
+      + '<span style="font-size:12px;color:#888;">' + t('dash_range_from') + '</span>'
+      + '<input type="datetime-local" id="ovFrom" value="' + escapeHtml(adminState.ovFrom || '') + '" style="flex:1;min-width:150px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:13px;">'
+      + '<span style="font-size:12px;color:#888;">' + t('dash_range_to') + '</span>'
+      + '<input type="datetime-local" id="ovTo" value="' + escapeHtml(adminState.ovTo || '') + '" style="flex:1;min-width:150px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:13px;">'
+      + '<button class="nav-btn secondary" style="flex:0 0 auto;padding:6px 12px;font-size:13px;" onclick="raceOverviewApplyCustom()">' + t('dash_range_apply') + '</button></div>';
+  }
+  return h;
+}
+function ovKpiHtml(en, d) {
+  var cards = [
+    ['users', t('ov_participants'), d.participants, en ? 'employees' : '人', "raceOverviewOpenDrawer('people')"],
+    ['bolt', t('ov_runs'), d.runs, en ? 'attempts' : '条', "raceOverviewOpenDrawer('log')"],
+    ['check', t('ov_eligible'), d.eligible, en ? 'qualified' : '人', "raceOverviewGoVoucher('todo')"],
+    ['medal', t('ov_redeemed'), d.redeemed, en ? 'redeemed' : '人', "raceOverviewGoVoucher('done')"]
+  ];
+  var h = '<div class="ap-kpis ov-kpis">';
+  for (var i = 0; i < cards.length; i++) {
+    var c = cards[i];
+    h += '<button type="button" class="ap-kpi ov-kpi" onclick="' + c[4] + '">'
+      + '<div class="lb">' + adminIco(c[0]) + escapeHtml(c[1]) + '</div>'
+      + '<div class="v">' + escapeHtml(String(c[2])) + '<small>' + escapeHtml(c[3]) + '</small></div>'
+      + '<div class="d">' + (i === 2 || i === 3 ? escapeHtml(t('ov_award_scope')) : escapeHtml(t('ov_tip_click'))) + '</div>'
+      + '</button>';
+  }
+  return h + '</div>';
+}
+function ovChartsHtml(en, d) {
+  var h = '<div class="ov-grid">';
+  // 部门参与
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_div_chart')) + '</div>';
+  var maxP = 1, i;
+  for (i = 0; i < d.divisions.length; i++) maxP = Math.max(maxP, d.divisions[i].people);
+  if (!d.divisions.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  for (i = 0; i < Math.min(8, d.divisions.length); i++) {
+    var g = d.divisions[i];
+    h += ovBarHtml(deptDisplayName(g.div), g.people, maxP,
+      "raceOverviewOpenDrawer('people', '" + jsKey(g.div) + "')",
+      en ? '/ ' + g.roster : '/ 在册 ' + g.roster);
+  }
+  h += '</div>';
+  // 达标 vs 核销
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_award_chart')) + '</div>';
+  var maxE = 1;
+  for (i = 0; i < d.divisions.length; i++) maxE = Math.max(maxE, d.divisions[i].eligible);
+  var shown = [];
+  for (i = 0; i < d.divisions.length && shown.length < 8; i++) if (d.divisions[i].eligible) shown.push(d.divisions[i]);
+  if (!shown.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  for (i = 0; i < shown.length; i++) {
+    var g2 = shown[i];
+    var pe = Math.round(g2.eligible / maxE * 100), pr = Math.round(g2.redeemed / maxE * 100);
+    h += '<div class="ov-bar"><div class="ov-bar-hd"><span class="ov-bar-nm">' + escapeHtml(deptDisplayName(g2.div))
+      + '</span><span class="ov-bar-vl">' + g2.eligible + ' <small>/ ' + g2.redeemed + '</small></span></div>'
+      + '<div class="ov-bar-tk"><div class="ov-bar-fl" style="width:' + pe + '%;background:#C7DDF3;"></div>'
+      + '<div class="ov-bar-fl2" style="width:' + pr + '%;background:#000;"></div></div></div>';
+  }
+  h += '<div style="font-size:10.5px;color:#888;margin-top:4px;">'
+    + '<span style="display:inline-block;width:9px;height:9px;background:#C7DDF3;border-radius:2px;"></span> ' + t('ov_eligible')
+    + ' &nbsp; <span style="display:inline-block;width:9px;height:9px;background:#000;border-radius:2px;"></span> ' + t('ov_redeemed') + '</div>';
+  h += '</div>';
+  // 领先部门
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_dept_chart')) + '</div>';
+  var maxS = 1;
+  for (i = 0; i < d.deptBoard.length; i++) maxS = Math.max(maxS, d.deptBoard[i].score);
+  if (!d.deptBoard.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  for (i = 0; i < Math.min(8, d.deptBoard.length); i++) {
+    var g3 = d.deptBoard[i];
+    h += ovBarHtml(deptDisplayName(g3.unit), g3.score, maxS,
+      "raceOverviewOpenDrawer('dept', '" + jsKey(g3.unit) + "')",
+      g3.people + (en ? ' ppl' : ' 人'));
+  }
+  h += '</div>';
+  // 趋势
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_trend_chart')) + '</div>'
+    + ovTrendSvgHtml(d.trend) + '</div>';
+  return h + '</div>';
+}
+function ovLeadRowHtml(en, r, rank) {
+  return '<div class="ov-row" onclick="' + r.click + '">'
+    + '<div class="ov-rank">' + (rank <= 3 ? '★' : rank) + '</div>'
+    + '<div class="ov-main"><div class="ov-name">' + escapeHtml(r.name) + '</div>'
+    + '<div class="ov-sub">' + escapeHtml(r.sub) + '</div></div>'
+    + '<div class="ov-num">' + escapeHtml(r.val) + '</div></div>';
+}
+function ovLeadHtml(en, d) {
+  var tab = adminState.ovBoardTab || 'person';
+  var top = adminState.ovTopN;
+  if (top !== 'all') top = parseInt(top, 10) || 10;
+  var h = '<div class="q-card ov-card" style="margin-top:12px;">';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">';
+  h += '<div class="tab-bar" style="margin:0;">'
+    + '<div class="chip ' + (tab === 'person' ? 'active' : '') + '" onclick="raceOverviewSetTab(\'person\')">' + t('ov_lead_person') + '</div>'
+    + '<div class="chip ' + (tab === 'dept' ? 'active' : '') + '" onclick="raceOverviewSetTab(\'dept\')">' + t('ov_lead_dept') + '</div></div>';
+  h += '<div style="font-size:12px;color:#888;">' + t('ov_top_n') + ' <select class="admin-input" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;" onchange="raceOverviewSetTop(this.value)">';
+  var opts = [5, 10, 15, 20, 'all'];
+  for (var oi = 0; oi < opts.length; oi++) {
+    var ov = opts[oi];
+    h += '<option value="' + ov + '"' + (String(adminState.ovTopN) === String(ov) ? ' selected' : '') + '>'
+      + (ov === 'all' ? t('ov_all') : ov) + '</option>';
+  }
+  h += '</select></div></div>';
+  var list = [], i;
+  if (tab === 'person') {
+    for (i = 0; i < d.board.length; i++) {
+      var br = d.board[i];
+      list.push({ name: br.name, sub: deptDisplayName(raceBoardDeptLabel(br.div, br.dept))
+        + ' · ' + br.correct + ' ' + t('race_unit_correct') + ' · ' + br.acc + '%',
+        val: br.correct + ' ' + t('race_unit_correct'),
+        click: "raceOverviewOpenDrawer('emp', '" + jsKey(br.key) + "')" });
+    }
+  } else {
+    for (i = 0; i < d.deptBoard.length; i++) {
+      var g = d.deptBoard[i];
+      list.push({ name: deptDisplayName(g.unit),
+        sub: g.people + (en ? ' people · ' : ' 人 · ') + g.avgAcc + '%',
+        val: String(g.score),
+        click: "raceOverviewOpenDrawer('dept', '" + jsKey(g.unit) + "')" });
+    }
+  }
+  if (!list.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  var lim = (top === 'all') ? list.length : Math.min(top, list.length);
+  for (i = 0; i < lim; i++) h += ovLeadRowHtml(en, list[i], i + 1);
+  h += '</div>';
+  return h;
+}
+function ovExtraHtml(en, d) {
+  var h = '<div class="ov-grid" style="margin-top:12px;">';
+  // 核销进度
+  var rate = d.eligible ? Math.round(d.redeemed / d.eligible * 100) : 0;
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_progress')) + '</div>'
+    + '<div style="display:flex;align-items:baseline;gap:8px;">'
+    + '<div style="font-size:24px;font-weight:700;">' + d.redeemed + '</div>'
+    + '<div style="font-size:12px;color:#888;">/ ' + d.eligible + ' &nbsp;(' + rate + '%)</div></div>'
+    + '<div class="ov-bar-tk" style="height:12px;margin:8px 0;">'
+    + '<div class="ov-bar-fl" style="width:' + (d.eligible ? Math.max(2, rate) : 0) + '%;background:#C7DDF3;"></div></div>'
+    + '<div style="font-size:12px;color:#888;">' + t('ov_wait') + ': ' + (d.eligible - d.redeemed)
+    + ' · ' + t('ov_done') + ': ' + d.redeemed + '</div>'
+    + '<button class="action-btn secondary" style="margin-top:9px;padding:6px 12px;font-size:12px;" onclick="raceOverviewGoVoucher(\'todo\')">'
+    + escapeHtml(t('ov_to_voucher')) + '</button></div>';
+  // 部门参与率
+  var rates = [];
+  for (var i = 0; i < d.divisions.length; i++) {
+    var g = d.divisions[i];
+    if (g.roster > 0) rates.push({ div: g.div, roster: g.roster, people: g.people, pct: Math.round(g.people / g.roster * 100) });
+  }
+  rates.sort(function (a, b) { return b.pct - a.pct || b.people - a.people; });
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_dept_rate')) + '</div>';
+  if (!rates.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  for (i = 0; i < Math.min(6, rates.length); i++) {
+    var r = rates[i];
+    h += ovBarHtml(deptDisplayName(r.div), r.pct + '%', 100,
+      "raceOverviewOpenDrawer('people', '" + jsKey(r.div) + "')", r.people + '/' + r.roster);
+  }
+  h += '</div>';
+  // 疑似乱点 + 数据新鲜度
+  h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_suspicious')) + '</div>';
+  if (!d.flagged.length) h += '<div style="font-size:13px;color:#888;">' + (en ? 'None flagged.' : '暂无异常。') + '</div>';
+  else {
+    h += '<div style="font-size:13px;font-weight:600;margin-bottom:5px;">' + d.flagged.length + (en ? ' attempts' : ' 条') + '</div>';
+    for (i = 0; i < Math.min(5, d.flagged.length); i++) {
+      var f = d.flagged[i];
+      h += '<div class="ov-row" onclick="raceOverviewOpenDrawer(\'emp\', \'' + jsKey(f.key) + '\')">'
+        + '<div class="ov-main"><div class="ov-name">' + escapeHtml(f.name) + '</div>'
+        + '<div class="ov-sub">' + escapeHtml(dayKeyOf(f.ts)) + ' · ' + f.correct + '/' + f.answered + '</div></div>'
+        + '<div style="color:#aaa;">›</div></div>';
+    }
+  }
+  h += '<div style="font-size:11px;color:#888;margin-top:9px;border-top:1px solid #f0f2f5;padding-top:7px;">'
+    + t('ov_freshness') + ': ' + escapeHtml(d.ts ? fmtSyncTime(d.ts) : (en ? 'unknown' : '未知')) + '</div></div>';
+  return h + '</div>';
+}
+function ovDrawerLogHtml(en, d) {
+  var map = adminState.dashRaceMap || {}, out = [], i, j;
+  for (i = 0; i < d.okRecs.length; i++) {
+    var rec = d.okRecs[i], rr = map[rec.key];
+    if (!rr || !Array.isArray(rr.log)) continue;
+    var nm = dashNameEnOf(rec.snap) || dashNameCnOf(rec.snap) || rec.key;
+    for (j = 0; j < rr.log.length; j++) {
+      var L = rr.log[j]; if (!L) continue;
+      var ts = L.ts || 0;
+      if (d.from && ts < d.from) continue; if (d.to && ts > d.to) continue;
+      out.push({ key: rec.key, name: nm, ts: ts, sec: L.sec || '', c: L.c || 0, a: L.a || 0, acc: L.acc || 0 });
+    }
+  }
+  out.sort(function (a, b) { return b.ts - a.ts; });
+  var h = '<div style="font-size:12px;color:#888;margin-bottom:7px;">' + out.length + (en ? ' attempts' : ' 条流水') + '</div>';
+  if (!out.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  for (i = 0; i < Math.min(200, out.length); i++) {
+    var o = out[i];
+    h += '<div class="ov-row" onclick="raceOverviewOpenDrawer(\'emp\', \'' + jsKey(o.key) + '\')">'
+      + '<div class="ov-main"><div class="ov-name">' + escapeHtml(o.name) + '</div>'
+      + '<div class="ov-sub">' + escapeHtml(new Date(o.ts).toLocaleString(en ? 'en-US' : 'zh-CN'))
+      + ' · ' + escapeHtml(raceSecName(o.sec)) + '</div></div>'
+      + '<div class="ov-num">' + o.c + '/' + o.a + ' · ' + o.acc + '%</div></div>';
+  }
+  return h;
+}
+function ovDrawerHtml(en, d) {
+  var ov = adminState.ovDrawer;
+  if (!ov) return '';
+  if (ov.kind === 'emp') {
+    adminState.dashDrawer = { key: ov.arg };
+    return dashDrawerHtml();
+  }
+  var title = ov.kind === 'people' ? t('ov_people_drawer')
+    : (ov.kind === 'log' ? t('ov_log_drawer') : t('ov_lead_dept'));
+  var h = '<div class="dash-drawer-mask" onclick="raceOverviewCloseDrawer()"></div><div class="dash-drawer">';
+  h += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">'
+    + '<div style="flex:1;font-size:16px;font-weight:700;">' + escapeHtml(title)
+    + (ov.arg ? ' <span style="font-size:12px;color:#888;font-weight:400;">' + escapeHtml(deptDisplayName(ov.arg)) + '</span>' : '')
+    + '</div><button class="dash-mini-btn" onclick="raceOverviewCloseDrawer()">' + t('dash_close') + '</button></div>';
+  if (ov.kind === 'people') {
+    var i, rows = d.rows;
+    if (ov.arg) {
+      var f = [];
+      for (i = 0; i < rows.length; i++) {
+        var sn = (d.recMap[rows[i].key] || {}).snap || {};
+        if (String(sn.div || '') === ov.arg) f.push(rows[i]);
+      }
+      rows = f;
+    }
+    h += '<div style="font-size:12px;color:#888;margin-bottom:7px;">' + rows.length + (en ? ' participants' : ' 人参与') + '</div>';
+    if (!rows.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+    for (i = 0; i < rows.length && i < 300; i++) {
+      var r = rows[i], sn2 = (d.recMap[r.key] || {}).snap || {};
+      h += '<div class="ov-row" onclick="raceOverviewOpenDrawer(\'emp\', \'' + jsKey(r.key) + '\')">'
+        + '<div class="ov-main"><div class="ov-name">' + escapeHtml(r.name) + '</div>'
+        + '<div class="ov-sub">' + escapeHtml(String(r.empNo || '')) + ' · '
+        + escapeHtml(deptDisplayName(r.div || '')) + ' · ' + escapeHtml(raceSecName(r.sec)) + '</div></div>'
+        + '<div class="ov-num">' + r.best + ' · ' + r.times + (en ? 'x' : '次') + '</div></div>';
+    }
+  } else if (ov.kind === 'log') {
+    h += ovDrawerLogHtml(en, d);
+  } else if (ov.kind === 'dept') {
+    var g = null;
+    for (var gi = 0; gi < d.deptBoard.length; gi++) if (d.deptBoard[gi].unit === ov.arg) { g = d.deptBoard[gi]; break; }
+    if (!g) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+    else {
+      h += '<div style="font-size:12px;color:#888;margin-bottom:7px;">' + g.people + ' ' + t('ov_members')
+        + ' · ' + t('ov_weighted') + ' ' + g.score + ' · ' + g.avgAcc + '%</div>';
+      for (var mi = 0; mi < g.rows.length; mi++) {
+        var mr = g.rows[mi];
+        h += '<div class="ov-row" onclick="raceOverviewOpenDrawer(\'emp\', \'' + jsKey(mr.key) + '\')">'
+          + '<div class="ov-main"><div class="ov-name">' + escapeHtml(mr.name) + '</div>'
+          + '<div class="ov-sub">' + t('ov_weighted') + ' ' + mr.score + ' · ' + mr.acc + '%</div></div>'
+          + '<div class="ov-num">' + mr.correct + '</div></div>';
+      }
+    }
+  }
+  h += '<div style="display:flex;gap:8px;margin-top:12px;">'
+    + '<button class="dash-mini-btn" style="flex:1;" onclick="raceOverviewGoCenter()">' + escapeHtml(t('ov_to_center')) + '</button>'
+    + '<button class="dash-mini-btn" onclick="raceOverviewCloseDrawer()">' + escapeHtml(t('dash_close')) + '</button></div>';
+  return h + '</div>';
+}
+
+function renderAdminRaceOverview() {
+  if (!adminState.authenticated) return renderAdminLogin();
+  var en = state.lang === 'en';
+  if (adminState.ovDrawer && adminState.ovDrawer.kind === 'emp' && !adminState.dashDrawer) adminState.ovDrawer = null;
+  if (!adminState.dashRaceMap && !adminState.dashRaceLoading) dashFetchRace();
+  var c0 = raceConfOf() || {};
+  var acts = '<button class="ap-btn" onclick="raceOverviewRefresh()">' + adminIco('grid') + t('ov_refresh') + '</button>'
+    + '<button class="ap-btn pri" onclick="navigate(\'adminVouchers\')">' + adminIco('check') + t('race_vch_admin') + '</button>';
+  var h = adminHead(t('ov_title'), raceTitleOf(c0, en) + ' · ' + escapeHtml(t('ov_scope')) + ': ' + ovRangeLabel(en), acts);
+  h += '<!--PHSPLIT-->';
+  h += '<style>'
+    + '.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;}'
+    + '.ov-kpi{cursor:pointer;text-align:left;}'
+    + '.ov-kpi:hover{box-shadow:0 2px 10px rgba(0,0,0,.09);}'
+    + '.ov-kpi .lb{display:flex;align-items:center;gap:5px;}'
+    + '.ov-kpi .lb svg{width:14px;height:14px;fill:none;stroke:#000;stroke-width:1.8;}'
+    + '.ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:12px;margin-top:12px;}'
+    + '.ov-card{min-width:0;}'
+    + '.ov-ct{font-size:13px;font-weight:600;margin-bottom:10px;}'
+    + '.ov-bar{margin-bottom:9px;cursor:pointer;}'
+    + '.ov-bar:hover .ov-bar-nm{text-decoration:underline;}'
+    + '.ov-bar-hd{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:3px;}'
+    + '.ov-bar-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}'
+    + '.ov-bar-vl{font-weight:700;color:#000;flex:0 0 auto;}'
+    + '.ov-bar-vl small{font-weight:400;color:#888;}'
+    + '.ov-bar-tk{position:relative;height:9px;background:rgba(199,221,243,.3);border-radius:6px;overflow:hidden;}'
+    + '.ov-bar-fl{height:100%;border-radius:6px;}'
+    + '.ov-bar-fl2{position:absolute;left:0;top:0;height:100%;border-radius:6px;}'
+    + '.ov-none{font-size:12px;color:#888;padding:8px 0;}'
+    + '.ov-row{display:flex;align-items:center;gap:9px;padding:8px 6px;border-bottom:1px solid #f0f2f5;cursor:pointer;}'
+    + '.ov-row:hover{background:#f7fbff;}'
+    + '.ov-rank{width:22px;text-align:center;font-weight:700;color:#888;flex:0 0 auto;}'
+    + '.ov-main{flex:1;min-width:0;}'
+    + '.ov-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}'
+    + '.ov-sub{font-size:11px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}'
+    + '.ov-num{font-size:13px;font-weight:700;color:#000;white-space:nowrap;}'
+    + '</style>';
+  h += ovRangeBarHtml(en);
+  if (!adminState.dashRaceMap || !adminState.dashRaceMap.__none) {
+    if (!adminState.dashRaceMap) {
+      h += '<div class="q-card" style="text-align:center;color:#888;padding:26px;">' + escapeHtml(t('ov_loading')) + '</div>';
+      return h;
+    }
+  }
+  var d = raceOverviewData();
+  h += ovKpiHtml(en, d);
+  h += ovChartsHtml(en, d);
+  h += ovLeadHtml(en, d);
+  h += ovExtraHtml(en, d);
+  h += ovDrawerHtml(en, d);
+  return h;
+}
+
 function renderAdminDashboard() {
   if (!adminState.authenticated) return renderAdminLogin();
   var en = state.lang === 'en';
@@ -27094,7 +27720,8 @@ function renderAdminDashboard() {
   var h = adminHead(
     en ? 'Overview' : '总览',
     dateStr + ' · ' + (en ? m.total + ' students registered' : '共 ' + m.total + ' 位学员'),
-    '<button class="ap-btn" onclick="navigate(\'adminDash\')">' + adminIco('chart') + (en ? 'Data board' : '数据看板') + '</button>'
+    '<button class="ap-btn" onclick="navigate(\'adminRaceOverview\')">' + adminIco('bolt') + (en ? 'Race overview' : '答题赛总览') + '</button>'
+    + '<button class="ap-btn" onclick="navigate(\'adminDash\')">' + adminIco('chart') + (en ? 'Data board' : '数据看板') + '</button>'
     + '<button class="ap-btn pri" onclick="navigate(\'adminExams\')">'
     + '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>' + (en ? 'Publish exam' : '发布考试') + '</button>'
   );
@@ -34464,6 +35091,7 @@ function adminShellRoutes() {
       ] },
     { key: 'adminDeptStats', label: en ? 'Dept Analytics' : '部门统计', ico: 'pie', match: ['adminDeptStats'], subOf: 'adminDepts' },
     { grp: en ? 'MOTIVATION' : '激励', key: 'adminRace', label: en ? 'Quiz Race' : '答题赛', ico: 'bolt', match: ['adminRace', 'adminVouchers', 'adminAwardSettle'] },
+    { key: 'adminRaceOverview', label: en ? 'Race Overview' : '答题赛总览', ico: 'chart', match: ['adminRaceOverview'] },
     { key: 'adminBadges', label: en ? 'Badges' : '徽章', ico: 'medal', match: ['adminBadges'] },
     { grp: en ? 'INSIGHTS' : '洞察', key: 'adminDash', label: en ? 'Data Board' : '数据看板', ico: 'chart', match: ['adminDash'] },
     { key: 'adminTeaching', label: en ? 'Teaching' : '教学分析', ico: 'layers', match: ['adminTeaching'] },
@@ -34780,6 +35408,7 @@ function render() {
       case 'adminAwardSettle': app.innerHTML = adminShellHtml('adminAwardSettle', renderAdminAwardSettle()); return;
       case 'adminBadges': app.innerHTML = adminShellHtml('adminBadges', renderAdminBadges()); return;
       case 'adminDash': app.innerHTML = adminShellHtml('adminDash', renderAdminDash()); return;
+      case 'adminRaceOverview': app.innerHTML = adminShellHtml('adminRaceOverview', renderAdminRaceOverview()); return;
       case 'adminTeaching': app.innerHTML = adminShellHtml('adminTeaching', renderAdminTeaching()); return;
       case 'adminDeptStats': app.innerHTML = adminShellHtml('adminDeptStats', renderAdminDeptStats()); return;
       case 'adminDepts': app.innerHTML = adminShellHtml('adminDepts', renderAdminDepts()); return;
