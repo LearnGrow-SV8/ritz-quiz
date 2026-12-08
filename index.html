@@ -8693,14 +8693,18 @@ function rosterHeaderCols(hdr) {
   var c = { hire: -1, div: -1, dept: -1, sub: -1, lv: -1, cn: -1, en: -1, emp: -1 };
   for (var i = 0; i < (hdr || []).length; i++) {
     var s = String(hdr[i] == null ? '' : hdr[i]).trim();
-    if (c.hire < 0 && /^(入职日期|入职时间|入职日|入司日期|hire ?date|join(?:ing)? ?date|start ?date|onboard(?:ing)? ?date)/i.test(s)) c.hire = i;
+    // 🔴 真实名单表头（2026-12-08 用户提供）：Level 级别 / Division / Department /
+    //    Section / English Name 英文名 / Chinese Name 中文名 / ENO 工号 / Date Joined 入职日期。
+    //    「Section」「ENO」「Date Joined」此前不认识，导致 211 人的三级部门整列丢失，
+    //    父级部门被整块归入一个计分单位（FD+DM 多算、Laundry/PBX/Pastry 漏算）。
+    if (c.hire < 0 && /^(入职日期|入职时间|入职日|入司日期|hire ?date|join(?:ing)? ?date|date ?joined|joined ?date|start ?date|onboard(?:ing)? ?date)/i.test(s)) c.hire = i;
     else if (c.div < 0 && /^(一级部门|大部门|division(?:\s?cn)?)/i.test(s)) c.div = i;
     else if (c.dept < 0 && /^(二级部门|部门|department(?:\s?cn)?)/i.test(s)) c.dept = i;
-    else if (c.sub < 0 && /^(三级部门|末级部门|小组|sub.?dept|unit)/i.test(s)) c.sub = i;
+    else if (c.sub < 0 && /^(三级部门|末级部门|三级|小组|分组|section(?:\s?cn)?|sub.?dept|unit)/i.test(s)) c.sub = i;
     else if (c.lv < 0 && /^(级别|职级|level|grade)/i.test(s)) c.lv = i;
     else if (c.cn < 0 && /^(中文名|中文姓名|姓名|chinese ?name)/i.test(s)) c.cn = i;
     else if (c.en < 0 && /^(英文名|英文姓名|english ?name)/i.test(s)) c.en = i;
-    else if (c.emp < 0 && /^(工号|员工编号|员工号|emp(?:loyee)?(?: ?id| ?no)?|id|no\.)/i.test(s)) c.emp = i;
+    else if (c.emp < 0 && /^(工号|员工编号|员工号|eno|emp(?:loyee)?(?: ?id| ?no| ?number)?|id|no\.)/i.test(s)) c.emp = i;
   }
   return c;
 }
@@ -8719,7 +8723,7 @@ function parseRosterGrid(grid) {
     var joined = cells.join(' ').toLowerCase(), hasDigit = false;
     for (var c2 = 0; c2 < cells.length; c2++) if (/[0-9]/.test(cells[c2])) { hasDigit = true; break; }
     // 表头行：没有数字，且首格就是表头词（含新加的一级/二级/三级部门）。
-    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|一级部门|二级部门|三级部门|大部门|部门|入职日期|入职时间|入职日|emp|employee|name|chinese|english|level|grade|division|department|hire|id|no\.)/i.test(cells[0])) continue;
+    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|一级部门|二级部门|三级部门|大部门|部门|入职日期|入职时间|入职日|emp|eno|employee|name|chinese|english|level|grade|division|department|section|sub.?dept|unit|date|hire|id|no\.)/i.test(cells[0])) continue;
     var emp = '', cn = '', en = '', lv = '', hire = '', div = '', dept = '', sub = '';
     for (var c3 = 0; c3 < cells.length; c3++) {
       var t = cells[c3], ci = cellIdx[c3];
@@ -21172,7 +21176,8 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
   rows = rows || []; rosterRows = rosterRows || {}; contrib = contrib || {};
   var ac = raceAwardCfgOf(), cfg = TRAINER_SCORE_DEF;
   var empUnit = {}, unitRoster = {}, unitKeys = trainerUnitKeys(), k;
-  for (k = 0; k < unitKeys.length; k++) unitRoster[unitKeys[k]] = 0;
+  var membersByUnit = {}, memberOf = {};
+  for (k = 0; k < unitKeys.length; k++) { unitRoster[unitKeys[k]] = 0; membersByUnit[unitKeys[k]] = []; }
   var unknown = [], unknownIdx = {};
   for (var emp in rosterRows) {
     var rr = rosterRows[emp] || {};
@@ -21194,6 +21199,14 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
     }
     empUnit[emp] = u;
     unitRoster[u] = (unitRoster[u] || 0) + 1;
+    // 人员明细：面板点开单位后逐人核对归属 / 参与 / 达标 / 上榜板块。
+    var m = {
+      emp: emp, cn: String(rr.cn || ''), en: String(rr.en || ''),
+      div: String(rr.div || ''), dept: String(rr.dept || ''), sub: String(rr.sub || ''),
+      joined: false, eligible: false, correct: 0, acc: 0, boards: []
+    };
+    memberOf[emp] = m;
+    membersByUnit[u].push(m);
   }
   // 参与 / 达标：每人本届一条，按 unit 去重计数
   var joined = {}, eligible = {}, seenJ = {}, seenE = {};
@@ -21204,9 +21217,11 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
     var unit0 = empUnit[e0];
     if (!unit0) continue;
     var best = raceRoundEntryOf(race, rid, '');
-    if (best && !seenJ[e0]) { seenJ[e0] = 1; joined[unit0] = (joined[unit0] || 0) + 1; }
+    var mm = memberOf[e0];
+    if (mm && best) { mm.correct = best.correct || 0; mm.acc = best.acc || 0; }
+    if (best && !seenJ[e0]) { seenJ[e0] = 1; joined[unit0] = (joined[unit0] || 0) + 1; if (mm) mm.joined = true; }
     var q = racePartQualifiedOf(race, rid, ac, best && best.correct);
-    if (q.ok && !seenE[e0]) { seenE[e0] = 1; eligible[unit0] = (eligible[unit0] || 0) + 1; }
+    if (q.ok && !seenE[e0]) { seenE[e0] = 1; eligible[unit0] = (eligible[unit0] || 0) + 1; if (mm) mm.eligible = true; }
   }
   // 高亮人次 / 去重人数：五张发奖榜各算各的（raceAwardLineOfRows），一人多榜可重复计
   var hi = {}, hiSet = {}, sk, s;
@@ -21224,6 +21239,8 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
       hi[u2] = (hi[u2] || 0) + 1;
       if (!hiSet[u2]) hiSet[u2] = {};
       hiSet[u2][emp2] = true;
+      var hm = memberOf[emp2];
+      if (hm && hm.boards.indexOf(sk) < 0) hm.boards.push(sk);
     }
   }
   var rankMap = {};
@@ -21252,6 +21269,7 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
       sPart: Math.min(sJoin + sEff, cfg.partCap),
       sRace: sExc + sDept + Math.min(sJoin + sEff, cfg.partCap),
       sContrib: sSug + sQ,
+      members: membersByUnit[u3] || [],
       total: sExc + sDept + Math.min(sJoin + sEff, cfg.partCap) + sSug + sQ
     });
   }
@@ -21482,9 +21500,12 @@ function trainerPanelReRender() {
   if (state.currentPage !== 'adminRaceOverview') return;
   var uBox = document.getElementById('ovTrainerUnknownBox'), cBox = document.getElementById('ovTrainerContribBox');
   var uOpen = !!(uBox && uBox.style.display === 'block'), cOpen = !!(cBox && cBox.style.display === 'block');
+  var openDetails = [], ds = document.querySelectorAll('[id^="ovTrainerDetail_"]');
+  for (var di = 0; di < ds.length; di++) if (ds[di].style.display !== 'none') openDetails.push(ds[di].id);
   render();
   if (uOpen) { var u2 = document.getElementById('ovTrainerUnknownBox'); if (u2) { u2.style.display = 'block'; u2.innerHTML = trainerUnknownHtml(); } }
   if (cOpen) { var c2 = document.getElementById('ovTrainerContribBox'); if (c2) { c2.style.display = 'block'; c2.innerHTML = trainerContribHtml(); } }
+  for (var dj = 0; dj < openDetails.length; dj++) { var d2 = document.getElementById(openDetails[dj]); if (d2) d2.style.display = ''; }
 }
 
 // ===== 培训师计分在线面板（2026-12-08）=====
@@ -21502,6 +21523,52 @@ function trainerPanelRowsFromDash(dashMap, okRecs) {
 // 面板算分：纯函数，返回与导出同一结构 {rows, unknown}。
 function trainerPanelScore(dashMap, okRecs, rosterRows, rid, contrib, partOn) {
   return trainerScoreRowsFrom(trainerPanelRowsFromDash(dashMap, okRecs), rosterRows, rid, contrib, partOn);
+}
+function trainerBoardShort(sk, en) {
+  var m = { all: ['全酒店榜', 'All'], culinary: ['厨房', 'Culinary'], fb: ['餐饮', 'F&B'], rooms: ['房务', 'Rooms'], general: ['通用', 'General'] };
+  var x = m[sk] || [String(sk || ''), String(sk || '')];
+  return en ? x[1] : x[0];
+}
+// 人员明细：与面板同一份算分结果里的 members，点击单位名展开逐人核对。
+function trainerMemberDetailHtml(members, en) {
+  var ms = (members || []).slice().sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
+  var h = '<div style="padding:8px 10px;max-height:320px;overflow:auto;overscroll-behavior:contain;background:#fff;">'
+    + '<div style="font-size:11px;color:#888;margin-bottom:6px;">' + escapeHtml(en
+      ? 'Scope: all employees assigned to this unit in the roster (including those not yet registered). ✓ = valid attempt / participation award met.'
+      : '统计范围：名册中归入本单位的全部人员（含未注册）；✓ = 本届有有效成绩 / 达到参与奖标准。') + '</div>'
+    + '<table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap;"><thead><tr>';
+  var cols = en
+    ? ['ID', 'Name', 'Department', 'Joined', 'Eligible', 'Highlighted boards', 'Correct', 'Hi·times']
+    : ['工号', '姓名', '部门', '参与', '达标', '上榜板块', '答对', '高亮次数'];
+  for (var c = 0; c < cols.length; c++) {
+    h += '<th style="text-align:left;padding:4px 8px;border-bottom:1px solid var(--a-line2);font-size:10px;color:#888;">' + escapeHtml(cols[c]) + '</th>';
+  }
+  h += '</tr></thead><tbody>';
+  if (!ms.length) {
+    h += '<tr><td colspan="8" style="padding:8px;color:#888;">' + escapeHtml(en ? 'No one assigned.' : '本单位暂无归入人员。') + '</td></tr>';
+  }
+  for (var i = 0; i < ms.length; i++) {
+    var m = ms[i];
+    var nm = [m.cn, m.en].filter(Boolean).join(' / ') || '—';
+    var dep = [m.div, m.dept, m.sub].filter(Boolean).join(' · ') || '—';
+    var boards = (m.boards || []).map(function (s) { return trainerBoardShort(s, en); }).join('、') || '—';
+    h += '<tr>'
+      + '<td style="padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + escapeHtml(m.emp) + '</td>'
+      + '<td style="padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + escapeHtml(nm) + '</td>'
+      + '<td style="padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + escapeHtml(dep) + '</td>'
+      + '<td style="text-align:center;padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + (m.joined ? '✓' : '—') + '</td>'
+      + '<td style="text-align:center;padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + (m.eligible ? '✓' : '—') + '</td>'
+      + '<td style="padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + escapeHtml(boards) + '</td>'
+      + '<td style="text-align:center;padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + (m.joined ? m.correct : '—') + '</td>'
+      + '<td style="text-align:center;padding:3px 8px;border-bottom:1px solid var(--a-line2);">' + ((m.boards || []).length || '—') + '</td>'
+      + '</tr>';
+  }
+  return h + '</tbody></table></div>';
+}
+function trainerDetailToggle(i) {
+  var el = document.getElementById('ovTrainerDetail_' + i);
+  if (!el) return;
+  el.style.display = (el.style.display === 'none') ? '' : 'none';
 }
 // 面板 HTML：只读渲染；录入与下载通过独立 id 的容器挂载，避免与赛事设置页的 trainerContribBox 冲突。
 function trainerPanelHtml(en, d) {
@@ -21535,7 +21602,10 @@ function trainerPanelHtml(en, d) {
     var r = rows[i];
     var bg = r.total > 0 ? 'background:rgba(199,221,243,.35);' : '';
     h += '<tr style="' + bg + '">'
-      + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + escapeHtml(trainerUnitLabel(r.unit)) + '</td>'
+      + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);">'
+      + '<span onclick="trainerDetailToggle(' + i + ')" title="' + escapeHtml(en ? 'Click to view members' : '点击展开人员明细') + '" style="cursor:pointer;">▸ '
+      + escapeHtml(trainerUnitLabel(r.unit)) + '</span>'
+      + '<span style="color:#888;font-size:10px;margin-left:4px;">' + ((r.members || []).length) + '</span></td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.roster + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.joined + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.eligible + '</td>'
@@ -21548,7 +21618,9 @@ function trainerPanelHtml(en, d) {
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sSug) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sQ) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);font-weight:700;">' + n2(r.total) + '</td>'
-      + '</tr>';
+      + '</tr>'
+      + '<tr id="ovTrainerDetail_' + i + '" style="display:none;"><td colspan="13" style="padding:0;border-bottom:1px solid var(--a-line2);">'
+      + trainerMemberDetailHtml(r.members, en) + '</td></tr>';
   }
   h += '</tbody></table></div>';
   if (unknown.length) {
