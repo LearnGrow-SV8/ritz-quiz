@@ -5943,6 +5943,11 @@ var I18N = {
   race_admin_publish: {cn:'发布本期赛事', en:'Publish this round'},
   race_admin_close: {cn:'立即关闭', en:'Close now'},
   race_admin_export: {cn:'导出 CSV', en:'Export CSV'},
+  race_admin_trainer_score: {cn:'培训师月度计分表', en:'Trainer scorecard'},
+  race_admin_trainer_contrib: {cn:'平台共建分台账', en:'Platform contribution log'},
+  race_admin_trainer_contrib_hint: {cn:'按计分单位登记当月贡献：优化建议每条 1 分（封顶 1 分），题库更新每 5 题 1 分（封顶 1 分）。保存后随管理端配置发布。', en:'Log this month\'s contribution per unit: 1 point per adopted suggestion (max 1), 1 point per 5 approved questions (max 1).'},
+  race_admin_part_score: {cn:'参与计分（1 月起开启）', en:'Participation scoring (on from January)'},
+  race_admin_part_score_hint: {cn:'12 月只计优秀表现；开启后参与率与有效参与率按 U/P/SP/K 四档各计 0/0.5/1/1.5 分，合计封顶 3 分。', en:'December counts excellence only. When on, participation and effective-participation rates score 0/0.5/1/1.5 by U/P/SP/K tiers, capped at 3.'},
   race_admin_title_ph: {cn:'如：十月限时答题赛', en:'e.g. October Speed Quiz'},
   race_admin_title_en: {cn:'英文赛事名称', en:'Title (English)'},
   race_admin_title_en_ph: {cn:'如：October Speed Quiz', en:'e.g. October Speed Quiz'},
@@ -6177,6 +6182,8 @@ var I18N = {
   race_badge_cat_special: {cn:'🎖 挑战彩蛋', en:'🎖 Easter Eggs'},
   race_badge_cat_theme: {cn:'🦁 限定月度主题', en:'🦁 Monthly Theme'},
   race_badge_cat_theme_hint: {cn:'每期一换，只在当期发放，过期不再补发。', en:'A new one every round \u2014 only issued in that round, never re-issued.'},
+  race_badge_past_theme: {cn:'往期主题徽章', en:'Past theme badges'},
+  race_badge_past_theme_hint: {cn:'已获得的永久保留，可设为展示。', en:'Earned ones stay with you and can be pinned.'},
   // 第六大类（2026-11-19）：精准作答 —— 单次连对 N 题不出错，鼓励正确率而非答题量
   race_badge_cat_acc: {cn:'🎯 精准作答', en:'🎯 Precision'},
   race_badge_cat_acc_hint: {cn:'一局之内连续答对不出错，比的是准头，不是题量。', en:'Answer correctly in a row within one run \u2014 precision over volume.'},
@@ -8256,7 +8263,111 @@ function rosterLvOf(emp) {
 // 的链路都要用它，否则级别会在往返中被抹掉。空值按 '' 兜底。
 function rosterRowCopy(v) {
   v = v || {};
-  return { cn: String(v.cn || ''), en: String(v.en || ''), lv: normRaceLv(v.lv), hire: normHireDate(v.hire) || '' };
+  return {
+    cn: String(v.cn || ''), en: String(v.en || ''), lv: normRaceLv(v.lv), hire: normHireDate(v.hire) || '',
+    div: String(v.div || ''), dept: String(v.dept || ''), sub: String(v.sub || '')
+  };
+}
+// 名册行里最具体的部门名（三级 → 二级 → 一级）。只用于展示/归集输入，不替代 trainerUnitOf。
+function rosterDeptTail(v) {
+  v = v || {};
+  return String(v.sub || '').trim() || String(v.dept || '').trim() || String(v.div || '').trim();
+}
+
+// ===== 培训师计分单位归集（2026-12-08 定稿）=====
+// 名册的一级/二级/三级部门 → 30 个培训师计分单位。写法归一后按别名精确匹配，
+// 优先用最末级（三级 → 二级 → 一级）；匹配不到 = 待核对，不擅自 Guess。
+// 不计分：Culinary/ENG/F&B/Rooms 的 Administration、Executive Office、IT。
+var TRAINER_UNITS = [
+  { k: 'Culinary|ADD Kitchen',      a: ['add kitchen', 'all day dining kitchen', '全日制厨房'] },
+  { k: 'Culinary|Banquet Kitchen',  a: ['banquet kitchen', '宴会厨房', 'garde manger', 'gardemanger', 'butcher'] },
+  { k: 'Culinary|Chinese Kitchen',  a: ['chinese kitchen', '中厨房'] },
+  { k: 'Culinary|Italian Kitchen',  a: ['italian kitchen', '意大利厨房'] },
+  { k: 'Culinary|Pastry',           a: ['pastry', '饼房'] },
+  { k: 'Culinary|Stewarding',       a: ['stewarding', '管事部'] },
+  { k: 'ENG|Operations',            a: ['operations', '运营'] },
+  { k: 'F&B|Banquet',               a: ['banquet', '宴会部'] },
+  { k: 'F&B|Curv',                  a: ['curv', '雪茄吧'] },
+  { k: 'F&B|Fix',                   a: ['fix', '美食屋'] },
+  { k: 'F&B|Flavorz',               a: ['flavorz', '全日制餐厅'] },
+  { k: 'F&B|IRD',                   a: ['ird', 'in room dining', '送餐部'] },
+  { k: 'F&B|Onyx',                  a: ['onyx', '大堂吧'] },
+  { k: 'F&B|Paletto',               a: ['paletto', '意大利餐厅'] },
+  { k: 'F&B|Xingli',                a: ['xingli', 'xingli restaurant', '星丽中餐厅'] },
+  { k: 'Finance|Finance',           a: ['finance', '财务部', 'finance office', '财务部办公室', 'accounting', '会计部', 'purchasing', '采购部'] },
+  { k: 'HR|EDR',                    a: ['edr', 'employee dining', '员工餐厅'] },
+  { k: 'HR|HR Office',              a: ['hr office', 'hroffice', 'hr', 'human resources', '人力资源部', 'hr administration', '人力资源部办公室', 'dormitory', '员工宿舍', 'learning', '培训部', 'personnel', '人事部'] },
+  { k: 'Rooms|Club Lounge',         a: ['club lounge', 'clublounge', 'ritz club', 'ritzclub', '行政酒廊'] },
+  { k: 'Rooms|GR&GS',               a: ['grgs', 'guest relations', '礼宾部', '宾客关系部'] },
+  { k: 'Rooms|FD+DM',               a: ['fddm', 'front desk', 'frontdesk', 'fo administration', 'foadministration', 'front office', 'frontoffice', '前台', '值班经理'] },
+  { k: 'Rooms|Housekeeping',        a: ['housekeeping', '客房部'] },
+  { k: 'Rooms|Laundry',             a: ['laundry', '洗衣房'] },
+  { k: 'Rooms|Loss Prevention',     a: ['loss prevention', 'lossprevention', '防损部'] },
+  { k: 'Rooms|Spa & Fitness',       a: ['spa & fitness', 'spafitness', 'spa', '水疗与健身中心'] },
+  { k: 'Rooms|PBX',                 a: ['pbx', '总机'] },
+  { k: 'S&M|CCS',                   a: ['ccs', 'catering', '宴会销售部'] },
+  { k: 'S&M|Reservation',           a: ['reservation', '预订部'] },
+  { k: 'S&M|Sales',                 a: ['sales', '销售部', 's&m administration', 'sm administration', 'smadministration', '市场销售部办公室', 'sm office', 'smoffice'] },
+  { k: 'S&M|Public Relations',      a: ['public relations', 'publicrelations', '公关部', 'pr'] }
+];
+// 明确不计分的部门（归一写法）：四线办公室 / 行政办公室 / IT。
+var TRAINER_EXCLUDE = [
+  'culinary administration', 'culinaryadministration', '厨房办公室',
+  'engineering administration', 'engineeringadministration', '工程部办公室',
+  'f&b administration', 'fb administration', 'fbadministration', '餐饮部办公室',
+  'rooms administration', 'roomsadministration', '房务部办公室',
+  'executive office', 'executiveoffice', '行政办公室',
+  'it', '信息技术'
+];
+function trainerNorm(v) {
+  return String(v == null ? '' : v).toLowerCase().replace(/[\s\u00a0&+.\/_\-·,，（）()]/g, '').trim();
+}
+var _trainerAlias = null;
+function trainerAliasMap() {
+  if (_trainerAlias) return _trainerAlias;
+  _trainerAlias = {};
+  var ex = {};
+  for (var e = 0; e < TRAINER_EXCLUDE.length; e++) ex[trainerNorm(TRAINER_EXCLUDE[e])] = true;
+  _trainerAlias.__ex = ex;
+  for (var i = 0; i < TRAINER_UNITS.length; i++) {
+    var u = TRAINER_UNITS[i], aliases = u.a.slice(0);
+    aliases.push(u.k.split('|')[1]);
+    for (var j = 0; j < aliases.length; j++) _trainerAlias[trainerNorm(aliases[j])] = u.k;
+  }
+  return _trainerAlias;
+}
+// 返回计分单位 key；'' = 明确不计分；null = 写法未收录，需人工核对。
+function trainerUnitOf(row) {
+  row = row || {};
+  var map = trainerAliasMap();
+  var fields = [row.sub, row.dept, row.div];
+  for (var f = 0; f < fields.length; f++) {
+    var n = trainerNorm(fields[f]);
+    if (!n) continue;
+    if (map.__ex[n]) return '';
+    if (map[n]) return map[n];
+  }
+  // ENG 只有 Operations 一个计分单位：一级部门写 ENG/Engineering 且没填下级时归它。
+  var dv = trainerNorm(row.div);
+  if ((dv === 'eng' || dv === 'engineering' || dv === '工程部') && !trainerNorm(row.dept) && !trainerNorm(row.sub)) return 'ENG|Operations';
+  return null;
+}
+function trainerUnitExcludedOf(row) {
+  row = row || {};
+  var ex = trainerAliasMap().__ex;
+  var fields = [row.sub, row.dept, row.div];
+  for (var f = 0; f < fields.length; f++) { var n = trainerNorm(fields[f]); if (n && ex[n]) return true; }
+  return false;
+}
+function trainerUnitLabel(k) {
+  if (!k) return '';
+  var p = String(k).split('|');
+  return p[0] + ' · ' + p[1];
+}
+function trainerUnitKeys() {
+  var out = [];
+  for (var i = 0; i < TRAINER_UNITS.length; i++) out.push(TRAINER_UNITS[i].k);
+  return out;
 }
 function loadNameRoster() {
   try {
@@ -8491,21 +8602,35 @@ function normHireDate(v, mode) {
   if (mode === 'compact' && (m = s.match(/^(\d{4})(\d{2})(\d{2})$/))) return hireDateFromParts(m[1], m[2], m[3]);
   return '';
 }
-// 二维表 → {count, rows:{工号:{cn,en,lv,hire}}, issues:[]}。列序无关：按单元格特征识别。
+// 二维表 → {count, rows:{工号:{cn,en,lv,hire,div,dept,sub}}, issues:[]}。
+// 🔴 2026-12-08 三级部门版：部门列（一级/二级/三级部门）必须按**表头列号**读取，绝不能靠特征猜。
+//    部门名本身就是「纯字母」（Culinary / Banquet Kitchen）或「含汉字」（厨房部 / 宴会部），
+//    走老的「纯字母→英文名 / 汉字→中文名」特征识别会被吞掉，导致姓名被部门覆盖。
+// 老模板（无部门表头）仍走原特征识别，保持历史兼容。
 //   · 纯数字（含 Excel 读成 5914.0 的情况）→ 工号
-//   · 含汉字 → 中文名
-//   · 纯字母 → 英文名
+//   · 含汉字 → 中文名；纯字母 → 英文名；级别字母/全称 → lv
 //   · 入职日期 → hire（表头可指认列；无表头时认 YYYY-MM-DD 等显式写法）
-// 表头行（工号/中文名/英文名/入职日期/name…）自动跳过；同一工号重复出现只认第一行并记 issue。
+// 表头行自动跳过；同一工号重复出现只认第一行并记 issue。
+function rosterHeaderCols(hdr) {
+  var c = { hire: -1, div: -1, dept: -1, sub: -1, lv: -1, cn: -1, en: -1, emp: -1 };
+  for (var i = 0; i < (hdr || []).length; i++) {
+    var s = String(hdr[i] == null ? '' : hdr[i]).trim();
+    if (c.hire < 0 && /^(入职日期|入职时间|入职日|入司日期|hire ?date|join(?:ing)? ?date|start ?date|onboard(?:ing)? ?date)/i.test(s)) c.hire = i;
+    else if (c.div < 0 && /^(一级部门|大部门|division(?:\s?cn)?)/i.test(s)) c.div = i;
+    else if (c.dept < 0 && /^(二级部门|部门|department(?:\s?cn)?)/i.test(s)) c.dept = i;
+    else if (c.sub < 0 && /^(三级部门|末级部门|小组|sub.?dept|unit)/i.test(s)) c.sub = i;
+    else if (c.lv < 0 && /^(级别|职级|level|grade)/i.test(s)) c.lv = i;
+    else if (c.cn < 0 && /^(中文名|中文姓名|姓名|chinese ?name)/i.test(s)) c.cn = i;
+    else if (c.en < 0 && /^(英文名|英文姓名|english ?name)/i.test(s)) c.en = i;
+    else if (c.emp < 0 && /^(工号|员工编号|员工号|emp(?:loyee)?(?: ?id| ?no)?|id|no\.)/i.test(s)) c.emp = i;
+  }
+  return c;
+}
 function parseRosterGrid(grid) {
   var rows = {}, issues = [], seen = {};
   var list = grid || [];
-  // 表头里若有「入职日期」列，记下它的原始列号；空单元格会被 cells 丢掉，
-  // 所以必须同时记录每格在原始行里的下标，不能拿过滤后的下标去对表头。
-  var hireCol = -1, hdr = list[0] || [];
-  for (var hc = 0; hc < hdr.length; hc++) {
-    if (/^(入职日期|入职时间|入职日|入司日期|hire ?date|join(?:ing)? ?date|start ?date|onboard(?:ing)? ?date)/i.test(String(hdr[hc] == null ? '' : hdr[hc]).trim())) { hireCol = hc; break; }
-  }
+  var hc = rosterHeaderCols(list[0] || []);
+  var deptHeaderOn = hc.div >= 0 || hc.dept >= 0 || hc.sub >= 0;
   for (var i = 0; i < list.length; i++) {
     var line = list[i] || [], cells = [], cellIdx = [];
     for (var c = 0; c < line.length; c++) {
@@ -8515,14 +8640,20 @@ function parseRosterGrid(grid) {
     if (!cells.length) continue;
     var joined = cells.join(' ').toLowerCase(), hasDigit = false;
     for (var c2 = 0; c2 < cells.length; c2++) if (/[0-9]/.test(cells[c2])) { hasDigit = true; break; }
-    // 表头行：没有数字，且首格就是表头词（工号 / 中文名 / 英文名 / 入职日期 / 级别 / Employee ID…）。
-    // 只看首格是为了不把「没有工号」这类真数据行误判成表头。
-    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|入职日期|入职时间|入职日|emp|employee|name|chinese|english|level|grade|hire|id|no\.)/i.test(cells[0])) continue;
-    var emp = '', cn = '', en = '', lv = '', hire = '';
+    // 表头行：没有数字，且首格就是表头词（含新加的一级/二级/三级部门）。
+    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|一级部门|二级部门|三级部门|大部门|部门|入职日期|入职时间|入职日|emp|employee|name|chinese|english|level|grade|division|department|hire|id|no\.)/i.test(cells[0])) continue;
+    var emp = '', cn = '', en = '', lv = '', hire = '', div = '', dept = '', sub = '';
     for (var c3 = 0; c3 < cells.length; c3++) {
-      var t = cells[c3];
+      var t = cells[c3], ci = cellIdx[c3];
+      // 部门列：按表头列号直读，且不参与后面的姓名/级别/工号特征识别。
+      if (deptHeaderOn && (ci === hc.div || ci === hc.dept || ci === hc.sub)) {
+        if (ci === hc.div) div = t;
+        else if (ci === hc.dept) dept = t;
+        else sub = t;
+        continue;
+      }
       // 入职日期必须先于工号判断：Excel 读出来是 5 位序列号，只有表头指认才敢当日期。
-      if (cellIdx[c3] === hireCol) { hire = normHireDate(t, 'serial') || normHireDate(t, 'compact') || normHireDate(t); continue; }
+      if (ci === hc.hire && hc.hire >= 0) { hire = normHireDate(t, 'serial') || normHireDate(t, 'compact') || normHireDate(t); continue; }
       if (!hire) {
         var dTry = normHireDate(t);
         if (dTry) { hire = dTry; continue; }
@@ -8533,8 +8664,6 @@ function parseRosterGrid(grid) {
         if (m) { emp = normEmpNo(m[1]); continue; }
       }
       // 级别列（必须在「英文名」之前判）：单个级别字母（T/L/S/B/A/G）、中文级别词或官方英文全称。
-      // 单字母英文名几乎不存在，先让位给级别更安全。
-      // 🔴 英文全称含空格，不在这一步认出来就会被下面的「英文名」分支吞掉（当成员工英文名）。
       // 🔴 T = 实习生 Trainee、L = 正式工 Line Employee（2026-11-18 用户更正）；"员工" 归正式工。
       if (!lv) {
         var lvTry = normRaceLv(t);
@@ -8545,8 +8674,8 @@ function parseRosterGrid(grid) {
           '主管': 'S', '经理': 'A', '总监': 'G'
         })[_lvRaw];
         if (!lvCn) lvCn = ({
-          'TRAINEE': 'T', 'INTERN': 'T',                  // Intern = 旧称，继续兼容
-          'LINE EMPLOYEE': 'L', 'STAFF': 'L',            // Staff = 旧称，继续兼容
+          'TRAINEE': 'T', 'INTERN': 'T',
+          'LINE EMPLOYEE': 'L', 'STAFF': 'L',
           'SUPERVISOR': 'S',
           'B LEVEL MANAGER': 'B', 'B MANAGER': 'B',
           'A LEVEL MANAGER': 'A', 'A MANAGER': 'A',
@@ -8554,13 +8683,17 @@ function parseRosterGrid(grid) {
         })[_lvRaw.toUpperCase()];
         if (lvCn) { lv = lvCn; continue; }
       }
+      // 表头指认姓名列时优先直读；但值不符合该列类型就回落特征识别
+      // （历史文件常把中文名填在 English Name 列下，强按列号会把人名吞成英文名）。
+      if (ci === hc.cn && hc.cn >= 0 && /[\u4e00-\u9fff]/.test(t)) { cn = t; continue; }
+      if (ci === hc.en && hc.en >= 0 && /^[A-Za-z]/.test(t)) { en = t; continue; }
       if (!cn && /[\u4e00-\u9fff]/.test(t) && isCnNameValid(t)) { cn = t; continue; }
       if (!en && /^[A-Za-z][A-Za-z .,'\-\/]{0,39}$/.test(t)) { en = t; continue; }
     }
     if (!emp) { issues.push({ line: i + 1, kind: 'no-id', text: cells.join(' , ') }); continue; }
     if (seen[emp] !== undefined) { issues.push({ line: i + 1, kind: 'dup', emp: emp, text: cells.join(' , ') }); continue; }
     seen[emp] = i + 1;
-    rows[emp] = { cn: cn, en: en, lv: lv, hire: hire };
+    rows[emp] = { cn: cn, en: en, lv: lv, hire: hire, div: div, dept: dept, sub: sub };
   }
   var count = 0;
   for (var k in rows) count++;
@@ -8671,7 +8804,7 @@ function adminRosterParseFile(buf, name) {
 // —— 与当前名册的差异（导入前给管理员过目）——
 function adminRosterDiff(rows) {
   var cur = loadNameRoster(), old = cur.rows || {};
-  var added = [], removed = [], renamed = [], same = 0, lvChanged = [], hireChanged = [];
+  var added = [], removed = [], renamed = [], same = 0, lvChanged = [], hireChanged = [], deptChanged = [];
   for (var e in rows) {
     var o = old[e];
     if (!o) { added.push(e); continue; }
@@ -8684,6 +8817,9 @@ function adminRosterDiff(rows) {
     if (normRaceLv(o.lv) !== normRaceLv(rows[e].lv)) {
       lvChanged.push({ emp: e, lv0: normRaceLv(o.lv), lv1: normRaceLv(rows[e].lv) });
     }
+    // 部门变更单独记：培训师计分分母按名册部门人数算，导入后要能核对谁换了归属。
+    var d0 = rosterDeptTail(o), d1 = rosterDeptTail(rows[e]);
+    if (d0 !== d1) deptChanged.push({ emp: e, dept0: d0, dept1: d1 });
     if (String(o.cn || '') !== String(rows[e].cn || '') || String(o.en || '') !== String(rows[e].en || '')) {
       renamed.push({ emp: e, cn0: String(o.cn || ''), en0: String(o.en || ''), cn1: String(rows[e].cn || ''), en1: String(rows[e].en || '') });
     } else same++;
@@ -8693,7 +8829,8 @@ function adminRosterDiff(rows) {
   renamed.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
   lvChanged.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
   hireChanged.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
-  return { added: added, removed: removed, renamed: renamed, same: same, lvChanged: lvChanged, hireChanged: hireChanged };
+  deptChanged.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
+  return { added: added, removed: removed, renamed: renamed, same: same, lvChanged: lvChanged, hireChanged: hireChanged, deptChanged: deptChanged };
 }
 // 已注册学员 vs 新名册：谁的姓名对不上、谁的工号不在册 —— 用与注册时完全相同的
 // 判定函数（nameRosterCheck），所以这里标红的，就是真正会被拦下 / 判为不符的人。
@@ -8728,8 +8865,12 @@ function adminPublishNameRoster(rows, opts) {
     var e = normEmpNo(k);
     if (!e) continue;
     var v = rows[k] || {};
-    // 🔴 必须保留级别（lv）与入职日期（hire）：这里若只写 cn/en，导入的配置会在发布瞬间被抹掉。
-    rowsN[e] = { cn: String(v.cn || '').trim().slice(0, 40), en: String(v.en || '').trim().slice(0, 40), lv: normRaceLv(v.lv), hire: normHireDate(v.hire) || '' };
+    // 🔴 必须保留级别（lv）/入职日期（hire）/三级部门（div,dept,sub）：这里若只写 cn/en，导入的配置会在发布瞬间被抹掉。
+    rowsN[e] = {
+      cn: String(v.cn || '').trim().slice(0, 40), en: String(v.en || '').trim().slice(0, 40),
+      lv: normRaceLv(v.lv), hire: normHireDate(v.hire) || '',
+      div: String(v.div || '').trim().slice(0, 40), dept: String(v.dept || '').trim().slice(0, 40), sub: String(v.sub || '').trim().slice(0, 40)
+    };
   }
   // 历史工号：旧的 everIds ∪ 旧名册 ∪ 新名册 —— 只增不减，才判得出"已离职"。
   var ever = {}, prevEver = cur.everIds || [];
@@ -8976,13 +9117,13 @@ function adminRosterConfirmImport() {
   var en = state.lang === 'en';
   var p = adminState.rosterPending;
   if (!p || !p.rows) return;
-  var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [], hireChanged: [] };
+  var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [], hireChanged: [], deptChanged: [] };
   var total = 0;
   for (var k in p.rows) total++;
-  var lvN = (d.lvChanged || []).length, hireN = (d.hireChanged || []).length;
+  var lvN = (d.lvChanged || []).length, hireN = (d.hireChanged || []).length, deptN = (d.deptChanged || []).length;
   var msg = en
-    ? 'Apply this roster?\n\n· ' + total + ' employee IDs in the file\n· ' + d.added.length + ' new\n· ' + d.removed.length + ' removed → marked as "left the hotel"\n· ' + d.renamed.length + ' name change(s)\n· ' + lvN + ' level change(s)\n· ' + hireN + ' hire date change(s)\n\nAfter publishing, ONLY these IDs can register and sign in.'
-    : '确认导入这份名册？\n\n· 文件里共 ' + total + ' 个工号\n· 新增 ' + d.added.length + ' 个\n· 移除 ' + d.removed.length + ' 个（自动标为「已离职」）\n· 姓名变更 ' + d.renamed.length + ' 个\n· 级别变更 ' + lvN + ' 个\n· 入职日期变更 ' + hireN + ' 个\n\n发布后，只有名册里的工号能注册和登录。';
+    ? 'Apply this roster?\n\n· ' + total + ' employee IDs in the file\n· ' + d.added.length + ' new\n· ' + d.removed.length + ' removed → marked as "left the hotel"\n· ' + d.renamed.length + ' name change(s)\n· ' + lvN + ' level change(s)\n· ' + deptN + ' department change(s)\n· ' + hireN + ' hire date change(s)\n\nAfter publishing, ONLY these IDs can register and sign in.'
+    : '确认导入这份名册？\n\n· 文件里共 ' + total + ' 个工号\n· 新增 ' + d.added.length + ' 个\n· 移除 ' + d.removed.length + ' 个（自动标为「已离职」）\n· 姓名变更 ' + d.renamed.length + ' 个\n· 级别变更 ' + lvN + ' 个\n· 部门变更 ' + deptN + ' 个\n· 入职日期变更 ' + hireN + ' 个\n\n发布后，只有名册里的工号能注册和登录。';
   if (!confirm(msg)) return;
   adminRosterMsg(en ? 'Publishing…' : '正在发布…');
   adminPublishNameRoster(p.rows).then(function (ok) {
@@ -9213,17 +9354,16 @@ function adminRosterApplyNames(emp, stuKey) {
     render();
   });
 }
-// ⑥ 名册模板下载：列序固定 级别 · 英文名 · 中文名 · 工号 · 入职日期（2026-12-08 补入职日期列）。
-//    导入解析本身列序无关，模板只是给管理员一个照填的样子）。首行表头会被解析器自动跳过。
-//    级别可选：T/L/S = ×1 · B/A = ×1.5 · G（GT）= ×2；官方英文全称见 RACE_LV_EN。
-//    入职日期可选：YYYY-MM-DD；新人榜按它在北京时间动态判断资格。
+// ⑥ 名册模板下载（2026-12-08 三级部门版）：列序固定
+//    级别 · 一级部门 · 二级部门 · 三级部门 · 英文名 · 中文名 · 工号 · 入职日期。
+//    部门列按表头列号读取；没有三级就留空，按末级部门归集到培训师计分单位。
 function adminRosterTemplateDl() {
   var rows = [
-    ['级别', '英文名', '中文名', '工号', '入职日期'],
-    ['G', 'David Wang', '王大伟', '1001', '2026-11-01'],
-    ['T', 'Maria Garcia Lopez', '', '1002', '2026-12-01'],
-    ['S', '', '陈小明', '1003', ''],
-    ['', 'Anna Lee', '李安娜', '1004', '']
+    ['级别', '一级部门', '二级部门', '三级部门', '英文名', '中文名', '工号', '入职日期'],
+    ['G', 'Culinary', 'Banquet Kitchen', '', 'David Wang', '王大伟', '1001', '2026-11-01'],
+    ['T', 'Rooms', 'Front Office', 'FD+DM', 'Maria Garcia Lopez', '', '1002', '2026-12-01'],
+    ['L', 'F&B', 'Onyx', '', '', '陈小明', '1003', ''],
+    ['S', 'Finance', 'Finance', '', 'Anna Lee', '李安娜', '1004', '']
   ];
   var lines = [];
   for (var i = 0; i < rows.length; i++) lines.push(rows[i].join(','));
@@ -11938,6 +12078,8 @@ function racePullConf(force) {
     state.racePullFail = !(j && j.success);
     var d = (j && j.success && j.data) || null;
     if (d && d.badges) applyBadgeCatalog(d.badges);
+    // 培训师共建分台账搭 admin_state 同班车下发（管理端导出计分表要用）
+    if (d && typeof adminState !== 'undefined' && d.trainerContrib && typeof d.trainerContrib === 'object') adminState.trainerContrib = d.trainerContrib;
     if (d && d.race && d.race.id) { applyRaceConf(d.race); return raceConfOf(); }
     // 历史兼容：老版本写在独立的 'race' 通道（RLS 一直拒，实际从未读到过）
     return sbGetChannelJson('race').then(function (r2) {
@@ -12923,6 +13065,14 @@ function raceBadgeDefs(includeOff) {
 function raceBadgeDefMap() {
   var list = raceBadgeDefs(true), m = {}, i;
   for (i = 0; i < list.length; i++) m[list[i].id] = list[i];
+  // 往期主题徽章（2026-12-08）：已获得的荣誉要能一直展示。云端目录若把旧主题删了，
+  // 从内置预设补回定义（只补主题类，不复活管理员下线的其它徽章）—— 未获得的人
+  // rec.badges 里没有这枚，所以不会凭空多出一枚。
+  var defs = badgeDefaultCatalog().list;
+  for (i = 0; i < defs.length; i++) {
+    if (defs[i].rule !== BADGE_RULE_THEME || m[defs[i].id]) continue;
+    m[defs[i].id] = defs[i];
+  }
   return m;
 }
 function raceBadgeById(id) {
@@ -13598,6 +13748,15 @@ function raceBadgeCounts(rec, rid) {
   }
   return out;
 }
+// 往期主题徽章（2026-12-08）：只返回**已获得**且已停发的主题徽章。
+// 「没拿到的旧主题」不进个人名下 —— 不画未获得卡片、不报进度，换届即止。
+function racePastThemeEarnedOf(rec) {
+  var list = raceBadgeListOf(rec, ''), out = [], i;
+  for (i = 0; i < list.length; i++) {
+    if (raceBadgeIsPastTheme(list[i].def)) out.push(list[i]);
+  }
+  return out;
+}
 // 排行榜只挂一枚：最近获得的那枚（同一天拿到多枚时取等级高的）
 function raceTopBadgeOf(list) {
   var best = null, i, b;
@@ -13628,6 +13787,9 @@ function raceDisplayBadgeOf(rec, list) {
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].id === want) { wantItem = list[i]; break; }
     }
+    // 往期主题徽章是永久荣誉（2026-12-08 用户定稿）：一旦明确设为展示就长期保留，
+    // 不被后来拿到的徽章顶掉；与竞速榜「往期」荣誉的自动让位规则分开。
+    if (wantItem && raceBadgeIsPastTheme(wantItem.def)) return wantItem;
     // 自选的仍是最近获得（它的达成日 >= 最近获得那枚）→ 尊重自选；
     // 否则（后面拿到了更新的徽章）→ 让位给新获得的那枚。
     if (wantItem && top && String(wantItem.date) >= String(top.date)) return wantItem;
@@ -13721,9 +13883,16 @@ function raceBadgeDesc(b, lang) {
 }
 // 竞速榜徽章（板块榜 / 全题库榜）是"赛季结算"的荣誉：拿到手那一刻，那一届已经结束了。
 // 所以本期没进前十、榜上却还挂着它，不是数据错 —— 统一标成「往期」，让围观的人一看就懂。
+// 已停发的往期主题徽章（2026-12-08）：唯一出口。与「赛季结算的竞速榜往期荣誉」分开，
+// 后者仍走「新获得优先」的展示规则，不受这里的保留豁免影响。
+function raceBadgeIsPastTheme(def) {
+  return !!def && def.rule === BADGE_RULE_THEME && def.on === false;
+}
 function raceBadgeIsPastHonor(def) {
   var r = def && def.rule;
-  return r === BADGE_RULE_DEPT_TOP || r === BADGE_RULE_ALL_TOP;
+  if (r === BADGE_RULE_DEPT_TOP || r === BADGE_RULE_ALL_TOP) return true;
+  // 停发的往期主题徽章：保留展示，但一眼能看出是往期，不会误以为本期还能拿。
+  return raceBadgeIsPastTheme(def);
 }
 // 当前进度（徽章墙 / 徽章集锦的"还差多少"）
 function raceBadgeProgressOf(rec, def) {
@@ -18764,6 +18933,13 @@ function renderAdminRace() {
   html += '<button class="action-btn primary" style="width:100%;" onclick="adminRacePublish()">📣 ' + t('race_admin_publish') + '</button>';
   html += '<button class="action-btn secondary" style="width:100%;margin-top:10px;" onclick="adminRaceClose()">⛔ ' + t('race_admin_close') + '</button>';
   html += '<button class="action-btn secondary" style="width:100%;margin-top:10px;" onclick="adminRaceExport()">📥 ' + t('race_admin_export') + '</button>';
+  // 培训师计分（2026-12-08）：导出 + 参与计分开关 + 共建分台账
+  html += '<button class="action-btn secondary" style="width:100%;margin-top:10px;" onclick="adminTrainerScoreExport()">📥 ' + t('race_admin_trainer_score') + '</button>';
+  html += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:600;padding:8px 0 2px;cursor:pointer;">'
+    + '<input type="checkbox" id="racePartScoreOn"' + (raceConfOf() && raceConfOf().partScoreOn ? ' checked' : '') + ' style="margin-top:2px;"> <span>' + t('race_admin_part_score') + '</span></label>';
+  html += '<div style="font-size:11px;color:#888;margin:4px 0 2px;line-height:1.5;">' + infoTipHtml('partScoreTip', t('race_admin_part_score_hint')) + '</div>';
+  html += '<button class="action-btn secondary" style="width:100%;margin:6px 0 8px;" onclick="adminTrainerContribToggle()">' + t('race_admin_trainer_contrib') + '</button>';
+  html += '<div id="trainerContribBox" style="display:none;"></div>';
   // B1 部门战报（2026-11-03）：生成一段可直接转发部门群的文字战报
   html += '<button class="action-btn secondary" style="width:100%;margin-top:10px;" onclick="adminRaceReport()">📊 ' + t('race_admin_report') + '</button>';
   html += '<div id="raceReportBox" style="display:none;margin-top:10px;">';
@@ -19421,6 +19597,8 @@ function adminRacePublish() {
   c.partN = parseInt(c.partN, 10) || 5;   // 老字段保留兼容，达标线已读 award.partDays
   c.deptDaysMode = ((el('raceDeptDaysMode') && el('raceDeptDaysMode').value) === 'avg') ? 'avg' : 'sum';
   c.newcomerBoardOn = !!(el('raceNewcomerOn') && el('raceNewcomerOn').checked);
+  // 培训师计分：参与分只在打开的月份计（12 月关，1 月起开）
+  c.partScoreOn = !!(el('racePartScoreOn') && el('racePartScoreOn').checked);
   // 补签任务配置（2026-11-10）：开关 / 巩固完成数 / 上限随赛事一起发布
   c.mkTaskOn = !!(el('raceMkTaskOn') && el('raceMkTaskOn').checked);
   // mkGradN 已随任务一改版（2026-11-12 抽题挑战制）退役，不再写入配置；存量 conf 里
@@ -20816,6 +20994,265 @@ function adminRaceExport() {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }, function () { adminToast(t('race_admin_no_scores')); });
 }
+// ===== 培训师月度计分表（2026-12-08）=====
+// 口径全部复用平台唯一出口，不另写一套循环：
+//   · 分母 = 名册里归到该计分单位的人数（全员数，含未注册）
+//   · 分子 = 参与 / 参与奖达标 / 高亮人次 / 高亮去重人数 / 部门奖名次，按工号回名册查归属单位
+//   · 部门奖名次按名册单位重算（不读快照自填部门），加权口径与 raceDeptAggRowsFrom 一致
+// 赛事 8 分 = 优秀人次(≤2) + 部门奖(≤3) + 参与(≤3，1 月起)；共建 2 分由后台台账录入。
+var TRAINER_SCORE_DEF = { sugPer: 1, sugCap: 1, qPer: 5, qCap: 1, excellentPer: 0.2, excellentCap: 2, deptRanks: [3, 2, 1], partCap: 3 };
+// 参与率 / 有效参与率档位：返回该档分值。参数 t 为 0~1 的比率；partOn=false 时返回 0。
+function trainerPartTier(t, kind, partOn) {
+  if (!partOn) return 0;
+  var r = (t || 0) * 100;
+  var cuts = kind === 'eff' ? [30, 50, 70] : [50, 75, 90]; // U/P/SP/K 下界
+  var pts = [0, 0.5, 1, 1.5];
+  var v = 0;
+  for (var i = 0; i < cuts.length; i++) if (r >= cuts[i]) v = pts[i + 1];
+  return v;
+}
+// 部门奖名次（按名册计分单位聚合的加权答对榜）：复用 raceLvWeightOf 权重。
+function trainerDeptRankFrom(rows, rid, unitOfEmp, rosterLv) {
+  var map = {}, order = [];
+  for (var i = 0; i < (rows || []).length; i++) {
+    var raw = rows[i], race = raceRecordOf(raw);
+    if (!race) continue;
+    var emp = normEmpNo(dashEmpNoOf((raw && raw.snap) || {}, (raw && (raw.akey || raw.key || raw.phone)) || ''));
+    if (!emp) continue;
+    var unit = unitOfEmp(emp);
+    if (!unit) continue;
+    var e = raceRoundEntryOf(race, rid, '');
+    if (!e) continue;
+    var row = map[unit];
+    if (!row) { row = map[unit] = { unit: unit, n: 0, correct: 0, answered: 0, weighted: 0 }; order.push(unit); }
+    row.n++;
+    row.correct += (e.correct || 0);
+    row.answered += (e.answered || 0);
+    try { row.weighted += (e.correct || 0) * raceLvWeightOf(rosterLv(emp)); }
+    catch (x) { row.weighted += (e.correct || 0); }
+  }
+  var out = [];
+  for (var k = 0; k < order.length; k++) {
+    var r2 = map[order[k]];
+    r2.acc = r2.answered ? Math.round(r2.correct / r2.answered * 1000) / 10 : 0;
+    out.push(r2);
+  }
+  out.sort(function (a, b) {
+    if (b.weighted !== a.weighted) return b.weighted - a.weighted;
+    if (b.correct !== a.correct) return b.correct - a.correct;
+    if (b.acc !== a.acc) return b.acc - a.acc;
+    if (b.n !== a.n) return b.n - a.n;
+    return a.unit < b.unit ? -1 : 1;
+  });
+  // 达标过滤 + 前三名（与 raceDeptCandidateRowsV2 同口径：平均正确率 ≥ deptAccMin）
+  var ac = raceAwardCfgOf(), min = ac.deptAccMin, qualified = [];
+  for (var q = 0; q < out.length; q++) if ((out[q].acc || 0) >= min) qualified.push(out[q]);
+  return qualified.slice(0, 3);
+}
+// 核心：把快照行 + 名册 + 届次 + 共建台账，算成每个计分单位的一行。
+function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
+  rows = rows || []; rosterRows = rosterRows || {}; contrib = contrib || {};
+  var ac = raceAwardCfgOf(), cfg = TRAINER_SCORE_DEF;
+  var empUnit = {}, unitRoster = {}, unitKeys = trainerUnitKeys(), k;
+  for (k = 0; k < unitKeys.length; k++) unitRoster[unitKeys[k]] = 0;
+  var unknown = [];
+  for (var emp in rosterRows) {
+    var u = trainerUnitOf(rosterRows[emp]);
+    if (!u) {
+      if (u === null && !trainerUnitExcludedOf(rosterRows[emp]) && rosterDeptTail(rosterRows[emp])) unknown.push({ emp: emp, dept: rosterDeptTail(rosterRows[emp]) });
+      continue;
+    }
+    empUnit[emp] = u;
+    unitRoster[u] = (unitRoster[u] || 0) + 1;
+  }
+  // 参与 / 达标：每人本届一条，按 unit 去重计数
+  var joined = {}, eligible = {}, seenJ = {}, seenE = {};
+  for (var i = 0; i < rows.length; i++) {
+    var raw = rows[i], race = raceRecordOf(raw);
+    if (!race) continue;
+    var e0 = normEmpNo(dashEmpNoOf((raw && raw.snap) || {}, (raw && (raw.akey || raw.key || raw.phone)) || ''));
+    var unit0 = empUnit[e0];
+    if (!unit0) continue;
+    var best = raceRoundEntryOf(race, rid, '');
+    if (best && !seenJ[e0]) { seenJ[e0] = 1; joined[unit0] = (joined[unit0] || 0) + 1; }
+    var q = racePartQualifiedOf(race, rid, ac, best && best.correct);
+    if (q.ok && !seenE[e0]) { seenE[e0] = 1; eligible[unit0] = (eligible[unit0] || 0) + 1; }
+  }
+  // 高亮人次 / 去重人数：五张发奖榜各算各的（raceAwardLineOfRows），一人多榜可重复计
+  var hi = {}, hiSet = {}, sk, s;
+  for (s = 0; s < RACE_RANK_SECTIONS.length; s++) {
+    sk = RACE_RANK_SECTIONS[s];
+    var board = raceBoardRowsFrom(rows, 'period', sk, rid);
+    var set = raceAwardLineOfRows(board, ac).set;
+    for (var idx in set) {
+      var r = board[parseInt(idx, 10)];
+      if (!r) continue;
+      var sn = (r.raw && r.raw.snap) || {};
+      var emp2 = normEmpNo(dashEmpNoOf(sn, r.key)) || normEmpNo(empOfKey(r.key));
+      var u2 = empUnit[emp2];
+      if (!u2) continue;
+      hi[u2] = (hi[u2] || 0) + 1;
+      if (!hiSet[u2]) hiSet[u2] = {};
+      hiSet[u2][emp2] = true;
+    }
+  }
+  var rankMap = {};
+  var dr = trainerDeptRankFrom(rows, rid, function (e) { return empUnit[e] || ''; }, function (e) {
+    try { return normRaceLv((rosterRows[e] || {}).lv); } catch (x) { return ''; }
+  });
+  for (var d = 0; d < dr.length; d++) rankMap[dr[d].unit] = d + 1;
+  var out = [];
+  for (k = 0; k < unitKeys.length; k++) {
+    var u3 = unitKeys[k], total = unitRoster[u3] || 0;
+    var jN = joined[u3] || 0, eN = eligible[u3] || 0;
+    var hN = hi[u3] || 0, huN = hiSet[u3] ? Object.keys(hiSet[u3]).length : 0;
+    var rk = rankMap[u3] || 0;
+    var joinRate = total ? jN / total : 0, effRate = total ? eN / total : 0;
+    var c = contrib[u3] || {};
+    var sExc = Math.min(hN * cfg.excellentPer, cfg.excellentCap);
+    var sDept = rk && rk <= 3 ? cfg.deptRanks[rk - 1] : 0;
+    var sJoin = trainerPartTier(joinRate, 'join', partOn);
+    var sEff = trainerPartTier(effRate, 'eff', partOn);
+    var sSug = Math.min((c.sug || 0) * cfg.sugPer, cfg.sugCap);
+    var sQ = Math.min(Math.floor((c.q || 0) / cfg.qPer), cfg.qCap);
+    out.push({
+      unit: u3, roster: total, joined: jN, eligible: eN, highlight: hN, highlightUnique: huN,
+      deptRank: rk, joinRate: joinRate, effRate: effRate,
+      sExcellent: sExc, sDept: sDept, sJoin: sJoin, sEff: sEff, sSug: sSug, sQ: sQ,
+      sPart: Math.min(sJoin + sEff, cfg.partCap),
+      sRace: sExc + sDept + Math.min(sJoin + sEff, cfg.partCap),
+      sContrib: sSug + sQ,
+      total: sExc + sDept + Math.min(sJoin + sEff, cfg.partCap) + sSug + sQ
+    });
+  }
+  return { rows: out, unknown: unknown };
+}
+function trainerContribLoad() {
+  try {
+    var a = (typeof adminState !== 'undefined' && adminState.trainerContrib) || {};
+    return (a && typeof a === 'object') ? a : {};
+  } catch (e) { return {}; }
+}
+// 导出：多表 CSV，与 adminRaceExport 同构（拉快照 → 与榜单同源过滤 → Blob）
+function adminTrainerScoreExport() {
+  var c = raceConfOf();
+  if (!c) { adminToast(t('race_no_conf')); return; }
+  if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbListSnapshots !== 'function') { adminToast(t('race_admin_no_scores')); return; }
+  sbListSnapshots(0, true).then(function (res) {
+    var rows = (typeof sbSnapshotRecordList === 'function') ? sbSnapshotRecordList(res) : [];
+    rows = raceBoardRosterFilter(rows);
+    var nr = loadNameRoster().rows || {};
+    var partOn = !!c.partScoreOn; // 12 月关、1 月起由后台打开
+    var result = trainerScoreRowsFrom(rows, nr, c.id, trainerContribLoad(), partOn);
+    var isEn = state.lang === 'en';
+    function Q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+    function pct(v) { return (Math.round((v || 0) * 1000) / 10).toFixed(1) + '%'; }
+    function num(v) { return Math.round((v || 0) * 100) / 100; }
+    var lines = [];
+    function line(arr) { lines.push(arr.join(',')); }
+    function title(s) { lines.push(Q(s)); }
+    line([Q(isEn ? 'Trainer monthly scorecard' : '培训师月度计分表'), Q(raceTitleOf(c, isEn)), Q(isEn ? 'Round ID' : '赛事编号'), Q(c.id)]);
+    line([Q(isEn ? 'Exported at' : '导出时间'), Q(new Date().toLocaleString('zh-CN'))]);
+    line([Q(isEn ? 'Scope' : '统计范围'),
+      Q(isEn ? 'Denominator = headcount of each trainer unit in the roster; numerator = employees mapped back by ID. Section highlights are computed per board.' : '分母=名册中该计分单位人数；分子按工号回名册查归属单位。高亮人次按五榜各算各的。')]);
+    line([Q(isEn ? 'Participation scoring' : '参与计分'), Q(partOn ? (isEn ? 'On' : '已开启') : (isEn ? 'Off (Dec: excellence only)' : '未开启（12 月只计优秀表现）'))]);
+    line(['']);
+    title(isEn ? 'Scorecard (one row per trainer unit)' : '计分明细（每个计分单位一行）');
+    line([Q(isEn ? 'Unit' : '计分单位'), Q(isEn ? 'Roster' : '全员数'), Q(isEn ? 'Joined' : '参与人数'), Q(isEn ? 'Eligible' : '达标人数'),
+      Q(isEn ? 'Highlight times' : '高亮人次'), Q(isEn ? 'Unique' : '高亮去重人数'), Q(isEn ? 'Dept rank' : '部门奖名次'),
+      Q(isEn ? 'Join rate' : '参与率'), Q(isEn ? 'Effective rate' : '有效参与率'),
+      Q(isEn ? 'Excellence' : '优秀分'), Q(isEn ? 'Dept award' : '部门奖分'), Q(isEn ? 'Participation' : '参与分'),
+      Q(isEn ? 'Suggestions' : '建议分'), Q(isEn ? 'Question bank' : '题库分'), Q(isEn ? 'Total' : '合计')]);
+    for (var i = 0; i < result.rows.length; i++) {
+      var r = result.rows[i];
+      line([Q(trainerUnitLabel(r.unit)), r.roster, r.joined, r.eligible, r.highlight, r.highlightUnique, r.deptRank || '',
+        Q(pct(r.joinRate)), Q(pct(r.effRate)), num(r.sExcellent), num(r.sDept), num(r.sPart), num(r.sSug), num(r.sQ), num(r.total)]);
+    }
+    line(['']);
+    title(isEn ? 'Unmapped departments (review needed)' : '待核对部门（未归入任何计分单位）');
+    line([Q(isEn ? 'Employee ID' : '工号'), Q(isEn ? 'Department in roster' : '名册部门')]);
+    for (var u = 0; u < result.unknown.length; u++) line([Q(result.unknown[u].emp), Q(result.unknown[u].dept)]);
+    if (!result.unknown.length) line([Q(isEn ? 'None' : '无')]);
+    line(['']);
+    title(isEn ? 'Methodology' : '口径说明');
+    var notes = isEn ? [
+      'Denominator: headcount of the trainer unit in the roster (all employees, registered or not).',
+      'Participants: employees with a best attempt in this round; eligible: participation-award qualified.',
+      'Highlight: per-board top rate% of qualified players; one employee may count on several boards.',
+      'Dept rank: recomputed by roster unit using official weighted basis (T/L/S=1, B/A=1.5, G=2), average accuracy >= threshold, top 3 = 3/2/1.',
+      'Excellence: 0.2 per highlight, capped at 2. Participation: U/P/SP/K tiers, capped at 3,January onward.',
+      'Contribution: 1 per adopted suggestion (cap 1) + 1 per 5 approved questions (cap 1). Grand total capped at 10.'
+    ] : [
+      '分母：名册中该计分单位人数（含未注册的全员）。',
+      '参与人数：本届有最佳成绩的学员；达标人数：参与奖达标者。',
+      '高亮人次：五张发奖榜各算各的达标前 30%，同一人可在多榜重复计分；去重人数单列供核对。',
+      '部门奖名次：按名册单位重算，加权口径 T/L/S=1、B/A=1.5、G=2，平均正确率达线取前三，分别 3/2/1 分。',
+      '优秀分：0.2 分/人次，封顶 2 分；参与分：U/P/SP/K 四档，封顶 3 分，1 月起计。',
+      '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 5 题 1 分（封顶 1 分）；总分封顶 10 分。'
+    ];
+    for (var n = 0; n < notes.length; n++) line([Q(notes[n])]);
+    trainerCsvDownload(lines.join('\r\n') + '\r\n', 'trainer-score-' + c.id + '.csv');
+  }, function () { adminToast(t('race_admin_no_scores')); });
+}
+function trainerCsvDownload(text, name) {
+  var csv = '\ufeff' + text;
+  var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  try { setTimeout(function () { URL.revokeObjectURL(a.href); }, 500); } catch (e) {}
+}
+// 共建分台账 UI：每个计分单位两格（建议条数 / 题库题数），保存走 admin_state.trainerContrib
+function adminTrainerContribToggle() {
+  var box = document.getElementById('trainerContribBox');
+  if (!box) return;
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.innerHTML = trainerContribHtml();
+}
+function trainerContribHtml() {
+  var contrib = trainerContribLoad(), keys = trainerUnitKeys(), en = state.lang === 'en';
+  var h = '<div style="border:1px solid var(--a-line2);border-radius:8px;padding:10px;background:var(--a-bg2);">'
+    + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:8px;">' + t('race_admin_trainer_contrib_hint') + '</div>'
+    + '<div style="max-height:320px;overflow-y:auto;overscroll-behavior:contain;">'
+    + '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
+    + '<thead><tr><th style="text-align:left;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + (en ? 'Unit' : '计分单位')
+    + '</th><th style="width:74px;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + (en ? 'Suggestions' : '建议条数')
+    + '</th><th style="width:74px;padding:4px 2px;border-bottom:1px solid var(--a-line2);">' + (en ? 'Questions' : '题库题数') + '</th></tr></thead><tbody>';
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i], v = contrib[k] || {};
+    h += '<tr><td style="padding:3px 2px;">' + escapeHtml(trainerUnitLabel(k)) + '</td>'
+      + '<td style="padding:3px 2px;"><input id="tcSug_' + i + '" type="number" min="0" max="9" value="' + (v.sug || 0)
+      + '" style="width:64px;padding:3px;border:1px solid var(--a-line2);border-radius:4px;"></td>'
+      + '<td style="padding:3px 2px;"><input id="tcQ_' + i + '" type="number" min="0" max="999" value="' + (v.q || 0)
+      + '" style="width:64px;padding:3px;border:1px solid var(--a-line2);border-radius:4px;"></td></tr>';
+  }
+  h += '</tbody></table></div>'
+    + '<button class="action-btn primary" style="width:100%;margin-top:8px;" onclick="adminTrainerContribSave()">'
+    + (en ? 'Save contribution log' : '保存台账') + '</button></div>';
+  return h;
+}
+function adminTrainerContribSave() {
+  var el2 = function (id) { return document.getElementById(id); };
+  var keys = trainerUnitKeys(), out = {}, any = false;
+  for (var i = 0; i < keys.length; i++) {
+    var s = parseInt((el2('tcSug_' + i) || {}).value, 10) || 0;
+    var q = parseInt((el2('tcQ_' + i) || {}).value, 10) || 0;
+    if (s > 0 || q > 0) { out[keys[i]] = { sug: Math.max(0, Math.min(9, s)), q: Math.max(0, q) }; any = true; }
+  }
+  var payload = { t: 'trainerContrib', ver: Date.now(), ts: Date.now(), trainerContrib: out };
+  if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbMergeAdminState !== 'function') {
+    adminToast(t('race_cloud_fail'), false); return;
+  }
+  sbMergeAdminState(payload).then(function (ok) {
+    if (!ok) { adminToast(t('race_cloud_fail'), false); return; }
+    if (typeof adminState !== 'undefined') adminState.trainerContrib = out;
+    adminToast(any ? (state.lang === 'en' ? 'Saved.' : '✅ 已保存台账。') : (state.lang === 'en' ? 'Cleared.' : '✅ 已清空台账。'), true);
+    var box = document.getElementById('trainerContribBox');
+    if (box) box.innerHTML = trainerContribHtml();
+  }).catch(function () { adminToast(t('race_cloud_fail'), false); });
+}
+
 // ===== 三类获奖名单 CSV（2026-11-18）=====
 // 纯函数：只吃数据出 CSV 文本，方便测试；下载入口负责拉快照 + Blob。
 function raceAwardCsvHeader(kind, en) {
@@ -21169,7 +21606,13 @@ function raceMyBadgesCardHtml() {
   var defs = raceBadgeDefs(false);
   if (!defs.length) return '';
   var counts = raceBadgeCounts(rec, '');
-  var mine = raceBadgeMineSorted(counts);
+  var past = racePastThemeEarnedOf(rec), pastIds = {}, pi;
+  for (pi = 0; pi < past.length; pi++) pastIds[past[pi].id] = 1;
+  var allMine = raceBadgeMineSorted(counts), mine = [], icons = [];
+  for (pi = 0; pi < allMine.length; pi++) {
+    icons.push(allMine[pi]);                       // 往期主题也露出来：已获得的荣誉不该「不见」
+    if (!pastIds[allMine[pi].id]) mine.push(allMine[pi]);  // 进度统计仍按当前在发目录
+  }
   var html = '<div class="q-card" style="margin-bottom:10px;cursor:pointer;" onclick="navigate(\'myBadges\')">';
   html += '<div style="display:flex;align-items:center;gap:6px;">';
   html += '<div style="font-size:14px;font-weight:700;">🏅 ' + t('race_badge_mine') + '</div>';
@@ -21177,21 +21620,21 @@ function raceMyBadgesCardHtml() {
   html += '<div style="font-size:11px;color:#b7791f;font-weight:600;">'
     + mine.length + '/' + defs.length + ' · ' + t('race_badge_view_all') + ' ›</div>';
   html += '</div>';
-  if (!mine.length) {
+  if (!icons.length) {
     html += '<div style="font-size:11.5px;color:#999;margin-top:6px;line-height:1.6;">' + t('race_badge_none') + '</div>';
     return html + '</div>';
   }
   html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">';
-  for (var i = 0; i < mine.length && i < 8; i++) {
-    var m = mine[i];
+  for (var i = 0; i < icons.length && i < 8; i++) {
+    var m = icons[i];
     html += '<div title="' + escapeHtml(raceBadgeName(m)) + '" style="width:34px;height:34px;border-radius:50%;'
       + 'display:flex;align-items:center;justify-content:center;font-size:17px;'
       + 'background:linear-gradient(135deg,' + (m.def.c1 || '#ffcf6b') + ',' + (m.def.c2 || '#d99a00') + ');'
       + 'box-shadow:0 2px 5px rgba(200,140,0,.28);">' + raceBadgeIcon(m) + '</div>';
   }
-  if (mine.length > 8) {
+  if (icons.length > 8) {
     html += '<div style="width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;'
-      + 'font-size:11px;font-weight:700;color:#8a5a00;background:#fdf3dd;">+' + (mine.length - 8) + '</div>';
+      + 'font-size:11px;font-weight:700;color:#8a5a00;background:#fdf3dd;">+' + (icons.length - 8) + '</div>';
   }
   html += '</div>';
   return html + '</div>';
@@ -21210,7 +21653,12 @@ function renderMyBadges() {
   try { rec = raceLocalRecord() || {}; } catch (e) { rec = {}; }
   var defs = raceBadgeDefs(false);
   var counts = raceBadgeCounts(rec, '');
-  var mine = raceBadgeMineSorted(counts);
+  // 往期主题徽章：只把**已获得**的挂在名下（永久保留 + 可设为展示）；未获得的旧期徽章不出现。
+  // 它们不进「已解锁 / 总徽章」统计 —— 总数仍按当前在发的目录算。
+  var past = racePastThemeEarnedOf(rec), pastIds = {}, pi;
+  for (pi = 0; pi < past.length; pi++) pastIds[past[pi].id] = 1;
+  var mine = [], allMine = raceBadgeMineSorted(counts);
+  for (pi = 0; pi < allMine.length; pi++) if (!pastIds[allMine[pi].id]) mine.push(allMine[pi]);
   // 榜单实际挂哪枚就打勾哪枚：和 raceDisplayBadgeOf 同口径（新获得优先，自选只在仍是最新时生效）。
   // 不能直接读 rec.showBadge —— 自选旧徽章后拿到新徽章时，榜单展示的是新那枚，打勾要跟着走。
   var shownBadge = raceDisplayBadgeOf(rec, raceBadgeListOf(rec, ''));
@@ -21248,11 +21696,23 @@ function renderMyBadges() {
     }
     return '<div' + (wide ? ' style="grid-column:1/-1;"' : '') + '>' + cell + '</div>';
   };
+  // 往期主题徽章的格子：已获得才画，不显示进度，只显示达成日 + 「往期」；可设为展示。
+  var pastBadgeCellHtml = function (award) {
+    var d = award.def;
+    var cell = raceBadgeChipHtml(d, true, award.date, '', award.count || 0, true);
+    var isPastShown = shownBadgeId === award.id;
+    cell += '<div onclick="raceSetShowBadge(\'' + award.id + '\')" style="margin-top:5px;text-align:center;font-size:11px;font-weight:600;'
+      + 'cursor:pointer;padding:4px 0;border-radius:6px;'
+      + (isPastShown
+        ? 'background:#fff8e1;color:#8a5a00;border:1px solid #f0b357;">📌 ' + t('race_badge_showing')
+        : 'background:#f4f6f8;color:#000;border:1px dashed #d8dee4;">' + t('race_badge_set_show')) + '</div>';
+    return '<div style="grid-column:1/-1;">' + cell + '</div>';
+  };
   var gridOpen = '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">';
   for (var g = 0; g < MY_BADGE_CAT_ORDER.length; g++) {
     var catKey = MY_BADGE_CAT_ORDER[g], catDefs = [], i;
     for (i = 0; i < defs.length; i++) if (badgeCatOf(defs[i].rule) === catKey) catDefs.push(defs[i]);
-    if (!catDefs.length) continue;
+    if (!catDefs.length && !(catKey === BADGE_CAT_THEME && past.length)) continue;
     html += '<h4 style="margin:16px 2px 4px;">' + badgeCatLabel(catKey) + '</h4>';
     if (catKey === BADGE_CAT_THEME) {
       html += '<div style="font-size:11px;color:#9aa3ad;margin:0 2px 8px;">' + t('race_badge_cat_theme_hint') + '</div>';
@@ -21279,6 +21739,13 @@ function renderMyBadges() {
     } else {
       html += gridOpen;
       for (i = 0; i < catDefs.length; i++) html += badgeCellHtml(catDefs[i], catKey === BADGE_CAT_THEME);
+      if (catKey === BADGE_CAT_THEME && past.length) {
+        html += '</div>';
+        html += '<h4 style="margin:14px 2px 4px;">' + escapeHtml(t('race_badge_past_theme')) + '</h4>';
+        html += '<div style="font-size:11px;color:#9aa3ad;margin:0 2px 8px;">' + escapeHtml(t('race_badge_past_theme_hint')) + '</div>';
+        html += gridOpen;
+        for (i = 0; i < past.length; i++) html += pastBadgeCellHtml(past[i]);
+      }
       html += '</div>';
     }
   }
@@ -28376,7 +28843,7 @@ function adminRosterPanelHtml() {
   html += '<label class="rz-file">📄 ' + (en ? 'Choose file & preview differences' : '选择文件并预览差异')
     + '<input type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none" onchange="adminRosterFileChosen(this)"></label>';
   html += '<button class="action-btn nav-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRosterTemplateDl()">⬇️ '
-    + (en ? 'Download the template (Level · EN name · CN name · ID · Hire date)' : '下载名册模板（级别 · 英文名 · 中文名 · 工号 · 入职日期）') + '</button>';
+    + (en ? 'Download the template (Level · Div · Dept · Unit · EN · CN · ID · Hire date)' : '下载名册模板（级别 · 一级部门 · 二级部门 · 三级部门 · 英文名 · 中文名 · 工号 · 入职日期）') + '</button>';
   html += '</div></div>';
   if (adminState.rosterPending) html += adminRosterPendingHtml(adminState.rosterPending);
 
@@ -31599,7 +32066,7 @@ function adminUnifiedRosterHtml(statusLine, en) {
     html += '<label class="rz-file">📄 ' + (en ? 'Choose file & preview differences' : '选择文件并预览差异')
       + '<input type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none" onchange="adminRosterFileChosen(this)"></label>';
     html += '<button class="action-btn nav-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRosterTemplateDl()">⬇️ '
-      + (en ? 'Download the template (Level · EN name · CN name · ID · Hire date)' : '下载名册模板（级别 · 英文名 · 中文名 · 工号 · 入职日期）') + '</button>';
+      + (en ? 'Download the template (Level · Div · Dept · Unit · EN · CN · ID · Hire date)' : '下载名册模板（级别 · 一级部门 · 二级部门 · 三级部门 · 英文名 · 中文名 · 工号 · 入职日期）') + '</button>';
     html += '</div>';
   }
   html += '</div>';
