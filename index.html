@@ -5512,7 +5512,8 @@ var adminState = {
   studentListLastKey: '',
   adminEmpQuery: '',   // Stage 9: name → employee-ID lookup / list filter box
   rosterQuery: '',     // 有效工号名单里的搜索词
-  rosterFilter: 'all', // 学员管理分类：all/reg/pending/diff/idle/reserved/left/off
+  rosterFilter: 'all', // 学员管理分类：all/reg/pending/diff/idle/reserved/left/off/browse
+  browsePanel: false,  // 学员管理 → 浏览账号管理面板
   rosterDept: 'all',   // 部门筛选：all / div:一级部门 / dep:一级 · 二级
   rosterLv: 'all',     // 级别筛选：all / T/L/S/B/A/G（只在所选部门内取值）
   rosterPage: 0,
@@ -8006,6 +8007,8 @@ function refreshRoster(timeoutMs) {
     if (j.data.badges && applyBadgeCatalog(j.data.badges)) changed = true;
     // Stage 10: 员工名册（工号+姓名）也搭这一班车 —— 注册核验要用。
     if (j.data.nameRoster && applyNameRoster(j.data.nameRoster)) changed = true;
+    // 浏览账号清单同车下发：学员端据此放行登录、榜单端据此排除排名。
+    if (j.data.browseAccounts && applyBrowseAccounts(j.data.browseAccounts)) changed = true;
     // 访问码 / 管理密码 / 部门目录也搭这一班车：学员端拉到就能用新码与新部门表。
     if (j.data.appCfg && applyAppCfg(j.data.appCfg)) changed = true;
     if (j.data.deptDir && applyDeptDir(j.data.deptDir)) changed = true;
@@ -8054,7 +8057,11 @@ function isEmpNotInRoster(emp) {
 }
 // 登录/进账号的统一门禁：黑名单 或 不在有效名单 都算被拦。
 function isEmpBlocked(emp) {
-  return isEmpBlacklisted(emp) || isEmpNotInRoster(emp);
+  if (isEmpBlacklisted(emp)) return true;
+  // 浏览账号故意不进名册（否则会占一个员工名额），但要能正常登录；
+  // 黑名单仍然优先，管理员拉黑后一样进不来。
+  if (isBrowseOnlyEmp(emp)) return false;
+  return isEmpNotInRoster(emp);
 }
 function empBlockMsg(emp) {
   if (isEmpBlacklisted(emp)) return t('profile_phone_blacklisted');
@@ -8069,6 +8076,7 @@ function enforceRosterSession() {
     if (!key) return;
     var emp = normEmpNo(empOfKey(key) || getProfileEmpNo() || '');
     if (!emp) return;
+    if (isBrowseOnlyEmp(emp)) return; // 浏览账号按设计不在名册里，不能踢
     if (!isEmpNotInRoster(emp)) return;
     try { localStorage.removeItem('currentUser'); } catch (e1) {}
     state.currentUser = '';
@@ -8116,6 +8124,7 @@ function adminFetchRoster() {
       var nr = j.data.nameRoster, curNr = loadNameRoster();
       if ((nr.ver || 0) > (curNr.ver || 0)) saveNameRoster(nr);
     }
+    if (j.data.browseAccounts) applyBrowseAccounts(j.data.browseAccounts);
     return true;
   }).catch(function () { return false; });
 }
@@ -8131,6 +8140,7 @@ function adminRosterMissing() {
   for (var i = 0; i < recs.length; i++) {
     var emp = normEmpNo(adminStudentEmp(recs[i]));
     if (!emp || set[emp]) continue;
+    if (isBrowseOnlyEmp(emp)) continue; // 浏览账号本就不该在名册里，不算"被拦截"
     out.push({ emp: emp, name: (recs[i].snap && (recs[i].snap.name || recs[i].snap.cn || recs[i].snap.en)) || emp });
   }
   out.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
@@ -8225,6 +8235,51 @@ function nameRosterCount() {
   var r = loadNameRoster(), n = 0;
   for (var k in r.rows) n++;
   return n;
+}
+
+// ===== 浏览账号（2026-12-08）=====
+// 用途：给"只在电脑上登录做截图分享"的账号一个正式身份 —— 功能与个人打卡照常，
+// 但不进任何公开榜单（含打卡天数榜、历史最佳榜、获奖高亮/券码/榜单徽章）。
+// 配置放在 admin_state.browseAccounts，跟名册搭同一班车下发；只存工号+显示名，
+// 不存 PIN（PIN 仍只在 accounts / student_snapshots 两处，和所有账号一样）。
+var BROWSE_ACCOUNTS_CACHE_KEY = 'empBrowseAccounts';
+function loadBrowseAccounts() {
+  try {
+    var s = JSON.parse(localStorage.getItem(BROWSE_ACCOUNTS_CACHE_KEY) || 'null');
+    if (s && Array.isArray(s.ids)) {
+      if (!s.names || typeof s.names !== 'object') s.names = {};
+      return s;
+    }
+  } catch (e) {}
+  return { ver: 0, ids: [], names: {} };
+}
+function saveBrowseAccounts(s) {
+  try {
+    localStorage.setItem(BROWSE_ACCOUNTS_CACHE_KEY, JSON.stringify({
+      ver: (s && s.ver) || 0,
+      ids: (s && Array.isArray(s.ids)) ? s.ids : [],
+      names: (s && s.names && typeof s.names === 'object') ? s.names : {}
+    }));
+  } catch (e) {}
+}
+function applyBrowseAccounts(m) {
+  if (!m || typeof m !== 'object' || !Array.isArray(m.ids)) return false;
+  var cur = loadBrowseAccounts();
+  if ((m.ver || 0) <= (cur.ver || 0)) return false;
+  saveBrowseAccounts(m);
+  return true;
+}
+// 唯一出口：该工号是不是浏览账号。榜单过滤与登录放行都只认这个函数。
+function isBrowseOnlyEmp(emp) {
+  var e = normEmpNo(emp);
+  if (!e) return false;
+  var ids = loadBrowseAccounts().ids || [];
+  for (var i = 0; i < ids.length; i++) if (normEmpNo(ids[i]) === e) return true;
+  return false;
+}
+function browseAccountNameOf(emp) {
+  var e = normEmpNo(emp);
+  return String((loadBrowseAccounts().names || {})[e] || '');
 }
 
 function nameRosterTokens(s) {
@@ -8629,6 +8684,14 @@ function adminRosterTableData() {
   }
   var out = [], seen = {};
   for (var e in rows) { seen[e] = true; out.push({ emp: e, rosterCn: String(rows[e].cn || ''), rosterEn: String(rows[e].en || ''), rosterLv: normRaceLv(rows[e].lv), reg: byEmp[e] || null }); }
+  // 浏览账号即使还没登录过、云端还没有快照，也要在后台看得见、管得了。
+  var baCfg = loadBrowseAccounts();
+  for (var bi = 0; bi < (baCfg.ids || []).length; bi++) {
+    var be = normEmpNo(baCfg.ids[bi]);
+    if (!be || seen[be]) continue;
+    seen[be] = true;
+    out.push({ emp: be, rosterCn: '', rosterEn: '', rosterLv: '', reg: byEmp[be] || null, browse: true, browseName: browseAccountNameOf(be) });
+  }
   for (var e2 in byEmp) if (!seen[e2]) out.push({ emp: e2, rosterCn: '', rosterEn: '', rosterLv: '', reg: byEmp[e2], off: true });
   out.sort(function (a, b) {
     var x = parseInt(a.emp, 10), y = parseInt(b.emp, 10);
@@ -8640,6 +8703,7 @@ function adminRosterTableData() {
 // 单行状态：ok 一致 / diff 姓名不符 / pending 待核查 / reserved 预留工号 / off 不在名册 / idle 未注册
 function adminRosterRowStatus(row) {
   var hasRoster = !!(row.rosterCn || row.rosterEn);
+  if (row.browse || isBrowseOnlyEmp(row.emp)) return 'browse';
   if (row.off) return 'off';
   if (!row.reg) return hasRoster ? 'idle' : 'reserved';
   if (!hasRoster) return row.reg.nv ? 'pending' : 'reserved';
@@ -8654,6 +8718,7 @@ function adminRosterRowStatus(row) {
 // 「已注册」= 状态一致且在职在册；离职 / 不在名册 / 被拦截只留在各自类目。
 function adminRosterBucketOf(row) {
   var st = adminRosterRowStatus(row);
+  if (row.browse || st === 'browse') return 'browse';
   if (row.off && nameRosterReasonOf(row.emp) === 'left') return 'left';
   if (row.off) return 'off';
   if (st === 'diff' || st === 'pending' || st === 'reserved' || st === 'idle') return st;
@@ -8740,6 +8805,7 @@ function adminRosterStatusChip(st) {
     diff: ['⚠️', en ? 'Name differs' : '姓名不符', '#b3261e', '#fdeceb'],
     pending: ['⏳', en ? 'To verify' : '待核查', '#9a6b00', '#fdf6e3'],
     reserved: ['🔒', en ? 'Reserved ID' : '预留工号', '#5b6472', '#eef1f5'],
+    browse: ['👁', en ? 'Browse only' : '浏览账号', '#000', 'rgba(199,221,243,.5)'],
     off: ['🚫', en ? 'Not on roster' : '不在名册', '#b3261e', '#fdeceb'],
     idle: ['⚪', en ? 'Not registered' : '未注册', '#5b6472', '#f4f6f9']
   };
@@ -10054,7 +10120,8 @@ function loginSubmit() {
   // 时，说明这个人已经离职，直接拒绝进入。
   refreshRoster(7000).catch(function() { return false; }).then(function() {
     if (!state.loginEmp || normEmpNo(state.loginEmp) !== emp) return; // superseded
-    if (isEmpNotInRoster(emp)) {
+    // 浏览账号本来就故意不在名册里，放行；其余工号照旧按名单拦截。
+    if (!isBrowseOnlyEmp(emp) && isEmpNotInRoster(emp)) {
       state.loginBusy = false;
       state.loginMsg = t('profile_emp_off_roster');
       render();
@@ -15867,6 +15934,9 @@ function raceBoardRosterOk(raw) {
   var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
   var emp = normEmpNo(dashEmpNoOf(snap, key));
   if (!emp && /^e\d+$/i.test(key)) emp = normEmpNo(key.slice(1));
+  // 浏览账号：功能全开，但所有公开榜单都不出现。获奖名单/高亮/券码都从这张
+  // 过滤后的 state.raceBoard 取数，所以一处排除即全站生效。
+  if (emp && isBrowseOnlyEmp(emp)) return false;
   if (!emp) return true;
   if (typeof isEmpBlacklisted === 'function' && isEmpBlacklisted(emp)) return false;
   if (typeof isEmpNotInRoster === 'function' && isEmpNotInRoster(emp)) return false;
@@ -30217,6 +30287,114 @@ function adminStuCardsHtml(listRecs, en) {
   return h;
 }
 
+// ===== 浏览账号管理（2026-12-08）=====
+// 只存工号+显示名在 admin_state.browseAccounts；PIN 与全部个人数据仍按普通账号
+// 写进 accounts / student_snapshots，所以练习、考试、错题、打卡、徽章全都能用。
+function adminBrowsePanelHtml(en) {
+  if (!adminState.browsePanel) return '';
+  var cfg = loadBrowseAccounts(), ids = cfg.ids || [], names = cfg.names || {};
+  var h = '<div class="q-card" style="margin-top:10px;">';
+  h += '<b>👁 ' + (en ? 'Browse-only accounts' : '浏览账号') + '</b>';
+  h += '<div class="sync-note" style="font-size:12px;margin:6px 0 8px;">' + (en
+    ? 'Full access to practice, exams, wrong notebook and check-in records — excluded from every public leaderboard, award and voucher.'
+    : '练习、考试、错题本、个人打卡全部可用；不进任何公开榜单，不获奖、不发券。') + '</div>';
+  h += '<div class="login-error" id="baMsg" style="min-height:0;"></div>';
+  if (!ids.length) h += '<div class="sync-note">' + (en ? 'None yet.' : '还没有浏览账号。') + '</div>';
+  for (var i = 0; i < ids.length; i++) {
+    var e = normEmpNo(ids[i]);
+    if (!e) continue;
+    h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0;">'
+      + '<span style="font-family:monospace;">' + escapeHtml(e) + '</span>'
+      + '<span>· ' + escapeHtml(names[e] || (en ? 'Browse account' : '浏览账号')) + '</span>'
+      + '<button class="st-btn" style="color:#c0392b;" onclick="adminBrowseAccountRemove(\'' + jsKey(e) + '\')">' + (en ? 'Remove' : '移除') + '</button>'
+      + '</div>';
+  }
+  h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">';
+  h += '<input id="baEmp" type="number" placeholder="' + (en ? 'Employee ID' : '工号') + '" style="width:120px;padding:8px 10px;border:1px solid var(--a-line);border-radius:8px;font-size:13px;">';
+  h += '<input id="baPin" type="text" placeholder="' + (en ? '6-digit PIN' : '6 位密码') + '" maxlength="6" style="width:120px;padding:8px 10px;border:1px solid var(--a-line);border-radius:8px;font-size:13px;">';
+  h += '<input id="baName" type="text" placeholder="' + (en ? 'Display name' : '显示名') + '" maxlength="24" style="width:160px;padding:8px 10px;border:1px solid var(--a-line);border-radius:8px;font-size:13px;">';
+  h += '<button class="admin-mini-btn" onclick="adminBrowseAccountSave()">➕ ' + (en ? 'Add' : '添加') + '</button>';
+  h += '</div></div>';
+  return h;
+}
+function adminBrowseMsg(t) { var el = document.getElementById('baMsg'); if (el) el.textContent = t; }
+function adminPublishBrowseAccounts(cfg) {
+  if (!SB_ON) return Promise.resolve(false);
+  var payload = { ver: cfg.ver || Date.now(), ids: cfg.ids || [], names: cfg.names || {} };
+  return sbMergeAdminState({ browseAccounts: payload }).then(function () {
+    saveBrowseAccounts(payload);
+    return true;
+  }, function () { return false; });
+}
+function adminBrowseAccountSave() {
+  var en = state.lang === 'en';
+  var emp = normEmpNo((document.getElementById('baEmp') || {}).value || '');
+  var pin = String((document.getElementById('baPin') || {}).value || '').trim();
+  var name = String((document.getElementById('baName') || {}).value || '').trim() || (en ? 'Browse account' : '浏览账号');
+  if (!emp) { adminBrowseMsg(en ? 'Employee ID is required.' : '请填写工号。'); return; }
+  if (!isPinValid(pin)) { adminBrowseMsg(en ? 'PIN must be 6 digits.' : '密码必须是 6 位数字。'); return; }
+  if (isBrowseOnlyEmp(emp)) { adminBrowseMsg(en ? 'Already a browse account.' : '这个工号已经是浏览账号。'); return; }
+  var key = empKeyFor(emp);
+  if (!key) { adminBrowseMsg(en ? 'Invalid employee ID.' : '工号格式不对。'); return; }
+  adminBrowseMsg(en ? 'Checking the account directory…' : '正在核对账号目录…');
+  sbGetAccountJson(key).then(function (j) {
+    if (j && j.hit) { adminBrowseMsg(en ? 'This employee ID is already registered. Use a free one.' : '该工号已被注册，请换一个。'); return; }
+    var cfg = loadBrowseAccounts();
+    var ids = (cfg.ids || []).slice(); ids.push(emp);
+    var names = {};
+    for (var k in (cfg.names || {})) names[k] = cfg.names[k];
+    names[emp] = name;
+    var next = { ver: Math.max(Date.now(), (cfg.ver || 0) + 1), ids: ids, names: names };
+    var now = Date.now();
+    var rec = {
+      key: key, akey: key, phone: '',
+      pin: pinHash(emp, pin), pinSetAt: now,
+      snap: { emp: emp, cn: name, en: name, name: name, ts: now },
+      events: {}, details: {}, fa: {}, ts: now
+    };
+    // 先发布标记（学员端靠它放行登录/排除榜单），再建账号；重复添加是幂等的。
+    return adminPublishBrowseAccounts(next).then(function (okCfg) {
+      if (!okCfg) throw new Error('config');
+      return Promise.all([sbUpsertAccount(key, rec, now), sbUpsertSnapshot(key, rec, now)]);
+    }).then(function () {
+      adminBrowseMsg(en ? 'Added. It can sign in from any device with this ID and PIN.' : '已添加。现在可以用这个工号和密码在任意设备登录。');
+      adminState.browsePanel = false;
+      render();
+    }, function () {
+      adminBrowseMsg(en ? 'Cloud write failed. Please press Add again — retrying is safe.' : '云端写入失败，请再点一次添加；重复操作不会出错。');
+    });
+  }, function () {
+    adminBrowseMsg(en ? 'Could not reach the account directory. Try again.' : '连不上账号目录，请重试。');
+  });
+}
+function adminBrowseAccountRemove(emp) {
+  var en = state.lang === 'en';
+  var e = normEmpNo(emp);
+  if (!e || !isBrowseOnlyEmp(e)) return;
+  if (!confirm(en ? 'Remove this browse account? Its PIN will be cleared and it can no longer sign in.' : '移除这个浏览账号？它的密码会被清空，之后无法登录。')) return;
+  var cfg = loadBrowseAccounts(), ids = [], names = {};
+  for (var i = 0; i < (cfg.ids || []).length; i++) { var x = normEmpNo(cfg.ids[i]); if (x && x !== e) ids.push(x); }
+  for (var k in (cfg.names || {})) if (normEmpNo(k) !== e) names[k] = cfg.names[k];
+  var next = { ver: Math.max(Date.now(), (cfg.ver || 0) + 1), ids: ids, names: names };
+  var key = empKeyFor(e);
+  adminPublishBrowseAccounts(next).then(function (ok) {
+    if (!ok) { adminBrowseMsg(en ? 'Cloud write failed, please retry.' : '云端写入失败，请重试。'); return; }
+    return sbGetAccountJson(key).then(function (j) {
+      if (!j || !j.hit) return true;
+      var rec = {
+        key: j.key || key, akey: key, phone: '', pin: '', pinSetAt: 0,
+        snap: j.snap || {}, events: j.events || [], details: j.details || {}, fa: j.fa || {}, ts: Date.now()
+      };
+      return sbUpsertAccount(key, rec, rec.ts);
+    }).then(function () {
+      adminBrowseMsg(en ? 'Removed. This account can no longer sign in.' : '已移除。这个账号现在无法登录。');
+      render();
+    }, function () {
+      adminBrowseMsg(en ? 'Removed from the list, but clearing the PIN failed. Please retry.' : '已从清单移除，但清空密码失败，请重试。');
+    });
+  });
+}
+
 function renderAdminStudents() {
   if (!adminState.authenticated) return renderAdminLogin();
   var en = state.lang === 'en';
@@ -30469,7 +30647,7 @@ function adminUnifiedRosterHtml(statusLine, en) {
   var nr = loadNameRoster();
   var all = adminRosterTableData();
   // 计数与列表共用 adminRosterBucketOf：一个工号只进一个类目，数字与内容一致。
-  var cnt = { reg: 0, diff: 0, pending: 0, idle: 0, reserved: 0, left: 0, off: 0 };
+  var cnt = { reg: 0, diff: 0, pending: 0, idle: 0, reserved: 0, left: 0, off: 0, browse: 0 };
   for (var i0 = 0; i0 < all.length; i0++) {
     var bk = adminRosterBucketOf(all[i0]);
     if (cnt[bk] != null) cnt[bk]++;
@@ -30494,8 +30672,10 @@ function adminUnifiedRosterHtml(statusLine, en) {
   html += '<input type="text" id="rosterSearch" value="' + escapeHtml(adminState.rosterQuery || '') + '" placeholder="' + (en ? 'Search ID / name' : '搜索工号或姓名') + '" maxlength="24" autocomplete="off" oninput="adminRosterSearchInput(this.value)">';
   html += adminRosterDeptSelectHtml(deptOpts, deptFilt, 'flex:0 0 auto;max-width:220px;padding:9px 10px;font-size:13px;border:1px solid var(--a-line2);border-radius:8px;background:#fff;', '');
   html += '<button class="admin-mini-btn" onclick="adminRosterFilterReset()" title="' + (en ? 'Clear department / level / search, keep the current category' : '撤销部门、级别与搜索筛选，保留当前类目') + '">↺ ' + (en ? 'Reset filters' : '重置筛选') + '</button>';
+  html += '<button class="admin-mini-btn" onclick="adminState.browsePanel=!adminState.browsePanel;render()" title="' + (en ? 'Manage browse-only accounts' : '管理不上榜的浏览账号') + '">👁 ' + (en ? 'Browse accounts' : '浏览账号') + '</button>';
   html += '<span class="st-count">📋 ' + (nr.ver ? (all.length) : 0) + (en ? ' IDs' : ' 个工号') + '</span>';
   html += '</div>';
+  html += adminBrowsePanelHtml(en);
   html += '<div class="tab-bar" style="margin-top:8px;">';
   var chips = [
     ['all', (en ? 'All' : '全部')],
@@ -30505,7 +30685,8 @@ function adminUnifiedRosterHtml(statusLine, en) {
     ['idle', (en ? 'Not registered' : '未注册') + ' ' + cnt.idle],
     ['reserved', (en ? 'Reserved' : '预留工号') + ' ' + cnt.reserved],
     ['left', (en ? 'Left' : '已离职') + ' ' + cnt.left],
-    ['off', (en ? 'Blocked' : '被拦截') + ' ' + cnt.off]
+    ['off', (en ? 'Blocked' : '被拦截') + ' ' + cnt.off],
+    ['browse', (en ? 'Browse only' : '浏览账号') + ' ' + cnt.browse]
   ];
   for (var c1 = 0; c1 < chips.length; c1++) {
     html += '<div class="chip ' + (filt === chips[c1][0] ? 'active' : '') + '" onclick="adminState.rosterFilter=\'' + chips[c1][0] + '\';adminState.rosterPage=0;render()">' + chips[c1][1] + '</div>';
@@ -30582,21 +30763,24 @@ function adminUnifiedRosterHtml(statusLine, en) {
       html += '<tr' + (justBack ? ' style="background:#f7fbff;"' : '') + '>';
       html += '<td><span class="st-name" style="font-family:monospace;">' + escapeHtml(rr.emp) + '</span><br>'
         + (isLeft2 ? adminRosterLeftChip(en) : adminRosterStatusChip(sst)) + '</td>';
-      html += '<td><input class="cell" value="' + escapeHtml(rr.rosterCn) + '" placeholder="—" onchange="adminRosterRowEdit(\'' + jsKey(rr.emp) + '\',\'cn\',this.value)"></td>';
-      html += '<td><input class="cell" value="' + escapeHtml(rr.rosterEn) + '" placeholder="—" onchange="adminRosterRowEdit(\'' + jsKey(rr.emp) + '\',\'en\',this.value)"></td>';
-      html += '<td>' + adminRosterLvSelect(rr.emp, rr.rosterLv, en) + '</td>';
-      html += '<td>' + (rr.reg ? ((escapeHtml(rr.reg.cn) + (rr.reg.cn && rr.reg.en ? ' / ' : '') + escapeHtml(rr.reg.en)) || '<span class="dash">—</span>') : '<span class="dash">' + (en ? 'not yet' : '未注册') + '</span>') + '</td>';
+      // 浏览账号不进名册：名册姓名/级别输入框一律不渲染，避免误把它写进白名单。
+      html += '<td>' + (rr.browse ? '<span class="dash">—</span>' : '<input class="cell" value="' + escapeHtml(rr.rosterCn) + '" placeholder="—" onchange="adminRosterRowEdit(\'' + jsKey(rr.emp) + '\',\'cn\',this.value)">') + '</td>';
+      html += '<td>' + (rr.browse ? '<span class="dash">—</span>' : '<input class="cell" value="' + escapeHtml(rr.rosterEn) + '" placeholder="—" onchange="adminRosterRowEdit(\'' + jsKey(rr.emp) + '\',\'en\',this.value)">') + '</td>';
+      html += '<td>' + (rr.browse ? '<span class="dash">—</span>' : adminRosterLvSelect(rr.emp, rr.rosterLv, en)) + '</td>';
+      html += '<td>' + (rr.browse ? escapeHtml(rr.browseName || browseAccountNameOf(rr.emp) || (en ? 'Browse account' : '浏览账号')) : (rr.reg ? ((escapeHtml(rr.reg.cn) + (rr.reg.cn && rr.reg.en ? ' / ' : '') + escapeHtml(rr.reg.en)) || '<span class="dash">—</span>') : '<span class="dash">' + (en ? 'not yet' : '未注册') + '</span>')) + '</td>';
       html += '<td>' + (rr.reg && rr.reg.div ? escapeHtml(rr.reg.div + (rr.reg.dept ? ' · ' + rr.reg.dept : '')) : '<span class="st-muted">—</span>') + '</td>';
       html += '<td>' + (rr.reg && rr.reg.ts ? fmtSyncTime(rr.reg.ts) + (rr.reg.exams ? '<div class="st-muted">' + rr.reg.exams + (en ? ' exam(s)' : ' 次考试') + '</div>' : '') : '<span class="st-muted">—</span>') + '</td>';
       // ---- 行内操作（按状态给不同动作）----
       html += '<td style="text-align:right;white-space:nowrap;">';
       var acts = '';
       if (rr.reg) {
-        if (sst === 'pending') acts += '<button class="st-btn primary" onclick="adminClearNeedsVerify(\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Mark verified' : '标记已核实') + '">✓ ' + (en ? 'Verify' : '核实') + '</button> ';
+        if (sst === 'pending' && !rr.browse) acts += '<button class="st-btn primary" onclick="adminClearNeedsVerify(\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Mark verified' : '标记已核实') + '">✓ ' + (en ? 'Verify' : '核实') + '</button> ';
         acts += '<button class="st-btn" onclick="adminOpenStudentDetail(\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Open profile' : '打开档案') + '">' + (en ? 'Profile' : '档案') + '</button> ';
-        // 简单资料编辑（2026-11-12）：行内展开编辑表单（工号/中英文名/部门），走三写链路
-        acts += '<button class="st-btn' + (adminState.editStudent === rr.reg.key ? ' primary' : '') + '" onclick="adminRosterEditToggle(\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Edit basic info' : '编辑基本资料') + '">✎</button> ';
-        if ((rr.rosterCn || rr.rosterEn)) acts += '<button class="st-btn" onclick="adminRosterApplyNames(\'' + jsKey(rr.emp) + '\',\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Overwrite registered names with the roster' : '用名册姓名覆盖注册姓名') + '">⬇️</button> ';
+        if (!rr.browse) {
+          // 简单资料编辑（2026-11-12）：行内展开编辑表单（工号/中英文名/部门），走三写链路
+          acts += '<button class="st-btn' + (adminState.editStudent === rr.reg.key ? ' primary' : '') + '" onclick="adminRosterEditToggle(\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Edit basic info' : '编辑基本资料') + '">✎</button> ';
+          if ((rr.rosterCn || rr.rosterEn)) acts += '<button class="st-btn" onclick="adminRosterApplyNames(\'' + jsKey(rr.emp) + '\',\'' + jsKey(rr.reg.key) + '\')" title="' + (en ? 'Overwrite registered names with the roster' : '用名册姓名覆盖注册姓名') + '">⬇️</button> ';
+        }
       }
       if (isLeft2) {
         acts += '<button class="st-btn primary" onclick="adminStaffSetActive(\'' + jsKey(rr.emp) + '\')">' + (en ? 'Restore' : '恢复在职') + '</button>';
@@ -30606,11 +30790,14 @@ function adminUnifiedRosterHtml(statusLine, en) {
           + '<option value="none"' + (nameRosterReasonOf(rr.emp) === 'none' ? ' selected' : '') + '>' + (en ? 'No such ID' : '不存在此工号') + '</option>'
           + '</select>';
         acts += '<button class="st-btn primary" onclick="adminRosterReadd(\'' + jsKey(rr.emp) + '\')">' + (en ? 'Re-add' : '重新加入') + '</button>';
-      } else if (rr.emp) {
+      } else if (rr.emp && !rr.browse) {
         acts += '<button class="st-btn" style="color:#c0392b;" onclick="adminStaffSetLeft(\'' + jsKey(rr.emp) + '\')" title="' + (en ? 'Take out of service' : '设为离职') + '">' + (en ? 'Left' : '离职') + '</button>';
       }
+      if (rr.browse) {
+        acts += '<button class="st-btn" style="color:#c0392b;" onclick="adminBrowseAccountRemove(\'' + jsKey(rr.emp) + '\')" title="' + (en ? 'Remove browse account and clear its PIN' : '移除浏览账号并清空密码') + '">' + (en ? 'Remove' : '移除') + '</button>';
+      }
       // 删除账号（2026-11-12）：移出名册 + 加入黑名单，学员端无法再用该工号注册
-      if (rr.reg && !isLeft2) {
+      if (rr.reg && !isLeft2 && !rr.browse) {
         acts += '<button class="st-btn" style="color:#c0392b;" onclick="adminRosterDeleteAccount(\'' + jsKey(rr.emp) + '\')" title="' + (en ? 'Delete account (blacklisted, cannot re-register)' : '删除该账号（加入黑名单，不能再注册）') + '">🗑</button>';
       }
       html += acts + '</td>';
