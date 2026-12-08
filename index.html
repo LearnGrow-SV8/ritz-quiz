@@ -13868,8 +13868,8 @@ function raceBadgeDesc(b, lang) {
       var se1 = badgeSecValid(def && def.sec);
       var scope1 = se1 ? (' in ' + raceSecMeta(se1).en) : '';
       return mc1 > 0
-        ? (n + ' check-ins + ' + mc1 + ' correct answers' + scope1 + ', this round only')
-        : ('Check in ' + n + ' day(s)' + scope1 + ' this round only');
+        ? (n + ' check-ins + ' + mc1 + ' correct answers' + scope1 + ' this round')
+        : ('Check in ' + n + ' day(s)' + scope1 + ' this round');
     }
     return rule === BADGE_RULE_STREAK ? (n + ' days in a row')
       : rule === BADGE_RULE_PERIOD ? (n + ' days in one round') : (n + ' days all-time');
@@ -13890,8 +13890,8 @@ function raceBadgeDesc(b, lang) {
     var se2 = badgeSecValid(def && def.sec);
     var scope2 = se2 ? ('在「' + raceSecMeta(se2).cn + '」板块') : '';
     return mc2 > 0
-      ? ('当期' + scope2 + '打卡 ' + n + ' 天 + 答对 ' + mc2 + ' 题，过期不补')
-      : ('当期' + scope2 + '打卡 ' + n + ' 天可得，过期不补');
+      ? ('当期' + scope2 + '打卡 ' + n + ' 天 + 答对 ' + mc2 + ' 题')
+      : ('当期' + scope2 + '打卡 ' + n + ' 天可得');
   }
   return rule === BADGE_RULE_STREAK ? ('连续打卡 ' + n + ' 天')
     : rule === BADGE_RULE_PERIOD ? ('单期累计打卡 ' + n + ' 天') : ('累计打卡 ' + n + ' 天');
@@ -16855,9 +16855,8 @@ function raceBadgeInfoShow(rawId) {
   if (!def || typeof document === 'undefined' || !document.body || !document.body.appendChild) return;
   var en = state.lang === 'en';
   var c1 = def.c1 || '#ffcf6b', c2 = def.c2 || '#d99a00';
-  // 往期荣耀（板块/全题库榜）：只挂一枚小标签 —— 标签已经把
-  // "这是往届的、跟本期无关"说完了，不再补多余文字。
-  var past = raceBadgeIsPastHonor(def);
+  // 2026-12-08：弹窗不再另挂「往期荣耀 · 不是本期排名」——榜单 chip 上已标「往期」，
+  // 弹窗重复一遍是啰嗦。raceBadgeIsPastHonor 仍用于 chip 标记，此处只是不渲染标签。
   var overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
   overlay.innerHTML =
@@ -16865,7 +16864,6 @@ function raceBadgeInfoShow(rawId) {
       '<div style="width:64px;height:64px;margin:4px auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:32px;line-height:1;background:linear-gradient(135deg,' + c1 + ',' + c2 + ');box-shadow:0 2px 8px rgba(200,140,0,.35);">' + raceBadgeIcon(def) + '</div>' +
       '<div class="confirm-title" style="margin-bottom:4px;">' + escapeHtml(raceBadgeName(def)) + '</div>' +
       '<div style="font-size:11px;color:#b7791f;font-weight:600;margin-bottom:4px;">' + badgeCatLabel(badgeCatOf(def.rule)) + '</div>' +
-      (past ? '<div style="display:inline-block;margin:0 0 7px;padding:2px 9px;border-radius:999px;font-size:10.5px;font-weight:700;color:#8a5a00;background:#fff4d6;border:1px solid #f2d69a;">' + escapeHtml(t('race_badge_past_tag')) + '</div>' : '') +
       '<div class="confirm-body" style="text-align:center;">' + escapeHtml(raceBadgeDesc(def)) + '</div>' +
       '<div class="confirm-actions"><button class="confirm-btn primary" data-act="ok">' + t('race_badge_ok') + '</button></div>' +
     '</div>';
