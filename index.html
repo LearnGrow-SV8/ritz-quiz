@@ -8350,21 +8350,56 @@ function trainerAliasMap() {
   return _trainerAlias;
 }
 // 返回计分单位 key；'' = 明确不计分；null = 写法未收录，需人工核对。
+// 🔴 层级规则（2026-12-08 用户用真实名单核定）：归集必须落到三级 Section，
+//    父级 Department（Front Office / Housekeeping / Western Kitchen / Sales & Marketing）
+//    绝不能整块归入一个单位——它下面挂着分属不同单位的 section。
 function trainerUnitOf(row) {
   row = row || {};
   var map = trainerAliasMap();
-  var fields = [row.sub, row.dept, row.div];
-  for (var f = 0; f < fields.length; f++) {
-    var n = trainerNorm(fields[f]);
-    if (!n) continue;
-    if (map.__ex[n]) return '';
-    if (map[n]) return map[n];
+  var div = trainerNorm(row.div), dept = trainerNorm(row.dept), sub = trainerNorm(row.sub);
+
+  // ① 明确排除项（任意层级命中即不计分）：IT / 四线办公室 / 行政办公室 / Dormitory / Locker
+  if ((sub && map.__ex[sub]) || (dept && map.__ex[dept]) || (div && map.__ex[div])) return '';
+
+  // ② 一级部门兜底：只有 Engineering / Finance 整条线归唯一单位（办公室、IT 已在①排除）
+  if (div === 'eng' || div === 'engineering' || div === '工程部') return 'ENG|Operations';
+  if (div === 'finance' || div === '财务部') return 'Finance|Finance';
+
+  // ③ 父级 Department 下的 Section 精确归集
+  if (dept === 'frontoffice') {
+    if (sub === 'foadministration' || sub === 'frontdesk' || sub === 'fddm') return 'Rooms|FD+DM';
+    if (sub === 'pbx') return 'Rooms|PBX';
+    if (sub === 'guestrelation' || sub === 'guestrelations') return 'Rooms|GR&GS';
+    return null; // 只写 Front Office、未细分 section → 待核对，不整块吞
   }
-  // 说明文件：Engineering / Finance 的「所有部门都放在一个里面」→ 一级部门整条线归唯一单位。
-  // 未收录的下级写法也归入；明确排除项（工程部办公室 / IT 等）已在上面 __ex 命中并提前返回 ''。
-  var dv = trainerNorm(row.div);
-  if (dv === 'eng' || dv === 'engineering' || dv === '工程部') return 'ENG|Operations';
-  if (dv === 'finance' || dv === '财务部') return 'Finance|Finance';
+  if (dept === 'housekeeping') {
+    if (sub === 'laundry') return 'Rooms|Laundry';
+    return 'Rooms|Housekeeping'; // Floor / HSKP Administration / Public Area / 空
+  }
+  if (dept === 'westernkitchen') {
+    if (sub === 'pastry') return 'Culinary|Pastry';
+    if (sub === 'gardemanger' || sub === 'butcher') return 'Culinary|Banquet Kitchen';
+    return null; // 只写 Western Kitchen、未细分 → 待核对
+  }
+  if (dept === 'salesmarketing') return 'S&M|Sales'; // Sales section + 空 section 的办公室
+  // 二级只写 Administration 时按一级判定：HR / S&M 归计分单位，其余四线办公室不计分
+  if (dept === 'administration') {
+    if (div === 'hr' || div === 'humanresources') return 'HR|HR Office';
+    if (div === 'sm') return 'S&M|Sales';
+    return '';
+  }
+  // 以下父级 Department 的内部 section 全部归同一单位
+  if (dept === 'chinesekitchen') return 'Culinary|Chinese Kitchen';
+  if (dept === 'banquet' && div === 'fb') return 'F&B|Banquet';
+  if (dept === 'spafitness') return 'Rooms|Spa & Fitness';
+  if (dept === 'accounting') return 'Finance|Finance';
+  if (dept === 'operations') return 'ENG|Operations';
+  if (dept === 'personnel') return 'HR|HR Office';
+
+  // ④ 三级 Section 优先（兼容 sub 里直接写部门名的老写法）
+  if (sub && map[sub]) return map[sub];
+  // ⑤ 二级 Department 通用别名
+  if (dept && map[dept]) return map[dept];
   return null;
 }
 function trainerUnitExcludedOf(row) {
