@@ -14497,7 +14497,7 @@ function avatarAkeyNow() {
 function avatarMyFrame() {
   var rec = {};
   try { rec = raceLocalRecord() || {}; } catch (e) { rec = {}; }
-  try { return raceTopFrame(rec); } catch (e2) { return null; }
+  try { return raceDisplayFrameOf(rec); } catch (e2) { return null; }
 }
 // "上传到云端"图标：内联 SVG 而不是 emoji —— ☁️ 在多数系统里只是个天气云，
 // 一眼看不出是上传；这里画的是云 + 向上的箭头（描边色跟随按钮文字色）。
@@ -14765,12 +14765,27 @@ function raceFrameSectionHtml(counts) {
   var en = state.lang === 'en';
   var rows = raceFrameRows(counts);
   if (!rows.length) return '';
+  var rec = {};
+  try { rec = raceLocalRecord() || {}; } catch (e) { rec = {}; }
+  var shown = raceDisplayFrameOf(rec), shownCat = shown && shown.cat;
   var html = '<h4 style="margin:16px 2px 8px;">🖼 ' + t('race_frame_title') + '</h4>';
   html += '<div class="q-card" style="padding:12px;">';
   html += '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">';
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i], meta = badgeCatMeta(r.cat);
     var label = badgeCatLabel(r.cat).replace(/^\S+\s/, '');   // 去掉分类 emoji，避免和图标重复
+    // 已解锁的框可自选一个作为展示（2026-12-08）；点当前展示的框 = 取消，回到默认那枚。
+    // 按钮是圆圈的兄弟节点，不会误触发「看说明」弹窗。
+    var setBtn = '';
+    if (r.unlocked) {
+      var isShown = shownCat === r.cat;
+      setBtn = '<div onclick="raceSetShowFrame(\'' + r.cat + '\')" style="margin-top:6px;text-align:center;'
+        + 'font-size:10.5px;font-weight:600;cursor:pointer;padding:3px 0;border-radius:6px;'
+        + (isShown
+          ? 'background:#fff8e1;color:#8a5a00;border:1px solid #f0b357;">📌 ' + t('race_frame_showing')
+          : 'background:#f4f6f8;color:#000;border:1px dashed #d8dee4;">' + t('race_frame_set_show')) + '</div>';
+    }
+    html += '<div>';
     html += '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:10px;'
       + 'border:1px solid ' + (r.unlocked ? '#f0b357' : '#e2e6ea') + ';background:' + (r.unlocked ? '#fffdf5' : '#fafbfc') + ';">'
       + raceFrameCircleHtml('<span style="font-weight:700;color:' + (r.unlocked ? '#b7791f' : '#b0b8bf') + ';">' + meta.icon + '</span>',
@@ -14779,6 +14794,8 @@ function raceFrameSectionHtml(counts) {
       + escapeHtml(label) + '</div><div style="font-size:10.5px;color:#9aa3ad;">'
       + (r.unlocked ? ('✓ ' + t('race_frame_unlocked')) : t('race_frame_locked').replace('{n}', String(r.total - r.got)))
       + ' · ' + r.got + '/' + r.total + '</div></div></div>';
+    html += setBtn;
+    html += '</div>';
   }
   html += '</div>';
   html += '</div>';
@@ -15475,7 +15492,7 @@ function raceRowNameOf(raw, race) {
 function raceAvatarFieldsOf(raw, race) {
   var snap = (raw && raw.snap) || {};
   var frame = null;
-  try { frame = raceTopFrame(race); } catch (e) { frame = null; }
+  try { frame = raceDisplayFrameOf(race); } catch (e) { frame = null; }
   return {
     av: String(snap.av || ''),
     cn: String(snap.cn || ''),
@@ -15945,7 +15962,7 @@ function raceTierStripHtml() {
   var shown = st.locked ? st.eff : st.days;   // 掉级锁定后展示"重新累计"的天数，跟升级口径一致
   var tier = st.tier, nx = raceTierNext(shown);
   var frame = null;
-  try { frame = raceTopFrame(rec); } catch (e2) { frame = null; }
+  try { frame = raceDisplayFrameOf(rec); } catch (e2) { frame = null; }
   var html = '<div class="q-card" style="margin-bottom:10px;display:flex;align-items:center;gap:10px;padding:12px;">';
   // 圈里装本人头像（不是段位图标）：段位名字就在右边文字里，装同一个图标等于重复。
   // 头像是自己设的，圈是集齐系列才解锁的，两者叠在一起才叫「专属」。
