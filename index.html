@@ -6136,12 +6136,16 @@ var I18N = {
   race_cal_legend: {cn:'实底色＝当日已打卡；金边虚线＝可用补签卡补签；徽章标记＝当日解锁徽章', en:'Solid: Completed. Golden dashed: make-up card available. Badge icon: Badge unlocked on this day.'},
   race_cal_week: {cn:'一二三四五六日', en:'M T W T F S S'},
   race_board_days: {cn:'📅 打卡天数', en:'📅 Check-in days'},
+  race_board_newcomer: {cn:'🆕 新人榜', en:'🆕 New Joiners'},
+  race_board_newcomer_hint: {cn:'统计范围：入职 30 天内的新人 · 本届 · 全部板块总榜成绩。单人不重复出现，排序口径与总榜一致；新人照常参加其他榜单。', en:'Scope: New joiners within 30 days of hire · this round · overall scoreboard across all modules. Each person appears once, ranked exactly as on the overall board; new joiners also appear on all other boards.'},
   race_board_days_hint_period: {cn:'统计范围：本届赛事全体参赛绅士淑女的打卡天数。单日多次答题仅计一日，榜单依打卡天数排序；天数相同时，则比对累计挑战总次数。', en:'Scope: Check-in days of all participating Ladies and Gentlemen for the current contest. Multiple attempts on the same day count as one day only. Ranking is determined by total check-in days; total quiz attempts serve as the tiebreaker.'},
   race_board_days_hint_dept: {cn:'统计范围：本届赛事各部门参赛人员的打卡天数合计。单日多次答题仅计一日。', en:'Scope: The sum of check-in days of each department\u2019s participants in the current contest. Multiple attempts on the same day count as one day only.'},
   race_board_days_hint_dept_avg: {cn:'统计范围：本届赛事各部门参赛人员的打卡天数，按部门人均天数排序（部门打卡总天数 \u00f7 参赛人数）。单日多次答题仅计一日。', en:'Scope: Check-in days of each department\u2019s participants in the current contest, ranked by average per participant (total check-in days \u00f7 participants). Multiple attempts on the same day count as one day only.'},
   race_board_days_hint_best: {cn:'统计范围：全体绅士淑女的历届累计打卡天数，单日仅计一日，新一届赛事开启后记录不清空。', en:'Scope: All-time check-in days of all Ladies and Gentlemen, one day counted once, preserved when a new contest launches.'},
   // 竞速闯关徽章（2026-11-04）：赛季结束后统一结算，赛中只在榜单上报当前名次
   race_dept_days_mode: {cn:'部门打卡天数统计口径', en:'Department check-in ranking'},
+  race_admin_newcomer_board: {cn:'显示新人榜', en:'Show New Joiners board'},
+  race_admin_newcomer_board_hint: {cn:'开启后，学员端「个人榜 · 本届」新增「新人榜」；关闭则不显示。入职 30 天内的新人仍照常出现在其他榜单。', en:'When on, a New Joiners board appears on the student leaderboard (Current round · Individual). New joiners still appear on all other boards either way.'},
   race_dept_days_sum: {cn:'部门总打卡天数（鼓励更多人参与）', en:'Total days (rewards headcount)'},
   race_dept_days_avg: {cn:'部门人均打卡天数（大小部门更公平）', en:'Average per person (fairer across sizes)'},
   race_badge_s7: {cn:'连续打卡 7 天', en:'7-day streak'},
@@ -8252,7 +8256,7 @@ function rosterLvOf(emp) {
 // 的链路都要用它，否则级别会在往返中被抹掉。空值按 '' 兜底。
 function rosterRowCopy(v) {
   v = v || {};
-  return { cn: String(v.cn || ''), en: String(v.en || ''), lv: normRaceLv(v.lv) };
+  return { cn: String(v.cn || ''), en: String(v.en || ''), lv: normRaceLv(v.lv), hire: normHireDate(v.hire) || '' };
 }
 function loadNameRoster() {
   try {
@@ -8463,29 +8467,67 @@ function rosterGridFromText(raw) {
   for (var i = 0; i < lines.length; i++) grid.push(rosterCsvCells(lines[i]));
   return grid;
 }
-// 二维表 → {count, rows:{工号:{cn,en}}, issues:[]}。列序无关：按单元格特征识别。
+// 入职日期归一：Excel 日期序列号 / 常见写法 → YYYY-MM-DD（北京时间自然日）。
+// 返回空串 = 不是可识别的日期。序列号只在「表头已标明这是入职日期列」时才认，
+// 否则 5 位工号会被误判成日期；8 位紧凑日期同理，只在工号已经认出来之后才认。
+function hireDateFromParts(y, mo, d) {
+  y = parseInt(y, 10); mo = parseInt(mo, 10); d = parseInt(d, 10);
+  if (!(y >= 1990 && y <= 2100) || !(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31)) return '';
+  var dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+  return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d;
+}
+function normHireDate(v, mode) {
+  var s = String(v == null ? '' : v).replace(/\u00a0/g, ' ').trim();
+  if (!s) return '';
+  var m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?$/);
+  if (m) return hireDateFromParts(m[1], m[2], m[3]);
+  if (mode === 'serial' && (m = s.match(/^(\d{4,6})(?:\.0+)?$/))) {
+    var n = parseInt(m[1], 10);
+    if (n < 30000 || n > 60000) return '';
+    var dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
+    return hireDateFromParts(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  }
+  if (mode === 'compact' && (m = s.match(/^(\d{4})(\d{2})(\d{2})$/))) return hireDateFromParts(m[1], m[2], m[3]);
+  return '';
+}
+// 二维表 → {count, rows:{工号:{cn,en,lv,hire}}, issues:[]}。列序无关：按单元格特征识别。
 //   · 纯数字（含 Excel 读成 5914.0 的情况）→ 工号
 //   · 含汉字 → 中文名
 //   · 纯字母 → 英文名
-// 表头行（工号/中文名/英文名/name…）自动跳过；同一工号重复出现只认第一行并记 issue。
+//   · 入职日期 → hire（表头可指认列；无表头时认 YYYY-MM-DD 等显式写法）
+// 表头行（工号/中文名/英文名/入职日期/name…）自动跳过；同一工号重复出现只认第一行并记 issue。
 function parseRosterGrid(grid) {
   var rows = {}, issues = [], seen = {};
   var list = grid || [];
+  // 表头里若有「入职日期」列，记下它的原始列号；空单元格会被 cells 丢掉，
+  // 所以必须同时记录每格在原始行里的下标，不能拿过滤后的下标去对表头。
+  var hireCol = -1, hdr = list[0] || [];
+  for (var hc = 0; hc < hdr.length; hc++) {
+    if (/^(入职日期|入职时间|入职日|入司日期|hire ?date|join(?:ing)? ?date|start ?date|onboard(?:ing)? ?date)/i.test(String(hdr[hc] == null ? '' : hdr[hc]).trim())) { hireCol = hc; break; }
+  }
   for (var i = 0; i < list.length; i++) {
-    var line = list[i] || [], cells = [];
+    var line = list[i] || [], cells = [], cellIdx = [];
     for (var c = 0; c < line.length; c++) {
       var v = String(line[c] == null ? '' : line[c]).replace(/\u00a0/g, ' ').trim();
-      if (v) cells.push(v);
+      if (v) { cells.push(v); cellIdx.push(c); }
     }
     if (!cells.length) continue;
     var joined = cells.join(' ').toLowerCase(), hasDigit = false;
     for (var c2 = 0; c2 < cells.length; c2++) if (/[0-9]/.test(cells[c2])) { hasDigit = true; break; }
-    // 表头行：没有数字，且首格就是表头词（工号 / 中文名 / 英文名 / 级别 / Employee ID…）。
+    // 表头行：没有数字，且首格就是表头词（工号 / 中文名 / 英文名 / 入职日期 / 级别 / Employee ID…）。
     // 只看首格是为了不把「没有工号」这类真数据行误判成表头。
-    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|emp|employee|name|chinese|english|level|grade|id|no\.)/i.test(cells[0])) continue;
-    var emp = '', cn = '', en = '', lv = '';
+    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|入职日期|入职时间|入职日|emp|employee|name|chinese|english|level|grade|hire|id|no\.)/i.test(cells[0])) continue;
+    var emp = '', cn = '', en = '', lv = '', hire = '';
     for (var c3 = 0; c3 < cells.length; c3++) {
       var t = cells[c3];
+      // 入职日期必须先于工号判断：Excel 读出来是 5 位序列号，只有表头指认才敢当日期。
+      if (cellIdx[c3] === hireCol) { hire = normHireDate(t, 'serial') || normHireDate(t, 'compact') || normHireDate(t); continue; }
+      if (!hire) {
+        var dTry = normHireDate(t);
+        if (dTry) { hire = dTry; continue; }
+        if (emp && !hire) { var dCmp = normHireDate(t, 'compact'); if (dCmp) { hire = dCmp; continue; } }
+      }
       if (!emp) {
         var m = t.match(/^(\d{1,8})(?:\.0+)?$/);
         if (m) { emp = normEmpNo(m[1]); continue; }
@@ -8518,7 +8560,7 @@ function parseRosterGrid(grid) {
     if (!emp) { issues.push({ line: i + 1, kind: 'no-id', text: cells.join(' , ') }); continue; }
     if (seen[emp] !== undefined) { issues.push({ line: i + 1, kind: 'dup', emp: emp, text: cells.join(' , ') }); continue; }
     seen[emp] = i + 1;
-    rows[emp] = { cn: cn, en: en, lv: lv };
+    rows[emp] = { cn: cn, en: en, lv: lv, hire: hire };
   }
   var count = 0;
   for (var k in rows) count++;
@@ -8629,10 +8671,14 @@ function adminRosterParseFile(buf, name) {
 // —— 与当前名册的差异（导入前给管理员过目）——
 function adminRosterDiff(rows) {
   var cur = loadNameRoster(), old = cur.rows || {};
-  var added = [], removed = [], renamed = [], same = 0, lvChanged = [];
+  var added = [], removed = [], renamed = [], same = 0, lvChanged = [], hireChanged = [];
   for (var e in rows) {
     var o = old[e];
     if (!o) { added.push(e); continue; }
+    // 入职日期变更单独记：新人榜资格靠它，导入后要能一眼核对改了几天。
+    if (normHireDate(o.hire) !== normHireDate(rows[e].hire)) {
+      hireChanged.push({ emp: e, hire0: normHireDate(o.hire), hire1: normHireDate(rows[e].hire) });
+    }
     // 级别变更单独记一份（2026-11-17）：管理员导入级别后要能一眼核对改了几个人，
     // 而不是和"改名"混在一起看不出来。
     if (normRaceLv(o.lv) !== normRaceLv(rows[e].lv)) {
@@ -8646,7 +8692,8 @@ function adminRosterDiff(rows) {
   added.sort(); removed.sort();
   renamed.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
   lvChanged.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
-  return { added: added, removed: removed, renamed: renamed, same: same, lvChanged: lvChanged };
+  hireChanged.sort(function (a, b) { return a.emp < b.emp ? -1 : (a.emp > b.emp ? 1 : 0); });
+  return { added: added, removed: removed, renamed: renamed, same: same, lvChanged: lvChanged, hireChanged: hireChanged };
 }
 // 已注册学员 vs 新名册：谁的姓名对不上、谁的工号不在册 —— 用与注册时完全相同的
 // 判定函数（nameRosterCheck），所以这里标红的，就是真正会被拦下 / 判为不符的人。
@@ -8681,8 +8728,8 @@ function adminPublishNameRoster(rows, opts) {
     var e = normEmpNo(k);
     if (!e) continue;
     var v = rows[k] || {};
-    // 🔴 必须保留级别（lv）：这里若只写 cn/en，导入的级别会在发布瞬间被抹掉。
-    rowsN[e] = { cn: String(v.cn || '').trim().slice(0, 40), en: String(v.en || '').trim().slice(0, 40), lv: normRaceLv(v.lv) };
+    // 🔴 必须保留级别（lv）与入职日期（hire）：这里若只写 cn/en，导入的配置会在发布瞬间被抹掉。
+    rowsN[e] = { cn: String(v.cn || '').trim().slice(0, 40), en: String(v.en || '').trim().slice(0, 40), lv: normRaceLv(v.lv), hire: normHireDate(v.hire) || '' };
   }
   // 历史工号：旧的 everIds ∪ 旧名册 ∪ 新名册 —— 只增不减，才判得出"已离职"。
   var ever = {}, prevEver = cur.everIds || [];
@@ -8905,6 +8952,10 @@ function adminRosterStageImport(parsed, fname) {
     if (!normRaceLv(parsed.rows[e2].lv) && curRows[e2] && normRaceLv(curRows[e2].lv)) {
       parsed.rows[e2].lv = normRaceLv(curRows[e2].lv);
     }
+    // 入职日期同理：文件没写（含整列缺失）时沿用名册里已有的日期，别被空值抹掉。
+    if (!normHireDate(parsed.rows[e2].hire) && curRows[e2] && normHireDate(curRows[e2].hire)) {
+      parsed.rows[e2].hire = normHireDate(curRows[e2].hire);
+    }
   }
   adminState.rosterPending = {
     rows: parsed.rows,
@@ -8925,13 +8976,13 @@ function adminRosterConfirmImport() {
   var en = state.lang === 'en';
   var p = adminState.rosterPending;
   if (!p || !p.rows) return;
-  var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [] };
+  var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [], hireChanged: [] };
   var total = 0;
   for (var k in p.rows) total++;
-  var lvN = (d.lvChanged || []).length;
+  var lvN = (d.lvChanged || []).length, hireN = (d.hireChanged || []).length;
   var msg = en
-    ? 'Apply this roster?\n\n· ' + total + ' employee IDs in the file\n· ' + d.added.length + ' new\n· ' + d.removed.length + ' removed → marked as "left the hotel"\n· ' + d.renamed.length + ' name change(s)\n· ' + lvN + ' level change(s)\n\nAfter publishing, ONLY these IDs can register and sign in.'
-    : '确认导入这份名册？\n\n· 文件里共 ' + total + ' 个工号\n· 新增 ' + d.added.length + ' 个\n· 移除 ' + d.removed.length + ' 个（自动标为「已离职」）\n· 姓名变更 ' + d.renamed.length + ' 个\n· 级别变更 ' + lvN + ' 个\n\n发布后，只有名册里的工号能注册和登录。';
+    ? 'Apply this roster?\n\n· ' + total + ' employee IDs in the file\n· ' + d.added.length + ' new\n· ' + d.removed.length + ' removed → marked as "left the hotel"\n· ' + d.renamed.length + ' name change(s)\n· ' + lvN + ' level change(s)\n· ' + hireN + ' hire date change(s)\n\nAfter publishing, ONLY these IDs can register and sign in.'
+    : '确认导入这份名册？\n\n· 文件里共 ' + total + ' 个工号\n· 新增 ' + d.added.length + ' 个\n· 移除 ' + d.removed.length + ' 个（自动标为「已离职」）\n· 姓名变更 ' + d.renamed.length + ' 个\n· 级别变更 ' + lvN + ' 个\n· 入职日期变更 ' + hireN + ' 个\n\n发布后，只有名册里的工号能注册和登录。';
   if (!confirm(msg)) return;
   adminRosterMsg(en ? 'Publishing…' : '正在发布…');
   adminPublishNameRoster(p.rows).then(function (ok) {
@@ -9162,16 +9213,17 @@ function adminRosterApplyNames(emp, stuKey) {
     render();
   });
 }
-// ⑥ 名册模板下载：列序固定 级别 · 英文名 · 中文名 · 工号（2026-11-17 用户指定；
+// ⑥ 名册模板下载：列序固定 级别 · 英文名 · 中文名 · 工号 · 入职日期（2026-12-08 补入职日期列）。
 //    导入解析本身列序无关，模板只是给管理员一个照填的样子）。首行表头会被解析器自动跳过。
 //    级别可选：T/L/S = ×1 · B/A = ×1.5 · G（GT）= ×2；官方英文全称见 RACE_LV_EN。
+//    入职日期可选：YYYY-MM-DD；新人榜按它在北京时间动态判断资格。
 function adminRosterTemplateDl() {
   var rows = [
-    ['级别', '英文名', '中文名', '工号'],
-    ['G', 'David Wang', '王大伟', '1001'],
-    ['T', 'Maria Garcia Lopez', '', '1002'],
-    ['S', '', '陈小明', '1003'],
-    ['', 'Anna Lee', '李安娜', '1004']
+    ['级别', '英文名', '中文名', '工号', '入职日期'],
+    ['G', 'David Wang', '王大伟', '1001', '2026-11-01'],
+    ['T', 'Maria Garcia Lopez', '', '1002', '2026-12-01'],
+    ['S', '', '陈小明', '1003', ''],
+    ['', 'Anna Lee', '李安娜', '1004', '']
   ];
   var lines = [];
   for (var i = 0; i < rows.length; i++) lines.push(rows[i].join(','));
@@ -15427,6 +15479,23 @@ function raceDeptAggRows(secFilter) {
 // 分数榜对进度落后的人没有激励，打卡天数能让"每天都来"这件事被看见。
 // 'period'/'dept' 口径 = 本届；'best' = 历届累计（与历史最佳榜的跨届口径一致）。
 var RACE_DAYS_KEY = '__days__';
+// 新人榜：全部板块总榜的新人子集，排序口径完全复用 raceBoardRowsFrom。
+var RACE_NEW_KEY = '__new__';
+function raceNewcomerBoardOn() {
+  var c = raceConfOf();
+  return !!(c && c.newcomerBoardOn === true);
+}
+function raceNewcomerRowsFrom(list, scope, rid) {
+  list = list || [];
+  var out = [];
+  for (var i = 0; i < list.length; i++) if (raceNewcomerOf(list[i])) out.push(list[i]);
+  // sec 传空 = 每人取各板块最佳里最好的那条，正是「全部板块总榜」的口径。
+  return raceBoardRowsFrom(out, scope, '', rid);
+}
+function raceNewcomerRows(scope) {
+  var c = raceConfOf();
+  return raceNewcomerRowsFrom(state.raceBoard || [], scope, c && c.id);
+}
 function raceDaysRowsFrom(list, scope, rid) {
   list = list || [];
   var filter = (scope === 'best') ? '' : (rid || '');
@@ -16003,6 +16072,34 @@ function raceBoardRosterFilter(list) {
     out.push(list[i]);
   }
   return out;
+}
+// ===== 新人榜（2026-12-08）=====
+// 新人 = 名册里写了入职日期、且按北京时间今天仍在入职 30 天内的人。
+// 入职当天记为第 1 天：第 30 天（diff=29）仍在榜，第 31 天（diff=30）起自动移出。
+// 唯一出口 raceNewcomerOf：任何其它榜单都不调用它，新人照常混在所有榜单里。
+var RACE_NEWCOMER_DAYS = 30;
+function raceRowEmpOf(raw) {
+  var snap = (raw && raw.snap) || {};
+  var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
+  var emp = normEmpNo(dashEmpNoOf(snap, key));
+  if (!emp && /^e\d+$/i.test(key)) emp = normEmpNo(key.slice(1));
+  return emp;
+}
+function raceNewcomerHireOf(raw) {
+  var emp = raceRowEmpOf(raw);
+  if (!emp) return '';
+  var r = loadNameRoster();
+  var row = (r && r.rows) ? r.rows[emp] : null;
+  return row ? (normHireDate(row.hire) || '') : '';
+}
+function raceNewcomerOf(raw, nowTs) {
+  var hire = raceNewcomerHireOf(raw);
+  if (!hire) return false;
+  var today = raceDayKeyBj(nowTs);
+  var a = Date.parse(today + 'T00:00:00Z'), b = Date.parse(hire + 'T00:00:00Z');
+  if (!isFinite(a) || !isFinite(b)) return false;
+  var diff = Math.round((a - b) / 86400000);
+  return diff >= 0 && diff < RACE_NEWCOMER_DAYS;
 }
 // quiet = 静默自愈：失败时不改状态位、不显示"正在载入"，成功才落数据，
 // 这样"看不到排行榜"的错误提示不会被一次失败的重试冲掉。
@@ -17610,11 +17707,18 @@ function renderRaceBoard() {
   var sec = state.raceBoardSec || '';
   // 进步之星跟板块无关（比的是自己的历届最佳），不显示板块切换条
   var isMoverTab = tab === 'mover';
+  var isDeptTab = tab === 'dept';
+  // 新人榜只在「个人榜 · 本届」出现：切到历史最佳 / 部门榜 / 进步之星会自动回到
+  // 全部板块总榜，后台关掉开关时同样归位，不会留下一张看不见的空榜。
+  var isNew = sec === RACE_NEW_KEY && tab === 'period' && raceNewcomerBoardOn();
+  if (sec === RACE_NEW_KEY && !isNew) { sec = ''; state.raceBoardSec = ''; }
   // 打卡天数榜与板块榜平行，放在「全部板块总榜」左边 —— 位置显眼，但默认选中的
   // 仍是全部板块总榜（raceOpenBoard 里重置），不喧宾夺主。
+  // 新人榜再放在打卡天数榜左边（2026-12-08），只有后台开了开关才渲染。
   var isDays = sec === RACE_DAYS_KEY;
   if (!isMoverTab) {
   html += '<div id="raceSecStrip" style="position:relative;display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;-webkit-overflow-scrolling:touch;">';
+  if (tab === 'period' && raceNewcomerBoardOn()) html += raceBoardChip(RACE_NEW_KEY, t('race_board_newcomer'), isNew);
   html += raceBoardChip(RACE_DAYS_KEY, t('race_board_days'), isDays);
   html += raceBoardChip('', '\ud83d\udcca ' + t('race_filter_all'), !sec);
   for (var s = 0; s < RACE_SECTIONS.length; s++) {
@@ -17625,15 +17729,16 @@ function renderRaceBoard() {
   }
   html += '<div style="font-size:12px;color:#888;margin:2px 0 10px;">'
     + (isMoverTab ? '' :
-      (isDays ? t(tab === 'dept' ? (raceDeptDaysMode() === 'avg' ? 'race_board_days_hint_dept_avg' : 'race_board_days_hint_dept')
+      (isNew ? t('race_board_newcomer_hint') :
+       (isDays ? t(tab === 'dept' ? (raceDeptDaysMode() === 'avg' ? 'race_board_days_hint_dept_avg' : 'race_board_days_hint_dept')
                                  : (tab === 'best' ? 'race_board_days_hint_best' : 'race_board_days_hint_period'))
        : (sec ? (raceSecIcon(sec) + ' ' + escapeHtml(raceSecName(sec)) + ' \u00b7 '
                  + t(tab === 'dept' ? 'race_board_dept_sec_hint' : (tab === 'best' ? 'race_board_best_sec_hint' : 'race_board_sec_hint')))
               : ('\ud83d\udcca ' + t('race_filter_all') + ' \u00b7 '
-                 + t(tab === 'dept' ? 'race_board_dept_mix_hint' : (tab === 'best' ? 'race_board_best_mix_hint' : 'race_board_mix_hint'))))))
+                  + t(tab === 'dept' ? 'race_board_dept_mix_hint' : (tab === 'best' ? 'race_board_best_mix_hint' : 'race_board_mix_hint')))))))
     + '</div>';
-  var isDeptTab = tab === 'dept';
   var rows = isMoverTab ? raceMoverRows()
+    : isNew ? raceNewcomerRows(tab)
     : isDays
     ? (isDeptTab ? raceDeptDaysRows(raceDeptDaysMode()) : raceDaysRows(tab))
     : (isDeptTab ? raceDeptAggRows(sec) : raceBoardRows(tab));
@@ -18560,6 +18665,12 @@ function renderAdminRace() {
   html += '<option value="sum"' + (dmode === 'sum' ? ' selected' : '') + '>' + t('race_dept_days_sum') + '</option>';
   html += '<option value="avg"' + (dmode === 'avg' ? ' selected' : '') + '>' + t('race_dept_days_avg') + '</option>';
   html += '</select>';
+  // 新人榜开关（2026-12-08）：默认关，只有这一期确实有新人入职时才打开。
+  // 它只是一张平行展示榜，不改任何现有榜单、不发奖、不发券。
+  html += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;padding:8px 0 2px;cursor:pointer;">'
+    + '<input type="checkbox" id="raceNewcomerOn" style="margin-top:2px;"' + (c.newcomerBoardOn === true ? ' checked' : '') + '> '
+    + '<span>' + t('race_admin_newcomer_board') + '</span></label>';
+  html += '<div class="sync-note" style="font-size:11px;color:#888;margin:0 0 4px 24px;">' + t('race_admin_newcomer_board_hint') + '</div>';
   // 补签任务配置（2026-11-10 额度制）：任务开关 / 错题巩固完成数 / 每届补签上限
   html += '<div style="border-top:1px solid #eef1f4;margin-top:12px;padding-top:10px;">';
   html += '<div style="font-size:13px;font-weight:600;margin-bottom:6px;">' + (en ? 'Make-up tasks' : '补签任务') + '</div>';
@@ -19309,6 +19420,7 @@ function adminRacePublish() {
   // C1 参与保底达标线（2026-11-03）：随赛事配置一起发布
   c.partN = parseInt(c.partN, 10) || 5;   // 老字段保留兼容，达标线已读 award.partDays
   c.deptDaysMode = ((el('raceDeptDaysMode') && el('raceDeptDaysMode').value) === 'avg') ? 'avg' : 'sum';
+  c.newcomerBoardOn = !!(el('raceNewcomerOn') && el('raceNewcomerOn').checked);
   // 补签任务配置（2026-11-10）：开关 / 巩固完成数 / 上限随赛事一起发布
   c.mkTaskOn = !!(el('raceMkTaskOn') && el('raceMkTaskOn').checked);
   // mkGradN 已随任务一改版（2026-11-12 抽题挑战制）退役，不再写入配置；存量 conf 里
@@ -28140,7 +28252,7 @@ function adminRosterRefresh() {
 // 全部摊开，让管理员先看清楚再按确认。
 function adminRosterPendingHtml(p) {
   var en = state.lang === 'en';
-  var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [] };
+  var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [], hireChanged: [] };
   var total = 0, named = 0, reserved = 0;
   for (var k in p.rows) { total++; if (p.rows[k].cn || p.rows[k].en) named++; else reserved++; }
   var html = '';
@@ -28155,7 +28267,8 @@ function adminRosterPendingHtml(p) {
     ['+' + d.added.length, en ? 'New' : '新增'],
     ['−' + d.removed.length, en ? 'Removed' : '移除'],
     [d.renamed.length, en ? 'Renamed' : '改名'],
-    [(d.lvChanged || []).length, en ? 'Level changed' : '级别变更']
+    [(d.lvChanged || []).length, en ? 'Level changed' : '级别变更'],
+    [(d.hireChanged || []).length, en ? 'Hire dates changed' : '入职日期变更']
   ];
   for (var c = 0; c < cells.length; c++) {
     html += '<div class="stat-card"><div class="num" style="font-size:16px;">' + cells[c][0] + '</div><div class="label">' + cells[c][1] + '</div></div>';
@@ -28258,12 +28371,12 @@ function adminRosterPanelHtml() {
   html += '<div class="q-card" style="margin-top:10px;"><div class="profile-form">';
   html += '<h4 style="margin:0 0 6px;">📥 ' + (en ? 'Import roster (Excel / CSV)' : '一键导入员工名册（Excel / CSV）') + '</h4>';
   html += '<div class="sync-note" style="font-size:12px;margin-bottom:8px;">' + (en
-    ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID. The first row may be a header. Rows with only an ID reserve that ID for a new hire.'
-    : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。') + '</div>';
+    ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID, hire date (optional). The first row may be a header. Rows with only an ID reserve that ID for a new hire.'
+    : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号、入职日期（可选）），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。') + '</div>';
   html += '<label class="rz-file">📄 ' + (en ? 'Choose file & preview differences' : '选择文件并预览差异')
     + '<input type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none" onchange="adminRosterFileChosen(this)"></label>';
   html += '<button class="action-btn nav-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRosterTemplateDl()">⬇️ '
-    + (en ? 'Download the template (Level · EN name · CN name · ID)' : '下载名册模板（级别 · 英文名 · 中文名 · 工号）') + '</button>';
+    + (en ? 'Download the template (Level · EN name · CN name · ID · Hire date)' : '下载名册模板（级别 · 英文名 · 中文名 · 工号 · 入职日期）') + '</button>';
   html += '</div></div>';
   if (adminState.rosterPending) html += adminRosterPendingHtml(adminState.rosterPending);
 
@@ -31481,12 +31594,12 @@ function adminUnifiedRosterHtml(statusLine, en) {
   if (impOpen) {
     html += '<div class="profile-form" style="margin-top:10px;">';
     html += '<div class="sync-note" style="font-size:12px;margin-bottom:8px;">' + (en
-      ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID. The first row may be a header. Rows with only an ID reserve that ID for a new hire.'
-      : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。') + '</div>';
+      ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID, hire date (optional). The first row may be a header. Rows with only an ID reserve that ID for a new hire.'
+      : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号、入职日期（可选）），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。') + '</div>';
     html += '<label class="rz-file">📄 ' + (en ? 'Choose file & preview differences' : '选择文件并预览差异')
       + '<input type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none" onchange="adminRosterFileChosen(this)"></label>';
     html += '<button class="action-btn nav-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRosterTemplateDl()">⬇️ '
-      + (en ? 'Download the template (Level · EN name · CN name · ID)' : '下载名册模板（级别 · 英文名 · 中文名 · 工号）') + '</button>';
+      + (en ? 'Download the template (Level · EN name · CN name · ID · Hire date)' : '下载名册模板（级别 · 英文名 · 中文名 · 工号 · 入职日期）') + '</button>';
     html += '</div>';
   }
   html += '</div>';
