@@ -20173,6 +20173,16 @@ function renderAdminAwardSettle() {
 }
 function adminVoucherSetShow(show) {
   adminState.vchShow = show || 'all';
+  // 只换 chip 高亮，不整页重绘：核销台输入框可能还在打字。
+  try {
+    var bar = document.getElementById('vchShowBar');
+    if (bar) {
+      var chips = bar.querySelectorAll('.chip'), vals = ['all', 'todo', 'done'];
+      for (var ci = 0; ci < chips.length && ci < vals.length; ci++) {
+        chips[ci].className = 'chip' + (vals[ci] === adminState.vchShow ? ' active' : '');
+      }
+    }
+  } catch (e0) {}
   try { adminVoucherPaint(); } catch (e) {}
 }
 function adminVoucherSwitchKind(kind) {
@@ -20202,7 +20212,7 @@ function renderAdminVouchers() {
   html += '<button class="action-btn ' + (adminState.vchKind === 'rank' ? 'primary' : 'secondary') + '" style="flex:1;font-size:12px;" onclick="adminVoucherSwitchKind(\'rank\')">'
     + (en ? 'Individual' : '个人奖') + '</button>';
   html += '</div>';
-  html += '<div class="tab-bar" style="margin-top:8px;">';
+  html += '<div class="tab-bar" id="vchShowBar" style="margin-top:8px;">';
   var vsh = adminState.vchShow || 'all';
   var vf = [['all','ov_filter_all'],['todo','ov_filter_todo'],['done','ov_filter_done']];
   for (var vi = 0; vi < vf.length; vi++) {
