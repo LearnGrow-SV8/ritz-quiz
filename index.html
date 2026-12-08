@@ -5945,6 +5945,9 @@ var I18N = {
   race_admin_export: {cn:'导出 CSV', en:'Export CSV'},
   race_admin_trainer_score: {cn:'培训师月度计分表', en:'Trainer scorecard'},
   race_admin_trainer_contrib: {cn:'平台共建分台账', en:'Platform contribution log'},
+  race_admin_trainer_download: {cn:'下载计分表', en:'Download scorecard'},
+  race_admin_trainer_input: {cn:'录入建议 / 题库加分', en:'Log suggestion / question credit'},
+  race_admin_trainer_scope: {cn:'统计范围：分母为名册中该计分单位人数（含未注册），分子按工号回名册查归属单位。', en:'Scope: denominator = headcount per unit in the roster (including unregistered); numerator = employees mapped back by ID.'},
   race_admin_trainer_contrib_hint: {cn:'按计分单位登记当月贡献：优化建议每条 1 分（封顶 1 分），题库更新每 5 题 1 分（封顶 1 分）。保存后随管理端配置发布。', en:'Log this month\'s contribution per unit: 1 point per adopted suggestion (max 1), 1 point per 5 approved questions (max 1).'},
   race_admin_part_score: {cn:'参与计分（1 月起开启）', en:'Participation scoring (on from January)'},
   race_admin_part_score_hint: {cn:'12 月只计优秀表现；开启后参与率与有效参与率按 U/P/SP/K 四档各计 0/0.5/1/1.5 分，合计封顶 3 分。', en:'December counts excellence only. When on, participation and effective-participation rates score 0/0.5/1/1.5 by U/P/SP/K tiers, capped at 3.'},
@@ -21302,7 +21305,99 @@ function adminTrainerContribSave() {
     adminToast(any ? (state.lang === 'en' ? 'Saved.' : '✅ 已保存台账。') : (state.lang === 'en' ? 'Cleared.' : '✅ 已清空台账。'), true);
     var box = document.getElementById('trainerContribBox');
     if (box) box.innerHTML = trainerContribHtml();
+    // 总览页面板：保存后必须重画，否则表格里的建议分/题库分/合计还是旧值。
+    if (state.currentPage === 'adminRaceOverview') {
+      var ovBox = document.getElementById('ovTrainerContribBox');
+      var wasOpen = !!(ovBox && ovBox.style.display === 'block');
+      render();
+      // render 会重建面板，录入区若原本展开则重新展开并灌入最新值。
+      if (wasOpen) {
+        var ovBox2 = document.getElementById('ovTrainerContribBox');
+        if (ovBox2) { ovBox2.style.display = 'block'; ovBox2.innerHTML = trainerContribHtml(); }
+      }
+    }
   }).catch(function () { adminToast(t('race_cloud_fail'), false); });
+}
+
+// ===== 培训师计分在线面板（2026-12-08）=====
+// 面板与导出同源：都把「快照行 + race 记录」喂给 trainerScoreRowsFrom。
+// 导出走 sbListSnapshots 现拉；面板直接用总览页已加载的 dashRaceMap + okRecs，避免重复拉云端。
+// 这里只做「组装 rows → 调同一个算分出口」，不另写一套计分逻辑。
+function trainerPanelRowsFromDash(dashMap, okRecs) {
+  var m = dashMap || {}, out = [];
+  for (var i = 0; i < (okRecs || []).length; i++) {
+    var rec = okRecs[i];
+    out.push({ akey: rec.key, key: rec.key, snap: rec.snap || {}, race: m[rec.key] });
+  }
+  return out;
+}
+// 面板算分：纯函数，返回与导出同一结构 {rows, unknown}。
+function trainerPanelScore(dashMap, okRecs, rosterRows, rid, contrib, partOn) {
+  return trainerScoreRowsFrom(trainerPanelRowsFromDash(dashMap, okRecs), rosterRows, rid, contrib, partOn);
+}
+// 面板 HTML：只读渲染；录入与下载通过独立 id 的容器挂载，避免与赛事设置页的 trainerContribBox 冲突。
+function trainerPanelHtml(en, d) {
+  var c = raceConfOf() || {};
+  var nr = loadNameRoster().rows || {};
+  var partOn = !!c.partScoreOn;
+  var res = trainerPanelScore(adminState.dashRaceMap, d.okRecs, nr, c.id || '', trainerContribLoad(), partOn);
+  var rows = res.rows.slice(), unknown = res.unknown || [];
+  rows.sort(function (a, b) { return b.total - a.total || (a.unit < b.unit ? -1 : 1); });
+  var h = '<div class="q-card" style="margin-top:12px;">'
+    + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">'
+    + '<div style="font-size:13px;font-weight:600;flex:1;min-width:160px;">' + escapeHtml(t('race_admin_trainer_score')) + '</div>'
+    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="adminTrainerScoreExport()">📥 ' + escapeHtml(t('race_admin_trainer_download')) + '</button>'
+    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerPanelContribToggle()">' + escapeHtml(t('race_admin_trainer_input')) + '</button>'
+    + '</div>'
+    + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:10px;">' + escapeHtml(t('race_admin_trainer_scope'))
+    + (partOn ? '' : ' ' + escapeHtml(en ? 'Participation scoring is off (December: excellence only).' : '参与计分未开启（12 月只计优秀表现）。')) + '</div>'
+    + '<div style="overflow-x:auto;overscroll-behavior:contain;">'
+    + '<table style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap;">'
+    + '<thead><tr>';
+  var cols = en
+    ? ['Unit', 'Roster', 'Joined', 'Eligible', 'Hi·times', 'Hi·uniq', 'Dept', 'Excell', 'Dept pts', 'Part', 'Suggest', 'Bank', 'Total']
+    : ['计分单位', '全员', '参与', '达标', '高亮人次', '高亮去重', '部门名次', '优秀分', '部门奖分', '参与分', '建议分', '题库分', '合计'];
+  for (var ci = 0; ci < cols.length; ci++) {
+    h += '<th style="text-align:' + (ci === 0 ? 'left' : 'center') + ';padding:5px 6px;border-bottom:1px solid var(--a-line2);font-size:11px;">' + escapeHtml(cols[ci]) + '</th>';
+  }
+  h += '</tr></thead><tbody>';
+  function n2(v) { return Math.round((v || 0) * 100) / 100; }
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var bg = r.total > 0 ? 'background:rgba(199,221,243,.35);' : '';
+    h += '<tr style="' + bg + '">'
+      + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + escapeHtml(trainerUnitLabel(r.unit)) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.roster + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.joined + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.eligible + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.highlight + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.highlightUnique + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + (r.deptRank || '—') + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sExcellent) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sDept) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sPart) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sSug) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sQ) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);font-weight:700;">' + n2(r.total) + '</td>'
+      + '</tr>';
+  }
+  h += '</tbody></table></div>';
+  if (unknown.length) {
+    h += '<div style="font-size:11px;color:#888;margin-top:8px;">' + (en ? 'Unmapped departments:' : '待核对部门：')
+      + escapeHtml(unknown.slice(0, 8).map(function (u) { return u.emp + ' ' + u.dept; }).join(' · '))
+      + (unknown.length > 8 ? ' …' : '') + '</div>';
+  }
+  h += '<div id="ovTrainerContribBox" style="display:none;margin-top:10px;"></div>';
+  h += '</div>';
+  return h;
+}
+// 面板内录入区展开/收起：共用台账 HTML 与保存逻辑，独立容器 id。
+function trainerPanelContribToggle() {
+  var box = document.getElementById('ovTrainerContribBox');
+  if (!box) return;
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.innerHTML = trainerContribHtml();
 }
 
 // ===== 三类获奖名单 CSV（2026-11-18）=====
@@ -28330,6 +28425,7 @@ function renderAdminRaceOverview() {
   h += ovChartsHtml(en, d);
   h += ovLeadHtml(en, d);
   h += ovExtraHtml(en, d);
+  h += trainerPanelHtml(en, d);
   h += ovDrawerHtml(en, d);
   return h;
 }
