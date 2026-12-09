@@ -5967,8 +5967,8 @@ var I18N = {
   race_admin_trainer_no_score: {cn:'不计分', en:'Not scored'},
   race_admin_trainer_scope: {cn:'统计范围：分母为名册中该计分单位人数（含未注册），分子按工号回名册查归属单位。', en:'Scope: denominator = headcount per unit in the roster (including unregistered); numerator = employees mapped back by ID.'},
   race_admin_trainer_contrib_hint: {cn:'按计分单位登记当月贡献：优化建议每条 1 分（封顶 1 分），题库更新每 5 题 1 分（封顶 1 分）。保存后随管理端配置发布。', en:'Log this month\'s contribution per unit: 1 point per adopted suggestion (max 1), 1 point per 5 approved questions (max 1).'},
-  race_admin_part_score: {cn:'参与计分（1 月起开启）', en:'Participation scoring (on from January)'},
-  race_admin_part_score_hint: {cn:'12 月只计优秀表现；开启后参与率与有效参与率按 U/P/SP/K 四档各计 0/0.5/1/1.5 分，合计封顶 3 分。', en:'December counts excellence only. When on, participation and effective-participation rates score 0/0.5/1/1.5 by U/P/SP/K tiers, capped at 3.'},
+  race_admin_part_score: {cn:'参与计分（实时计入）', en:'Participation scoring (real-time)'},
+  race_admin_part_score_hint: {cn:'开启后参与率与有效参与率按 U/P/SP/K 四档各计 0/0.5/1/1.5 分，合计封顶 3 分；关闭则不计分。', en:'When on, participation and effective-participation rates score 0/0.5/1/1.5 by U/P/SP/K tiers, capped at 3; when off, no points.'},
   race_admin_title_ph: {cn:'如：十月限时答题赛', en:'e.g. October Speed Quiz'},
   race_admin_title_en: {cn:'英文赛事名称', en:'Title (English)'},
   race_admin_title_en_ph: {cn:'如：October Speed Quiz', en:'e.g. October Speed Quiz'},
@@ -19777,7 +19777,7 @@ function adminRacePublish() {
   c.partN = parseInt(c.partN, 10) || 5;   // 老字段保留兼容，达标线已读 award.partDays
   c.deptDaysMode = ((el('raceDeptDaysMode') && el('raceDeptDaysMode').value) === 'avg') ? 'avg' : 'sum';
   c.newcomerBoardOn = !!(el('raceNewcomerOn') && el('raceNewcomerOn').checked);
-  // 培训师计分：参与分只在打开的月份计（12 月关，1 月起开）
+  // 培训师计分：参与分由后台开关控制，开启后实时计入（关闭则不计）
   c.partScoreOn = !!(el('racePartScoreOn') && el('racePartScoreOn').checked);
   // 补签任务配置（2026-11-10）：开关 / 巩固完成数 / 上限随赛事一起发布
   c.mkTaskOn = !!(el('raceMkTaskOn') && el('raceMkTaskOn').checked);
@@ -21179,7 +21179,7 @@ function adminRaceExport() {
 //   · 分母 = 名册里归到该计分单位的人数（全员数，含未注册）
 //   · 分子 = 参与 / 参与奖达标 / 高亮人次 / 高亮去重人数 / 部门奖名次，按工号回名册查归属单位
 //   · 部门奖名次按名册单位重算（不读快照自填部门），加权口径与 raceDeptAggRowsFrom 一致
-// 赛事 8 分 = 优秀人次(≤2) + 部门奖(≤3) + 参与(≤3，1 月起)；共建 2 分由后台台账录入。
+// 赛事 8 分 = 优秀人次(≤2) + 部门奖(≤3) + 参与(≤3，开关开启即实时计入)；共建 2 分由后台台账录入。
 var TRAINER_SCORE_DEF = { sugPer: 1, sugCap: 1, qPer: 5, qCap: 1, excellentPer: 0.2, excellentCap: 2, deptRanks: [3, 2, 1], partCap: 3 };
 // 参与率 / 有效参与率档位：返回该档分值。参数 t 为 0~1 的比率；partOn=false 时返回 0。
 function trainerPartTier(t, kind, partOn) {
@@ -21348,7 +21348,7 @@ function adminTrainerScoreExport() {
     var rows = (typeof sbSnapshotRecordList === 'function') ? sbSnapshotRecordList(res) : [];
     rows = raceBoardRosterFilter(rows);
     var nr = loadNameRoster().rows || {};
-    var partOn = !!c.partScoreOn; // 12 月关、1 月起由后台打开
+    var partOn = !!c.partScoreOn; // 后台开关控制，开启即实时计入
     var result = trainerScoreRowsFrom(rows, nr, c.id, trainerContribLoad(), partOn);
     var isEn = state.lang === 'en';
     function Q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
@@ -21361,7 +21361,7 @@ function adminTrainerScoreExport() {
     line([Q(isEn ? 'Exported at' : '导出时间'), Q(new Date().toLocaleString('zh-CN'))]);
     line([Q(isEn ? 'Scope' : '统计范围'),
       Q(isEn ? 'Denominator = headcount of each trainer unit in the roster; numerator = employees mapped back by ID. Section highlights are computed per board.' : '分母=名册中该计分单位人数；分子按工号回名册查归属单位。高亮人次按五榜各算各的。')]);
-    line([Q(isEn ? 'Participation scoring' : '参与计分'), Q(partOn ? (isEn ? 'On' : '已开启') : (isEn ? 'Off (Dec: excellence only)' : '未开启（12 月只计优秀表现）'))]);
+    line([Q(isEn ? 'Participation scoring' : '参与计分'), Q(partOn ? (isEn ? 'On' : '已开启') : (isEn ? 'Off' : '未开启'))]);
     line(['']);
     title(isEn ? 'Scorecard (one row per trainer unit)' : '计分明细（每个计分单位一行）');
     line([Q(isEn ? 'Unit' : '计分单位'), Q(isEn ? 'Roster' : '全员数'), Q(isEn ? 'Joined' : '参与人数'), Q(isEn ? 'Eligible' : '达标人数'),
@@ -21644,7 +21644,7 @@ function trainerPanelHtml(en, d) {
     + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="adminTrainerScoreExport()">📥 ' + escapeHtml(t('race_admin_trainer_download')) + '</button>'
     + '</div>'
     + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:10px;">' + escapeHtml(t('race_admin_trainer_scope'))
-    + (partOn ? '' : ' ' + escapeHtml(en ? 'Participation scoring is off (December: excellence only).' : '参与计分未开启（12 月只计优秀表现）。')) + '</div>'
+    + (partOn ? '' : ' ' + escapeHtml(en ? 'Participation scoring is off.' : '参与计分未开启。')) + '</div>'
     + '<div style="overflow-x:auto;overscroll-behavior:contain;">'
     + '<table style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap;">'
     + '<thead><tr>';
