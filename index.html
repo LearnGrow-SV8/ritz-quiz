@@ -88,6 +88,13 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .menu-btn .icon { font-size:28px; margin-bottom:6px; display:block; }
 .menu-btn .label { font-size:14px; font-weight:600; color:var(--text); }
 .menu-btn .count { font-size:11px; color:var(--text-light); margin-top:2px; }
+/* 模拟考试卡片内联题数步进器：只改数字，点卡片本体才开考 */
+.menu-btn .mock-stepper { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:8px; }
+.menu-btn .ms-b { width:24px; height:24px; border-radius:50%; border:1px solid var(--border); background:#fff; color:var(--text); font-size:15px; line-height:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; }
+.menu-btn .ms-b.off { opacity:.3; cursor:default; }
+.menu-btn .ms-b:active { transform:scale(.9); }
+.menu-btn .ms-n { min-width:28px; text-align:center; font-size:15px; font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; }
+.menu-btn .ms-r { display:inline-flex; font-size:11px; color:var(--text-light); padding:1px 3px; cursor:pointer; align-items:center; justify-content:center; }
 
 .section-filter { margin-bottom:16px; }
 .section-filter h4 { font-size:14px; margin-bottom:8px; color:var(--text-light); }
@@ -5210,6 +5217,8 @@ function loadUserData() {
   state.collectedQuestions = Array.isArray(rCQ.v) ? rCQ.v : [];
   var rPP = lsJsonSafe(uk + 'practiceProgress', {});
   state.practiceProgress = (rPP.v && typeof rPP.v === 'object' && !Array.isArray(rPP.v)) ? rPP.v : {};
+  var rBM = lsJsonSafe(uk + 'bankMockCounts', {});
+  state.bankMockCounts = (rBM.v && typeof rBM.v === 'object' && !Array.isArray(rBM.v)) ? rBM.v : {};
   var rMd = lsJsonSafe(uk + 'mastered', {});
   state.mastered = (rMd.v && typeof rMd.v === 'object') ? rMd.v : {};
   var rMc = lsJsonSafe(uk + 'mcheck', {});
@@ -5226,6 +5235,7 @@ function loadUserData() {
     state.wrongAnswers = state.wrongAnswers || {};
     state.collectedQuestions = state.collectedQuestions || [];
     state.practiceProgress = state.practiceProgress || {};
+    state.bankMockCounts = (state.bankMockCounts && typeof state.bankMockCounts === 'object') ? state.bankMockCounts : {};
     state.reviewLog = Array.isArray(state.reviewLog) ? state.reviewLog : [];
     try { console.warn('[local] loadUserData 异常：' + (eLoad && eLoad.message)); } catch (e5) {}
   }
@@ -5330,6 +5340,7 @@ const state = {
   // 产品知识题库选题方式：section 按部门 | race 按答题题库（2026-12-09）
   bankPickBy: 'section',
   currentRaceSec: 'all',   // 按答题题库时选中的赛事板块 key
+  bankMockCounts: {},      // 按答题题库模拟题数记忆：每个赛事板块单独记（2026-12-09）
   currentPaper: 'all', // 'all' | 'kitchen' — selected exam paper version for day21/tsos
   questions: [],
   currentIndex: 0,
@@ -5528,6 +5539,7 @@ var adminState = {
   rosterPage: 0,
   rosterFetched: false,// 有效工号名单是否已从云端拉过一次
   reportFilter: 'open', // 'open' | 'all' — error report filter
+  suggestDraft: '',    // 从题库建议「转为题目」预填的一键导入文本（进编辑器后消费清空）
   cloudStatus: '',     // '' | 'loading' | 'ok' | 'error' — last cloud fetch state
   reportTab: 'formal', // 'formal' | 'practice' — report center top tab
   reportPaper: 'all',  // 'all' | day21 | day21_kitchen | tsos | tsos_kitchen | manual
@@ -5688,6 +5700,30 @@ var I18N = {
   report_text_ph: {cn:'补充说明（选填），如：正确答案应为…', en:'Details (optional), e.g. the answer key should be…'},
   report_submit: {cn:'提交', en:'Submit'},
   report_thanks: {cn:'✓ 已提交，感谢您的反馈！培训师会尽快核实处理。', en:'✓ Submitted — thank you! Your coach will review it soon.'},
+  // 题库建议（学员端产品知识库底部入口）
+  sugg_btn: {cn:'题库建议', en:'Suggest a question'},
+  sugg_title: {cn:'题库建议', en:'Question bank suggestion'},
+  sugg_sub: {cn:'拒绝照搬手册原文——请写明在哪个部门新增/更新，以及题目怎么出。', en:'Do not copy the manual verbatim — state which department, and how the question should be framed.'},
+  sugg_kind_label: {cn:'建议类型', en:'Suggestion type'},
+  sugg_kinds: {cn:'新增题目|更新题目|其他建议', en:'New question|Update question|Other suggestion'},
+  sugg_dept_label: {cn:'适用部门 / 板块', en:'Department / module'},
+  sugg_dept_ph: {cn:'如：房务部 · 客房部，或品牌与酒店知识', en:'e.g. Rooms · Front Desk, or Brand & Hotel Knowledge'},
+  sugg_stem_label: {cn:'题干（新增/更新题目时填写）', en:'Question stem (for new / updated questions)'},
+  sugg_stem_ph: {cn:'建议新增或更新的题干内容', en:'The stem you suggest adding or updating'},
+  sugg_answer_label: {cn:'正确答案（选填）', en:'Correct answer (optional)'},
+  sugg_answer_ph: {cn:'新增题目时可直接给出答案', en:'You may include the answer for a new question'},
+  sugg_text_label: {cn:'说明', en:'Details'},
+  sugg_text_ph: {cn:'要更新什么类型的题目、为什么建议新增，或任何其他想法', en:'Which questions to update, why to add new ones, or any other idea'},
+  sugg_submit: {cn:'提交建议', en:'Submit suggestion'},
+  sugg_thanks: {cn:'✓ 已提交，感谢您的建议！', en:'✓ Submitted — thank you for your suggestion!'},
+  sugg_need_one: {cn:'请至少填写题干或说明。', en:'Please fill in the stem or details.'},
+  sugg_req_dept: {cn:'请选填适用部门或板块。', en:'Please indicate the department or module.'},
+  // 管理端：采纳并计分
+  help_adopt: {cn:'采纳并计分', en:'Adopt & score'},
+  help_undo: {cn:'撤回采纳', en:'Undo adoption'},
+  help_adopted_by: {cn:'已采纳', en:'Adopted'},
+  help_no_unit: {cn:'该学员不在计分名册中，无法归集到培训师单位；请先在名册中核对工号。', en:'This employee is not in the scoring roster, so it cannot be mapped to a trainer unit. Please verify the ID in the roster first.'},
+  help_need_cloud: {cn:'云端不可用，采纳未保存，请重试。', en:'Cloud unavailable — adoption was not saved. Please retry.'},
   // Home
   home_total: {cn:'总题数', en:'Total'},
   home_wrong: {cn:'错题数', en:'Wrong'},
@@ -5718,6 +5754,9 @@ var I18N = {
   mock_count_custom_hint: {cn:'自设 1 ~ {n} 题', en:'Choose 1 ~ {n} questions'},
   mock_count_start: {cn:'开始练习', en:'Start'},
   mock_count_cancel: {cn:'取消', en:'Cancel'},
+  mock_card_tip: {cn:'点卡片开始练习；用 − / + 调整题数', en:'Tap to start; use − / + to change the count'},
+  mock_card_count: {cn:'每次 {n} 题 · 共 {m} 题', en:'{n} questions · {m} in bank'},
+  mock_reset: {cn:'恢复默认 {n} 题', en:'Reset to {n} questions'},
   section_all: {cn:'全部', en:'All'},
   menu_practice: {cn:'顺序练习', en:'Practice'},
   menu_exam: {cn:'模拟考试', en:'Mock Exam'},
@@ -6890,8 +6929,9 @@ function saveState() {
   var uk = userKey();
   localStorage.setItem(uk + 'wrongAnswers', JSON.stringify(state.wrongAnswers));
   localStorage.setItem(uk + 'collectedQuestions', JSON.stringify(state.collectedQuestions));
-  localStorage.setItem(uk + 'practiceProgress', JSON.stringify(state.practiceProgress));
-  // 掌握度靠这两个才成立：错题本巩固完成名单 + 本周复习任务
+    localStorage.setItem(uk + 'practiceProgress', JSON.stringify(state.practiceProgress));
+    localStorage.setItem(uk + 'bankMockCounts', JSON.stringify(state.bankMockCounts || {}));
+    // 掌握度靠这两个才成立：错题本巩固完成名单 + 本周复习任务
   try {
     localStorage.setItem(uk + 'mastered', JSON.stringify(state.mastered || {}));
     localStorage.setItem(uk + 'mcheck', JSON.stringify(state.mcheck || {}));
@@ -8094,6 +8134,8 @@ function refreshRoster(timeoutMs) {
     if (j.data.badges && applyBadgeCatalog(j.data.badges)) changed = true;
     // Stage 10: 员工名册（工号+姓名）也搭这一班车 —— 注册核验要用。
     if (j.data.nameRoster && applyNameRoster(j.data.nameRoster)) changed = true;
+    // 采纳明细（报错/建议被采纳后计入培训师共建分）搭同一班车下发到管理端
+    if (j.data.trainerHelp && typeof adminState !== 'undefined' && typeof j.data.trainerHelp === 'object') adminState.trainerHelp = j.data.trainerHelp;
     // 浏览账号清单同车下发：学员端据此放行登录、榜单端据此排除排名。
     if (j.data.browseAccounts && applyBrowseAccounts(j.data.browseAccounts)) changed = true;
     // 访问码 / 管理密码 / 部门目录也搭这一班车：学员端拉到就能用新码与新部门表。
@@ -11608,6 +11650,56 @@ function bankExamCount(bank, customCount) {
   if (bankPickIsRace(bank)) return Math.min(manualExamCount('all'), pool.length);
   return manualExamCount(state.currentSection);
 }
+// ===== 模拟考试题数内联控件（2026-12-09，按答题题库）=====
+// 题数记忆：每个赛事板块单独记，与顺序练习进度、按部门题数互不干扰。
+function bankMockSkey(bank) {
+  return 'manual@race:' + (state.currentRaceSec || 'all');
+}
+function bankMockDefault(bank) {
+  var pool = bankPracticeQuestions(bank).length;
+  if (!pool) return 0;
+  return Math.min(manualExamCount('all'), pool);
+}
+// 学员改过就用改过的值；没改过或旧值超出当前题库范围时回落到管理端默认
+function bankMockCountOf(bank) {
+  var pool = bankPracticeQuestions(bank).length;
+  var def = bankMockDefault(bank);
+  var v = Number(state.bankMockCounts[bankMockSkey(bank)]);
+  return (v >= 1 && v <= pool) ? Math.floor(v) : def;
+}
+function bankMockStep(bank, delta) {
+  if (!bankPickIsRace(bank)) return;
+  var pool = bankPracticeQuestions(bank).length;
+  if (!pool) return;
+  var v = bankMockCountOf(bank) + Number(delta);
+  if (v < 1) v = 1;
+  if (v > pool) v = pool;
+  state.bankMockCounts[bankMockSkey(bank)] = v;
+  saveState();
+  bankMockRefresh(bank);
+}
+function bankMockReset(bank) {
+  if (!bankPickIsRace(bank)) return;
+  delete state.bankMockCounts[bankMockSkey(bank)];
+  saveState();
+  bankMockRefresh(bank);
+}
+// 只更新卡片里的数字/题数文案，不整页 render，避免打断当前操作
+function bankMockRefresh(bank) {
+  var n = bankMockCountOf(bank);
+  var def = bankMockDefault(bank);
+  var pool = bankPracticeQuestions(bank).length;
+  var nEl = document.getElementById('bankMockNum');
+  if (nEl) nEl.textContent = n;
+  var cEl = document.getElementById('bankMockCount');
+  if (cEl) cEl.textContent = t('mock_card_count').replace('{n}', n).replace('{m}', pool);
+  var minus = document.getElementById('bankMockMinus');
+  var plus = document.getElementById('bankMockPlus');
+  if (minus) minus.classList.toggle('off', n <= 1);
+  if (plus) plus.classList.toggle('off', n >= pool);
+  var rst = document.getElementById('bankMockReset');
+  if (rst) rst.style.display = (n === def) ? 'none' : 'inline-flex';
+}
 // 答题赛交卷 → 把「答了但答错」的题写进酒店产品知识错题本（2026-11-05）
 // 三点必须守住：
 //   1. 题池全部取自 QUESTION_DATA.manual ⇒ 落 manual 桶。21 天培训和优质服务三步骤的
@@ -12220,6 +12312,8 @@ function racePullConf(force) {
     if (d && d.badges) applyBadgeCatalog(d.badges);
     // 培训师共建分台账搭 admin_state 同班车下发（管理端导出计分表要用）
     if (d && typeof adminState !== 'undefined' && d.trainerContrib && typeof d.trainerContrib === 'object') adminState.trainerContrib = d.trainerContrib;
+    // 采纳明细同车下发：报错/建议被采纳后要立即计入面板与导出
+    if (d && typeof adminState !== 'undefined' && d.trainerHelp && typeof d.trainerHelp === 'object') adminState.trainerHelp = d.trainerHelp;
     // 用户手动指定的部门归属同班车下发（影响 trainerUnitOf，必须先于算分）
     if (d && typeof adminState !== 'undefined' && d.trainerUnitMap && typeof d.trainerUnitMap === 'object') adminState.trainerUnitMap = d.trainerUnitMap;
     if (d && d.race && d.race.id) { applyRaceConf(d.race); return raceConfOf(); }
@@ -21339,6 +21433,77 @@ function trainerContribLoad() {
     return (a && typeof a === 'object') ? a : {};
   } catch (e) { return {}; }
 }
+// ===== 共建分采纳台账（2026-12-09）=====
+// 员工题目报错被采纳 → 计入所属单位的「题库更新数」(q)；题库建议被采纳 → 计入「建议条数」(sug)。
+// 存 admin_state.trainerHelp，与名单/赛事/台账同一行 merge 写；按事件 id 去重，撤回即删该条。
+// 采纳时按工号回名册归集单位并落库，之后名册变动不追溯改写历史。
+function trainerHelpLoad() {
+  try {
+    var h = (typeof adminState !== 'undefined' && adminState.trainerHelp) || {};
+    return (h && h.rows && typeof h.rows === 'object') ? h : { ver: 0, rows: {} };
+  } catch (e) { return { ver: 0, rows: {} }; }
+}
+// 采纳条目的唯一键 = 学员 key + 事件 id（两个不同学员的同号事件不会串）
+function trainerHelpKey(recKey, evId) { return String(recKey || '') + '|' + String(evId || ''); }
+// 工号回名册归集单位：null（待核对）/ ''（不计分）/ 不在名册一律 ''，不进任何计分。
+function trainerHelpUnitOfEmp(emp) {
+  try {
+    var e = normEmpNo(emp);
+    if (!e) return '';
+    var row = (loadNameRoster().rows || {})[e];
+    if (!row) return '';
+    var u = trainerUnitOf(row);
+    return (typeof u === 'string') ? u : '';
+  } catch (e) { return ''; }
+}
+// 采纳：写入或覆盖一条（同 key 幂等）；返回 Promise<boolean>。
+function trainerHelpAdopt(key, meta) {
+  if (!key) return Promise.resolve(false);
+  if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbMergeAdminState !== 'function') return Promise.resolve(false);
+  var h = trainerHelpLoad(), rows = {};
+  for (var k in h.rows) if (Object.prototype.hasOwnProperty.call(h.rows, k)) rows[k] = h.rows[k];
+  rows[key] = {
+    kind: meta.kind === 'suggest' ? 'suggest' : 'report',
+    emp: meta.emp || '', unit: meta.unit || '', qid: meta.qid || '',
+    text: String(meta.text || '').slice(0, 200), ts: Date.now(), by: 'admin'
+  };
+  var payload = { trainerHelp: { ver: Date.now(), rows: rows } };
+  return sbMergeAdminState(payload).then(function (ok) {
+    if (ok && typeof adminState !== 'undefined') adminState.trainerHelp = payload.trainerHelp;
+    return !!ok;
+  }, function () { return false; });
+}
+// 撤回：删掉一条（不存在也幂等成功）。
+function trainerHelpUndo(key) {
+  var h = trainerHelpLoad();
+  if (!Object.prototype.hasOwnProperty.call(h.rows, key)) return Promise.resolve(true);
+  if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbMergeAdminState !== 'function') return Promise.resolve(false);
+  var rows = {};
+  for (var k in h.rows) if (Object.prototype.hasOwnProperty.call(h.rows, k) && k !== key) rows[k] = h.rows[k];
+  var payload = { trainerHelp: { ver: Date.now(), rows: rows } };
+  return sbMergeAdminState(payload).then(function (ok) {
+    if (ok && typeof adminState !== 'undefined') adminState.trainerHelp = payload.trainerHelp;
+    return !!ok;
+  }, function () { return false; });
+}
+// 把采纳明细叠加到手工台账，得到计分用的有效台账（不改手工值，撤回自动回落）。
+// 沿用现有封顶：建议每 1 条 1 分封顶 1（sugCap）、题库每 5 题 1 分封顶 1（qCap）。
+function trainerContribEffective() {
+  var base = trainerContribLoad(), out = {}, k;
+  for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) {
+    var v = base[k] || {};
+    out[k] = { sug: Math.max(0, parseInt(v.sug, 10) || 0), q: Math.max(0, parseInt(v.q, 10) || 0) };
+  }
+  var h = trainerHelpLoad();
+  for (k in h.rows) if (Object.prototype.hasOwnProperty.call(h.rows, k)) {
+    var r = h.rows[k] || {}, u = r.unit;
+    if (!u) continue;  // 待核对 / 不计分 / 无单位不进任何计分
+    if (!Object.prototype.hasOwnProperty.call(out, u)) out[u] = { sug: 0, q: 0 };
+    if (r.kind === 'suggest') out[u].sug += 1;
+    else out[u].q += 1;
+  }
+  return out;
+}
 // 导出：多表 CSV，与 adminRaceExport 同构（拉快照 → 与榜单同源过滤 → Blob）
 function adminTrainerScoreExport() {
   var c = raceConfOf();
@@ -21349,7 +21514,7 @@ function adminTrainerScoreExport() {
     rows = raceBoardRosterFilter(rows);
     var nr = loadNameRoster().rows || {};
     var partOn = !!c.partScoreOn; // 后台开关控制，开启即实时计入
-    var result = trainerScoreRowsFrom(rows, nr, c.id, trainerContribLoad(), partOn);
+    var result = trainerScoreRowsFrom(rows, nr, c.id, trainerContribEffective(), partOn);
     var isEn = state.lang === 'en';
     function Q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
     function pct(v) { return (Math.round((v || 0) * 1000) / 10).toFixed(1) + '%'; }
@@ -21633,7 +21798,7 @@ function trainerPanelHtml(en, d) {
   var c = raceConfOf() || {};
   var nr = loadNameRoster().rows || {};
   var partOn = !!c.partScoreOn;
-  var res = trainerPanelScore(adminState.dashRaceMap, d.okRecs, nr, c.id || '', trainerContribLoad(), partOn);
+  var res = trainerPanelScore(adminState.dashRaceMap, d.okRecs, nr, c.id || '', trainerContribEffective(), partOn);
   var rows = res.rows.slice(), unknown = res.unknown || [];
   rows.sort(function (a, b) { return b.total - a.total || (a.unit < b.unit ? -1 : 1); });
   var h = '<div class="q-card" style="margin-top:12px;">'
@@ -22494,8 +22659,24 @@ function renderBank(bank) {
 
   html += '<div class="menu-grid" id="bankMenuGrid" style="'+(kwVal?'display:none':'')+'">';
   html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+t('practice_done')+' '+progress+'/'+sectionCount+'</div></button>';
-  var examBtnLabel = (bank === 'day21' || bank === 'tsos') ? t('exam_all').replace('{n}', getBankQuestions(bank, 'all').length) : t('randomN').replace('{n}', bankExamCount(bank));
-  html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div></button>';
+  if (bankPickIsRace(bank)) {
+    // 按答题题库：题数直接写在卡片上，− / + 就近调整，点卡片本体即开考（2026-12-09）
+    var mockN = bankMockCountOf(bank);
+    var mockPool = pickQuestions.length;
+    var mockDef = bankMockDefault(bank);
+    html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')" title="'+escapeHtml(t('mock_card_tip'))+'">'
+      + '<span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div>'
+      + '<div class="count" id="bankMockCount">'+escapeHtml(t('mock_card_count').replace('{n}', mockN).replace('{m}', mockPool))+'</div>'
+      + '<span class="mock-stepper" onclick="event.stopPropagation()">'
+        + '<span class="ms-b'+(mockN<=1?' off':'')+'" id="bankMockMinus" onclick="bankMockStep(\''+bank+'\',-1)">−</span>'
+        + '<span class="ms-n" id="bankMockNum">'+mockN+'</span>'
+        + '<span class="ms-b'+(mockN>=mockPool?' off':'')+'" id="bankMockPlus" onclick="bankMockStep(\''+bank+'\',1)">+</span>'
+        + '<span class="ms-r" id="bankMockReset" title="'+escapeHtml(t('mock_reset').replace('{n}', mockDef))+'" style="display:'+(mockN===mockDef?'none':'inline-flex')+'" onclick="bankMockReset(\''+bank+'\')">↺</span>'
+      + '</span></button>';
+  } else {
+    var examBtnLabel = (bank === 'day21' || bank === 'tsos') ? t('exam_all').replace('{n}', getBankQuestions(bank, 'all').length) : t('randomN').replace('{n}', bankExamCount(bank));
+    html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div></button>';
+  }
   // 2026-11-05 改：统一进「错题本汇总页」。旧的按试卷分列表页（wrongList）既不带
   // 掌握阶，也看不到别的试卷的错题，员工从不同入口进去看到的东西不一样，容易以为
   // 错题丢了。所有入口现在都指向同一个页。
@@ -22507,7 +22688,16 @@ function renderBank(bank) {
     html += '<button class="menu-btn" onclick="openFormalExam(\''+formalPk+'\')"><span class="icon">📌</span><div class="label">'+t('menu_formal')+'</div><div class="count">'+escapeHtml(formalMenuCount(formalPk))+'</div></button>';
   }
   html += '</div>';
-  
+
+  // 题库建议入口：只在产品知识库（manual）底部，学员可对任意题库提新增/更新建议。
+  if (bank === 'manual') {
+    html += '<div class="q-card" style="margin-top:14px;text-align:center;padding:14px;">'
+      + '<div style="font-size:13px;font-weight:600;margin-bottom:4px;">💡 ' + escapeHtml(t('sugg_title')) + '</div>'
+      + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:10px;">' + escapeHtml(t('sugg_sub')) + '</div>'
+      + '<button class="action-btn secondary" onclick="openSuggestModal()">' + escapeHtml(t('sugg_btn')) + '</button>'
+      + '</div>';
+  }
+
   html += '</div>';
   return html;
 }
@@ -25141,7 +25331,7 @@ var ADMIN_ROUTE_TTL = 12 * 60 * 60 * 1000;  // 与管理端会话 ADMIN_SESSION_
 var ADMIN_ROUTE_RESTORABLE = {
   adminDashboard: 1, adminBankHub: 1, adminExamHub: 1, adminBank: 1,
   adminPaper: 1, adminPaperPicker: 1, adminStudents: 1, adminVerify: 1, adminStaff: 1,
-  adminExams: 1, adminQReports: 1, adminReports: 1, adminGrading: 1,
+  adminExams: 1, adminQReports: 1, adminSuggest: 1, adminReports: 1, adminGrading: 1,
   adminRace: 1, adminVouchers: 1, adminAwardSettle: 1, adminBadges: 1,
   adminDash: 1, adminTeaching: 1, adminDeptStats: 1, adminDepts: 1, adminSettings: 1,
   adminRaceOverview: 1
@@ -25931,46 +26121,14 @@ function startFormalExam(paperKey, opts) {
   navigate('question');
 }
 
-// 模拟考试入口：按答题题库模式先弹框选题数（默认 / 自设），其余题库保持原样直接开考
+// 模拟考试入口：卡片上已显示并可调题数，点卡片即开考；其余题库保持原样直接开考
 function onBankExamClick(bank) {
   if (!bankPickIsRace(bank)) { startExam(bank); return; }
-  var poolLen = bankPracticeQuestions(bank).length;
-  if (!poolLen) { alert(t('no_questions')); return; }
-  var def = Math.min(manualExamCount('all'), poolLen);
-  var overlay = document.createElement('div');
-  overlay.className = 'confirm-overlay';
-  overlay.id = 'mockCountOverlay';
-  overlay.innerHTML =
-    '<div class="confirm-box">'
-    + '<div class="confirm-title">'+escapeHtml(t('mock_count_title'))+'</div>'
-    + '<div class="confirm-body" style="margin-bottom:12px;">'+escapeHtml(raceSecIcon(state.currentRaceSec)+' '+raceSecName(state.currentRaceSec))+'</div>'
-    + '<button class="menu-btn" id="mockCountDefaultBtn" style="width:100%;margin-bottom:10px;text-align:left;">'
-      + '<div class="label">'+escapeHtml(t('mock_count_default').replace('{n}', def))+'</div></button>'
-    + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;">'
-      + '<input type="number" id="mockCountInput" min="1" max="'+poolLen+'" placeholder="'+escapeHtml(t('mock_count_custom'))+'" style="flex:1;">'
-      + '<button class="menu-btn" id="mockCountCustomBtn" style="flex:0 0 auto;padding:10px 16px;">'+escapeHtml(t('mock_count_start'))+'</button>'
-    + '</div>'
-    + '<div style="font-size:12px;color:var(--text-light);margin-bottom:14px;">'+escapeHtml(t('mock_count_custom_hint').replace('{n}', poolLen))+'</div>'
-    + '<div class="confirm-actions"><button class="confirm-cancel" id="mockCountCancelBtn">'+escapeHtml(t('mock_count_cancel'))+'</button></div>'
-    + '</div>';
-  document.body.appendChild(overlay);
-  function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
-  function go(n) {
-    var v = Math.floor(Number(n));
-    if (!v || v < 1) v = def;
-    close();
-    startExam(bank, v);
-  }
-  overlay.querySelector('#mockCountDefaultBtn').onclick = function() { go(def); };
-  overlay.querySelector('#mockCountCustomBtn').onclick = function() {
-    var el = overlay.querySelector('#mockCountInput');
-    go(el ? el.value : def);
-  };
-  overlay.querySelector('#mockCountCancelBtn').onclick = close;
-  overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+  if (!bankPracticeQuestions(bank).length) { alert(t('no_questions')); return; }
+  startExam(bank, bankMockCountOf(bank));
 }
 
-// customCount：学员自设的模拟题数（按答题题库弹框选填）；不传则走管理端配置/全局默认
+// customCount：学员在卡片上自设的模拟题数；不传则走管理端配置/全局默认
 function startExam(bank, customCount) {
   state.currentBank = bank;
   state.currentMode = 'exam';
@@ -26524,6 +26682,65 @@ function openReportModal(qid) {
     });
     close();
     alert(t('report_thanks'));
+  };
+}
+
+// 题库建议（产品知识库底部入口）：新增题目 / 更新题目 / 其他建议。
+// 走事件队列随快照上云，管理端「题库建议」页查看并采纳。
+var SUGGEST_KINDS = [
+  { v: 'new',    cn: '新增题目', en: 'New question' },
+  { v: 'update', cn: '更新题目', en: 'Update question' },
+  { v: 'other',  cn: '其他建议', en: 'Other suggestion' }
+];
+function openSuggestModal() {
+  var overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  var chips = '';
+  for (var i = 0; i < SUGGEST_KINDS.length; i++) {
+    var sk = SUGGEST_KINDS[i];
+    chips += '<div class="report-type-chip' + (i === 0 ? ' selected' : '') + '" data-v="' + sk.v + '" onclick="this.parentNode.querySelectorAll(\'.report-type-chip\').forEach(function(c){c.classList.remove(\'selected\')});this.classList.add(\'selected\')">'
+           + (state.lang === 'en' ? sk.en : sk.cn) + '</div>';
+  }
+  var field = function (label, id, ph, area) {
+    return '<div style="font-size:13px;font-weight:600;margin:8px 0 4px;">' + escapeHtml(label) + '</div>'
+      + (area
+        ? '<textarea class="report-textarea" id="' + id + '" placeholder="' + escapeHtml(ph) + '"></textarea>'
+        : '<input id="' + id + '" class="report-textarea" style="min-height:auto;height:36px;" placeholder="' + escapeHtml(ph) + '">');
+  };
+  overlay.innerHTML =
+    '<div class="confirm-box report-box" style="max-width:520px;">' +
+      '<div class="confirm-title">💡 ' + t('sugg_title') + '</div>' +
+      '<div style="font-size:12px;color:#888;line-height:1.5;margin:6px 0 10px;">' + escapeHtml(t('sugg_sub')) + '</div>' +
+      '<div class="report-type-label">' + t('sugg_kind_label') + '</div>' +
+      '<div class="report-types">' + chips + '</div>' +
+      field(t('sugg_dept_label'), 'suggDept', t('sugg_dept_ph'), false) +
+      field(t('sugg_stem_label'), 'suggStem', t('sugg_stem_ph'), true) +
+      field(t('sugg_answer_label'), 'suggAnswer', t('sugg_answer_ph'), false) +
+      field(t('sugg_text_label'), 'suggText', t('sugg_text_ph'), true) +
+      '<div class="confirm-actions">' +
+        '<button class="confirm-cancel" id="suggCancelBtn">' + (state.lang === 'en' ? 'Cancel' : '取消') + '</button>' +
+        '<button class="confirm-ok" id="suggOkBtn">' + t('sugg_submit') + '</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+  function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+  overlay.querySelector('#suggCancelBtn').onclick = close;
+  overlay.onclick = function (ev) { if (ev.target === overlay) close(); };
+  overlay.querySelector('#suggOkBtn').onclick = function () {
+    var sel = overlay.querySelector('.report-type-chip.selected');
+    var val = function (id) { return (overlay.querySelector('#' + id).value || '').trim(); };
+    var dept = val('suggDept'), stem = val('suggStem'), answer = val('suggAnswer'), text = val('suggText');
+    if (!stem && !text) { alert(t('sugg_need_one')); return; }
+    if (!dept) { alert(t('sugg_req_dept')); return; }
+    queueSyncEvent({
+      id: 'G' + Date.now() + Math.floor(Math.random() * 1000),
+      t: 'suggest', ts: Date.now(),
+      kind: sel ? sel.getAttribute('data-v') : 'new',
+      dept: dept.slice(0, 80), stem: stem.slice(0, 300),
+      answer: answer.slice(0, 200), text: text.slice(0, 500)
+    });
+    close();
+    alert(t('sugg_thanks'));
   };
 }
 
@@ -29597,6 +29814,75 @@ function adminQReportsListHtml() {
   return html;
 }
 
+// ===== 题库建议（2026-12-09）：学员在产品知识库提交，管理员查看/采纳并计入共建分 =====
+function renderAdminSuggest() {
+  if (!adminState.authenticated) return renderAdminLogin();
+  var en = state.lang === 'en';
+  if (SERVER_AVAILABLE && !adminCloudFetching && Date.now() - (renderAdminSuggest._lastKick || 0) > 60000) {
+    renderAdminSuggest._lastKick = Date.now();
+    adminFetchCloudStudents();
+  }
+  var html = '<div class="page">';
+  var help = trainerHelpLoad();
+  var recs = adminStudentRecords();
+  var all = [];
+  for (var i = 0; i < recs.length; i++) {
+    var sg = recs[i].suggests || [];
+    for (var j = 0; j < sg.length; j++) all.push({ ev: sg[j], rec: recs[i] });
+  }
+  all.sort(function (a, b) { return (b.ev.ts || 0) - (a.ev.ts || 0); });
+  var adoptedN = 0;
+  for (var k in help.rows) if (Object.prototype.hasOwnProperty.call(help.rows, k) && help.rows[k].kind === 'suggest') adoptedN++;
+  html += '<div class="stats-summary inline3">'
+    + '<div class="stat-card"><div class="num">' + all.length + '</div><div class="label">' + (en ? 'Suggestions' : '建议总数') + '</div></div>'
+    + '<div class="stat-card"><div class="num">' + adoptedN + '</div><div class="label">' + (en ? 'Adopted' : '已采纳') + '</div></div>'
+    + '</div>';
+  if (!all.length) {
+    html += '<div class="empty-state"><div class="icon">💡</div><p>' + (en
+      ? 'No suggestions yet. Students submit them from the bottom of the Hotel Product Knowledge page.'
+      : '暂无题库建议。学员可在酒店产品知识页底部提交。') + '</p></div>';
+  }
+  for (var a = 0; a < all.length; a++) {
+    var ev = all[a].ev, rec = all[a].rec;
+    var skind = 'new', slabel = en ? 'New question' : '新增题目';
+    for (var q = 0; q < SUGGEST_KINDS.length; q++) if (SUGGEST_KINDS[q].v === ev.kind) { slabel = en ? SUGGEST_KINDS[q].en : SUGGEST_KINDS[q].cn; break; }
+    var key = trainerHelpKey(rec.key, ev._hid);
+    var isAdopted = Object.prototype.hasOwnProperty.call(help.rows, key);
+    html += '<div class="report-item' + (isAdopted ? ' handled' : '') + '">';
+    html += '<div class="report-head"><span>👤 <b>' + escapeHtml((rec.snap || {}).name || rec.key.split('_')[0]) + '</b> · 🕐 ' + fmtSyncTime(ev.ts) + '</span><span>';
+    html += '<button class="admin-mini-btn" onclick="adminSuggestToQuestion(\'' + jsKey(rec.key) + '\',\'' + jsKey(ev._hid) + '\')">✎ ' + (en ? 'Make question' : '转为题目') + '</button> ';
+    html += adminHelpButtonHtml(rec, ev, 'suggest');
+    html += '</span></div>';
+    html += '<div><span class="stu-pill">' + escapeHtml(slabel) + '</span> <span class="stu-pill">' + escapeHtml(ev.dept || '') + '</span></div>';
+    if (ev.stem) html += '<div class="report-q">' + escapeHtml(ev.stem) + '</div>';
+    if (ev.answer) html += '<div class="report-detail"><span class="report-label">' + (en ? 'Answer: ' : '正确答案：') + '</span>' + escapeHtml(ev.answer) + '</div>';
+    if (ev.text) html += '<div class="report-detail"><span class="report-label">' + (en ? 'Details: ' : '说明：') + '</span>' + escapeHtml(ev.text) + '</div>';
+    html += '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+// 把一条建议转成题目：跳到产品知识题库的新建编辑器，题干/答案/说明预填进一键导入框。
+function adminSuggestToQuestion(recKey, evId) {
+  var recs = adminStudentRecords(), ev = null;
+  for (var i = 0; i < recs.length; i++) {
+    if (recs[i].key !== recKey) continue;
+    var sg = recs[i].suggests || [];
+    for (var j = 0; j < sg.length; j++) if (sg[j]._hid === evId) { ev = sg[j]; break; }
+    break;
+  }
+  if (!ev) { adminToast(state.lang === 'en' ? 'Suggestion not found' : '未找到该建议'); return; }
+  var lines = [];
+  if (ev.stem) lines.push('[题干中] ' + ev.stem);
+  if (ev.answer) lines.push('[答案] ' + ev.answer);
+  if (ev.dept) lines.push('[解析中] ' + (state.lang === 'en' ? 'Applicable to: ' : '适用：') + ev.dept + (ev.text ? ' · ' + ev.text : ''));
+  else if (ev.text) lines.push('[解析中] ' + ev.text);
+  adminState.suggestDraft = lines.join('\n');
+  adminState.bank = 'manual';
+  adminState.editReturnPage = 'adminSuggest';
+  adminAddNew();  // 清 editingId + isNew=true + navigate adminEdit
+}
+
 // ===== Admin: exam-management sub-hub (publish + report center) =====
 
 function renderAdminExamHub() {
@@ -31781,15 +32067,17 @@ function adminStudentRecords() {
     // 列表旧账号就"复活"，重复账号组也永远消不掉。与 sbSnapshotRecordList
     // （排行榜侧）同一口径，此处是名单/重复检测/部门统计等全部视图的唯一出口。
     if (rec && rec.snap && rec.snap.superseded) continue;
-    var exams = [], reports = [];
+    var exams = [], reports = [], suggests = [];
     for (var id in rec.events) {
       var ev = rec.events[id];
       if (ev.t === 'exam') exams.push(ev);
       else if (ev.t === 'report') { ev._hid = id; reports.push(ev); }
+      else if (ev.t === 'suggest') { ev._hid = id; suggests.push(ev); }
     }
     exams.sort(function(a, b) { return b.ts - a.ts; });
     reports.sort(function(a, b) { return b.ts - a.ts; });
-    arr.push({ key: k, snap: rec.snap || {}, exams: exams, reports: reports });
+    suggests.sort(function(a, b) { return b.ts - a.ts; });
+    arr.push({ key: k, snap: rec.snap || {}, exams: exams, reports: reports, suggests: suggests });
   }
   arr.sort(function(a, b) { return (b.snap.ts || 0) - (a.snap.ts || 0); });
   return arr;
@@ -32654,6 +32942,47 @@ function adminPinRefresh() {
   }
 }
 // One error-report card. `inDetail` hides the student name (already shown).
+// 共建分采纳按钮（报错卡片 / 建议卡片共用）：按工号回名册归集单位，云端去重写入。
+// key 用学员 key + 事件 id；已在名册的单位存进明细，撤回即删。
+function adminHelpButtonHtml(rec, ev, kind) {
+  var en = state.lang === 'en';
+  var key = trainerHelpKey(rec.key, ev._hid);
+  var adopted = Object.prototype.hasOwnProperty.call(trainerHelpLoad().rows, key);
+  if (adopted) {
+    return '<button class="admin-mini-btn" title="' + escapeHtml(t('help_adopted_by')) + '" onclick="adminHelpUndoClick(\'' + jsKey(key) + '\')">↩ ' + escapeHtml(t('help_undo')) + '</button>';
+  }
+  return '<button class="admin-mini-btn" onclick="adminHelpAdoptClick(\'' + jsKey(rec.key) + '\',\'' + jsKey(ev._hid) + '\',\'' + kind + '\')">✓ ' + escapeHtml(t('help_adopt')) + '</button>';
+}
+function adminHelpAdoptClick(recKey, evId, kind) {
+  var recs = adminStudentRecords(), rec = null, ev = null;
+  for (var i = 0; i < recs.length; i++) {
+    if (recs[i].key !== recKey) continue;
+    var list = kind === 'suggest' ? (recs[i].suggests || []) : (recs[i].reports || []);
+    for (var j = 0; j < list.length; j++) if (list[j]._hid === evId) { rec = recs[i]; ev = list[j]; break; }
+    if (rec) break;
+  }
+  if (!rec || !ev) { adminToast(t('help_no_unit'), false); return; }
+  var emp = ((rec.snap || {}).emp) || '';
+  var unit = trainerHelpUnitOfEmp(emp);
+  if (!unit) { adminToast(t('help_no_unit'), false); return; }
+  var key = trainerHelpKey(recKey, evId);
+  adminToast(state.lang === 'en' ? 'Saving…' : '正在保存…');
+  trainerHelpAdopt(key, {
+    kind: kind, emp: emp, unit: unit,
+    qid: ev.qid || '', text: ev.text || ev.stem || ev.dept || ''
+  }).then(function (ok) {
+    if (!ok) { adminToast(t('help_need_cloud'), false); return; }
+    adminToast(state.lang === 'en' ? 'Adopted and scored.' : '✓ 已采纳并计入共建分。', true);
+    renderKeepingScroll();
+  });
+}
+function adminHelpUndoClick(key) {
+  trainerHelpUndo(key).then(function (ok) {
+    if (!ok) { adminToast(t('help_need_cloud'), false); return; }
+    adminToast(state.lang === 'en' ? 'Adoption undone.' : '✓ 已撤回采纳。', true);
+    renderKeepingScroll();
+  });
+}
 function adminRenderReportItem(ev, rec, inDetail) {
   var en = state.lang === 'en';
   var cache = adminStudentCache();
@@ -32667,6 +32996,7 @@ function adminRenderReportItem(ev, rec, inDetail) {
     html += '<button class="admin-mini-btn" onclick="adminEditFromPaper(\'' + jsKey(ev.qid) + '\',\'adminStudents\')">\u270f\ufe0f ' + (en ? 'Fix question' : '\u53bb\u4fee\u9898') + '</button> ';
   }
   html += '<button class="admin-mini-btn" onclick="adminToggleReportHandled(\'' + jsKey(rec.key) + '\',\'' + jsKey(ev._hid) + '\')">' + (hid ? (en ? '↩ Reopen' : '↩ 重新打开') : (en ? '✓ Mark handled' : '✓ 标记已处理')) + '</button>';
+  html += adminHelpButtonHtml(rec, ev, 'report');
   html += '</span></div>';
   html += '<div><span class="stu-pill">' + reportTypeLabel(ev.qtype) + '</span></div>';
   if (q) {
@@ -35522,12 +35852,14 @@ function renderAdminEdit() {
   html += '<div class="si-head" onclick="adminSmartToggle()"><b>\u26a1 ' + (state.lang === 'en' ? 'Paste to import' : '\u4e00\u952e\u5bfc\u5165') + '</b>'
     + '<span class="si-sub">' + (state.lang === 'en' ? 'Paste a whole question — auto-fill every field' : '\u6574\u6bb5\u7c98\u8d34\uff0c\u81ea\u52a8\u586b\u5165\u5404\u680f') + '</span>'
     + '<span class="si-arrow" id="smartImportArrow">\u25be</span></div>';
-  html += '<div class="si-body" id="smartImportBody">';
+  var suggestDraft = (typeof adminState !== 'undefined' && adminState.suggestDraft) ? adminState.suggestDraft : '';
+  html += '<div class="si-body" id="smartImportBody"' + (suggestDraft ? ' style="display:block;"' : '') + '>';
   html += '<textarea id="smartImportRaw" spellcheck="false" placeholder="'
     + (state.lang === 'en'
       ? 'Paste stem / options / answer / explanation (CN + EN together)...'
       : '\u628a\u9898\u5e72 / \u9009\u9879 / \u7b54\u6848 / \u89e3\u6790\uff08\u4e2d\u82f1\u6587\u4e00\u8d77\uff09\u6574\u6bb5\u7c98\u8d34\u5230\u8fd9\u91cc\u2026')
-    + '"></textarea>';
+    + '">' + escapeHtml(suggestDraft) + '</textarea>';
+  adminState.suggestDraft = '';  // 预填一次即消费，避免下次新建题目又带进来
   html += '<div class="si-actions">';
   html += '<button type="button" class="si-btn pri" onclick="adminSmartImportApply()">' + (state.lang === 'en' ? 'Parse & fill' : '\u89e3\u6790\u5e76\u586b\u5165') + '</button>';
   html += '<button type="button" class="si-btn" onclick="adminSmartExample()">' + (state.lang === 'en' ? 'Load example' : '\u586b\u5165\u793a\u4f8b') + '</button>';
@@ -36207,6 +36539,7 @@ function adminShellRoutes() {
     { grp: en ? 'CONTENT' : '内容', key: 'adminBank', label: en ? 'Question Bank' : '题库', ico: 'book', match: ['adminBank', 'adminEdit', 'adminBankHub'] },
     { key: 'adminPaper', label: en ? 'Paper Composer' : '试卷编排', ico: 'file', match: ['adminPaper', 'adminPaperPicker'] },
     { key: 'adminQReports', label: en ? 'Question Reports' : '题目报错', ico: 'flag', match: ['adminQReports'], badge: 'report' },
+    { key: 'adminSuggest', label: en ? 'Suggestions' : '题库建议', ico: 'layers', match: ['adminSuggest'] },
     { grp: en ? 'ASSESSMENT' : '考核', key: 'adminExams', label: en ? 'Exams' : '考试与场次', ico: 'cal', match: ['adminExams', 'adminExamHub'] },
     { key: 'adminReports', label: en ? 'Scores & Grading' : '成绩与评分', ico: 'check', match: ['adminReports', 'adminGrading'] },
     // 「学员管理」= 一份统一名单（2026-11-12 用户要求四页合并）：
@@ -36245,6 +36578,7 @@ function adminPageTitleOf(page) {
     adminExamHub:    en ? 'Exams' : '考试与场次',
     adminExams:      en ? 'Exams' : '考试与场次',
     adminQReports:   en ? 'Question Reports' : '题目报错',
+    adminSuggest:    en ? 'Question Suggestions' : '题库建议',
     adminReports:    en ? 'Scores & Grading' : '成绩与评分',
     adminGrading:    en ? 'Scores & Grading · Rules' : '成绩与评分 · 评分配置',
     adminStudents:   en ? 'Student Management' : '学员管理',
@@ -36268,6 +36602,7 @@ function adminSubOf(page) {
   var en = state.lang === 'en';
   var m = {
     adminQReports:    en ? 'Student-submitted objections \u2014 verify, then fix the question directly' : '\u5b66\u5458\u63d0\u4ea4\u7684\u7b54\u6848\u4e0e\u89e3\u6790\u5f02\u8bae\uff0c\u6838\u5b9e\u540e\u53ef\u76f4\u63a5\u53bb\u4fee\u9898',
+    adminSuggest:     en ? 'Students propose new or updated questions \u2014 adopt to credit their coach' : '\u5b66\u5458\u5efa\u8bae\u65b0\u589e\u6216\u66f4\u65b0\u9898\u76ee\uff0c\u91c7\u7eb3\u540e\u8ba1\u5165\u6240\u5c5e\u90e8\u95e8\u57f9\u8bad\u5e08\u7684\u5171\u5efa\u5206',
     adminVerify:      en ? 'New registrations waiting for name / employee-ID verification' : '\u65b0\u6ce8\u518c\u5b66\u5458\u7684\u59d3\u540d\u4e0e\u5de5\u53f7\u6838\u5bf9',
     adminExams:       en ? 'Create exam sessions, set the window and publish to students' : '\u521b\u5efa\u8003\u8bd5\u573a\u6b21\u3001\u8bbe\u5b9a\u5f00\u653e\u7a97\u53e3\u5e76\u53d1\u5e03',
     adminReports:     en ? 'Participation, scores and question-level analysis' : '\u53c2\u4e0e\u60c5\u51b5\u3001\u6210\u7ee9\u4e0e\u9010\u9898\u5206\u6790',
@@ -36532,6 +36867,7 @@ function render() {
       case 'adminVerify': case 'adminStaff': app.innerHTML = adminShellHtml('adminStudents', renderAdminStudents()); return;
       case 'adminExams': app.innerHTML = adminShellHtml('adminExams', renderAdminExams()); return;
       case 'adminQReports': app.innerHTML = adminShellHtml('adminQReports', renderAdminQReports()); return;
+      case 'adminSuggest': app.innerHTML = adminShellHtml('adminSuggest', renderAdminSuggest()); return;
       case 'adminReports': app.innerHTML = adminShellHtml('adminReports', renderAdminReports()); return;
       case 'adminGrading': app.innerHTML = adminShellHtml('adminGrading', renderAdminGrading()); return;
       case 'adminRace': app.innerHTML = adminShellHtml('adminRace', renderAdminRace()); return;
