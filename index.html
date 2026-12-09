@@ -2152,6 +2152,53 @@ function sbPublishMessage(alias, bodyText) {
 // (interleaved partial batches simply lose to the newest complete one).
 var SB_BANK_META_LIMIT = 800; // rows per metadata page (PostgREST caps at 1000)
 var SB_BANK_META_PAGES = 3;   // when the newest page has NO complete batch, page
+
+// ===== 2026-12-09 egress 止血：轮询前先看版本号（不改原下载链路）=====
+// 背景：免费额度 5 GB/月被迅速用尽。根因不是单次下载太大，而是每台设备每 90 秒
+// 都把整包题库（metadata ~100 KB + full ~680 KB）拉一遍再丢弃 —— 管理员通常几小时
+// 才改一次题，99% 的轮询是纯浪费，几十台设备全天开着必然爆表，进而拖垮数据库。
+// 做法：轮询入口先发一个只取最新 ver 的极轻量请求（<100 B），版本号没变就整条跳过。
+// 关键安全约束：
+//   1. 绝不改 refreshBankFromCloud / sbReadBankTopicText —— 管理端保存后的强制读取
+//      与 ntfy 兜底逻辑原样保留，改题一定能同步。
+//   2. 探针失败/无结果一律判「有变化」走原链路；绝不因探测失败而缓存「无更新」。
+//   3. 基准只用「已成功应用的版本」cloudBankOverride.ver（与 refreshBankFromCloud 内部
+//      curVer 同源）——“探针观测到的版本”绝不能当基准，否则管理员分批写题的半成品
+//      会被误判为「无更新」，学员就看不到新题。半成品场景永远走原链路。
+function sbBankHeadVer(timeoutMs) {
+  if (!SB_ON) return Promise.reject(new Error('sb off'));
+  var q = 'messages?topic=eq.bank&select=body->>ver&order=id.desc&limit=1';
+  return sbJson('/rest/v1/' + q, null, timeoutMs || SB_POLL_TIMEOUT_MS, 'sb-bank-head')
+    .then(function(rows) {
+      if (!Array.isArray(rows) || !rows.length || !rows[0]) return 0;
+      var v = parseInt(rows[0].ver, 10);
+      if (!isFinite(v) || v <= 0) return 0;
+      sbMarkOk();
+      return v;
+    }, function(e) { sbMarkFail('bank-head'); throw e; });
+}
+// 已成功应用到本地的题库版本（唯一合法基准）。读不到 = 从未同步过 → 绝不跳过。
+function bankAppliedVer() {
+  var v = 0;
+  try {
+    var cv = JSON.parse(localStorage.getItem('cloudBankOverride') || 'null');
+    if (cv && typeof cv.ver === 'number' && cv.ver > 0) v = cv.ver;
+  } catch (e) {}
+  return v;
+}
+// 轮询守卫：返回 true 表示「已确认无更新，可跳过整链」；其余情况一律走原链路。
+function refreshBankFromCloudPolled(opts) {
+  var applied = bankAppliedVer();
+  if (!(applied > 0)) return refreshBankFromCloud(opts); // 首次安装 → 原链路
+  return sbBankHeadVer(8000).then(function(headVer) {
+    if (!headVer || headVer > applied) return refreshBankFromCloud(opts); // 有新版本/无结果 → 原链路
+    // headVer <= 已应用版本 → 无更新，整条下载链跳过（只更新计时，不缓存任何基准）
+    try { bankLastRefreshAt = Date.now(); } catch (e) {}
+    return false;
+  }, function() {
+    return refreshBankFromCloud(opts); // 探针失败 → 原链路，绝不缓存「无更新」
+  });
+}
                               // deeper — stacked partial batches from before the
                               // write-side serialization fix buried complete ones
                               // ~1800 rows down on 2026-09-24.
@@ -4404,7 +4451,7 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     // can be too tight, and a timed-out poll silently leaves the student on
     // stale content — give the periodic pull a generous budget (the save-time
     // conflict guard keeps its own fast 5 s/6 s budget).
-    refreshBankFromCloud({ directMs: 20000, relayMs: 22000 }).then(function(changed) {
+    refreshBankFromCloudPolled({ directMs: 20000, relayMs: 22000 }).then(function(changed) {
       CLOUD_SYNC_READY = true;
       // 90 s 一次的后台轮询随时可能撞上打字 → 一律走 renderWhenIdle（打字中只记账）
       if (changed && typeof render === 'function') renderWhenIdle();
