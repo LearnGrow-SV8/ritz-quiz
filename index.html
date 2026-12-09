@@ -22959,7 +22959,7 @@ function renderQuestion() {
   var idx = state.currentIndex;
   var modeText = isExamMode() ? (state.currentMode === 'formal' ? t('mode_formal') : t('mode_exam')) : (state.currentMode === 'wrong' ? t('mode_wrong') : (state.currentMode === 'review' ? t('mode_review') : t('mode_practice')));
   
-  var examClockTop = examScoreOnlyMode();
+  var examClockTop = examCompactUiMode();
   var html = renderAppHeader({
     title: escapeHtml(currentSectionTitle()),
     subtitle: modeText+' · '+(idx+1)+'/'+total,
@@ -26256,10 +26256,17 @@ function isExamMode() {
 function examScoreOnlyMode() {
   return state.currentBank === 'manual' && state.currentMode === 'exam';
 }
-// 产品知识模拟考试倒计时：挂吸顶 banner 右下角（与答题赛 60 秒圆环同一位置）。
+// 答题页精简 UI（2026-12-09 用户定稿）：三个题库的「模拟考试」统一为——
+// 倒计时挂 banner 右下角、已答 N 收进题卡右上、顶部信息条不占行。
+// 成绩单口径另由 examScoreOnlyMode 决定（只有产品知识只报分数）；正式考试 formal 保持原界面。
+function examCompactUiMode() {
+  if (state.currentMode !== 'exam') return false;
+  return state.currentBank === 'manual' || state.currentBank === 'day21' || state.currentBank === 'tsos';
+}
+// 模拟考试倒计时：挂吸顶 banner 右下角（与答题赛 60 秒圆环同一位置）。
 // 仍是 id=examTimer，沿用原计时器的更新逻辑；data-corner 只用来区分样式类名。
 function examCornerTimerHtml() {
-  if (!examScoreOnlyMode()) return '';
+  if (!examCompactUiMode()) return '';
   var elapsed = state.examStartTime ? Math.floor((Date.now() - state.examStartTime) / 1000) : 0;
   var remaining = Math.max(0, (state.examDuration || 0) - elapsed);
   var mins = Math.floor(remaining / 60);
