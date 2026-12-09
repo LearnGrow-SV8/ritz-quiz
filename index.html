@@ -5701,9 +5701,8 @@ var I18N = {
   report_submit: {cn:'提交', en:'Submit'},
   report_thanks: {cn:'✓ 已提交，感谢您的反馈！培训师会尽快核实处理。', en:'✓ Submitted — thank you! Your coach will review it soon.'},
   // 题库建议（学员端产品知识库底部入口）
-  sugg_btn: {cn:'题库建议', en:'Suggest a question'},
+  sugg_btn: {cn:'💡题库建议', en:'💡 Suggest a question'},
   sugg_title: {cn:'题库建议', en:'Question bank suggestion'},
-  sugg_sub: {cn:'拒绝照搬手册原文——请写明在哪个部门新增/更新，以及题目怎么出。', en:'Do not copy the manual verbatim — state which department, and how the question should be framed.'},
   sugg_kind_label: {cn:'建议类型', en:'Suggestion type'},
   sugg_kinds: {cn:'新增题目|更新题目|其他建议', en:'New question|Update question|Other suggestion'},
   sugg_dept_label: {cn:'适用部门 / 板块', en:'Department / module'},
@@ -6202,7 +6201,7 @@ var I18N = {
   race_cal_week: {cn:'一二三四五六日', en:'M T W T F S S'},
   race_board_days: {cn:'📅 打卡天数', en:'📅 Check-in days'},
   race_board_newcomer: {cn:'🆕 新人榜', en:'🆕 New Joiners'},
-  race_board_newcomer_hint: {cn:'统计范围：入职 30 天内的新人 · 本届 · 全部板块总榜成绩。单人不重复出现，排序口径与总榜一致；新人照常参加其他榜单。', en:'Scope: New joiners within 30 days of hire · this round · overall scoreboard across all modules. Each person appears once, ranked exactly as on the overall board; new joiners also appear on all other boards.'},
+  race_board_newcomer_hint: {cn:'统计范围：入职 {d} 天内的新人 · 本届 · 全部板块总榜成绩。单人不重复出现，排序口径与总榜一致；新人照常参加其他榜单。', en:'Scope: New joiners within {d} days of hire · this round · overall scoreboard across all modules. Each person appears once, ranked exactly as on the overall board; new joiners also appear on all other boards.'},
   race_board_days_hint_period: {cn:'统计范围：本届赛事全体参赛绅士淑女的打卡天数。单日多次答题仅计一日，榜单依打卡天数排序；天数相同时，则比对累计挑战总次数。', en:'Scope: Check-in days of all participating Ladies and Gentlemen for the current contest. Multiple attempts on the same day count as one day only. Ranking is determined by total check-in days; total quiz attempts serve as the tiebreaker.'},
   race_board_days_hint_dept: {cn:'统计范围：本届赛事各部门参赛人员的打卡天数合计。单日多次答题仅计一日。', en:'Scope: The sum of check-in days of each department\u2019s participants in the current contest. Multiple attempts on the same day count as one day only.'},
   race_board_days_hint_dept_avg: {cn:'统计范围：本届赛事各部门参赛人员的打卡天数，按部门人均天数排序（部门打卡总天数 \u00f7 参赛人数）。单日多次答题仅计一日。', en:'Scope: Check-in days of each department\u2019s participants in the current contest, ranked by average per participant (total check-in days \u00f7 participants). Multiple attempts on the same day count as one day only.'},
@@ -6210,7 +6209,8 @@ var I18N = {
   // 竞速闯关徽章（2026-11-04）：赛季结束后统一结算，赛中只在榜单上报当前名次
   race_dept_days_mode: {cn:'部门打卡天数统计口径', en:'Department check-in ranking'},
   race_admin_newcomer_board: {cn:'显示新人榜', en:'Show New Joiners board'},
-  race_admin_newcomer_board_hint: {cn:'开启后，学员端「个人榜 · 本届」新增「新人榜」；关闭则不显示。入职 30 天内的新人仍照常出现在其他榜单。', en:'When on, a New Joiners board appears on the student leaderboard (Current round · Individual). New joiners still appear on all other boards either way.'},
+  race_admin_newcomer_board_hint: {cn:'开启后，学员端「个人榜 · 本届」新增「新人榜」；关闭则不显示。入职 {d} 天内的新人仍照常出现在其他榜单。', en:'When on, a New Joiners board appears on the student leaderboard (Current round · Individual). New joiners within {d} days of hire still appear on all other boards either way.'},
+  race_admin_newcomer_days: {cn:'新人榜范围（天）', en:'New Joiners range (days)'},
   race_dept_days_sum: {cn:'部门总打卡天数（鼓励更多人参与）', en:'Total days (rewards headcount)'},
   race_dept_days_avg: {cn:'部门人均打卡天数（大小部门更公平）', en:'Average per person (fairer across sizes)'},
   race_badge_s7: {cn:'连续打卡 7 天', en:'7-day streak'},
@@ -15932,8 +15932,8 @@ function raceNewcomerBoardOn() {
 }
 function raceNewcomerRowsFrom(list, scope, rid) {
   list = list || [];
-  var out = [];
-  for (var i = 0; i < list.length; i++) if (raceNewcomerOf(list[i])) out.push(list[i]);
+  var out = [], days = raceNewcomerDaysOf();
+  for (var i = 0; i < list.length; i++) if (raceNewcomerOf(list[i], undefined, days)) out.push(list[i]);
   // sec 传空 = 每人取各板块最佳里最好的那条，正是「全部板块总榜」的口径。
   return raceBoardRowsFrom(out, scope, '', rid);
 }
@@ -16518,11 +16518,22 @@ function raceBoardRosterFilter(list) {
   }
   return out;
 }
-// ===== 新人榜（2026-12-08）=====
-// 新人 = 名册里写了入职日期、且按北京时间今天仍在入职 30 天内的人。
-// 入职当天记为第 1 天：第 30 天（diff=29）仍在榜，第 31 天（diff=30）起自动移出。
-// 唯一出口 raceNewcomerOf：任何其它榜单都不调用它，新人照常混在所有榜单里。
-var RACE_NEWCOMER_DAYS = 30;
+// ===== 新人榜（2026-12-08；2026-12-09 范围改为后台可调，默认 90 天）=====
+// 新人 = 名册里写了入职日期、且按北京时间今天仍在入职范围内的人。
+// 入职当天记为第 1 天：第 N 天（diff=N-1）仍在榜，第 N+1 天（diff=N）起自动移出。
+// 唯一出口 raceNewcomerDaysOf（范围）/ raceNewcomerOf（资格）：其它榜单都不调用它们，
+// 新人照常混在所有榜单里。范围写在赛事配置 newcomerDays，缺省 90，限 1–365 天。
+var RACE_NEWCOMER_DAYS_DEFAULT = 90;
+function raceNewcomerDaysOf(c) {
+  c = c || raceConfOf();
+  var n = parseInt(c && c.newcomerDays, 10);
+  if (!isFinite(n) || n < 1) n = RACE_NEWCOMER_DAYS_DEFAULT;
+  return Math.max(1, Math.min(365, n));
+}
+// 译文里的 {d} 按当前范围替换，避免说明文字与实际天数脱节。
+function raceNewcomerHint(key) {
+  return String(t(key)).split('{d}').join(String(raceNewcomerDaysOf()));
+}
 function raceRowEmpOf(raw) {
   var snap = (raw && raw.snap) || {};
   var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
@@ -16537,14 +16548,16 @@ function raceNewcomerHireOf(raw) {
   var row = (r && r.rows) ? r.rows[emp] : null;
   return row ? (normHireDate(row.hire) || '') : '';
 }
-function raceNewcomerOf(raw, nowTs) {
+function raceNewcomerOf(raw, nowTs, days) {
   var hire = raceNewcomerHireOf(raw);
   if (!hire) return false;
   var today = raceDayKeyBj(nowTs);
   var a = Date.parse(today + 'T00:00:00Z'), b = Date.parse(hire + 'T00:00:00Z');
   if (!isFinite(a) || !isFinite(b)) return false;
   var diff = Math.round((a - b) / 86400000);
-  return diff >= 0 && diff < RACE_NEWCOMER_DAYS;
+  days = parseInt(days, 10);
+  if (!isFinite(days) || days < 1) days = raceNewcomerDaysOf();
+  return diff >= 0 && diff < days;
 }
 // quiet = 静默自愈：失败时不改状态位、不显示"正在载入"，成功才落数据，
 // 这样"看不到排行榜"的错误提示不会被一次失败的重试冲掉。
@@ -18172,7 +18185,7 @@ function renderRaceBoard() {
   }
   html += '<div style="font-size:12px;color:#888;margin:2px 0 10px;">'
     + (isMoverTab ? '' :
-      (isNew ? t('race_board_newcomer_hint') :
+      (isNew ? raceNewcomerHint('race_board_newcomer_hint') :
        (isDays ? t(tab === 'dept' ? (raceDeptDaysMode() === 'avg' ? 'race_board_days_hint_dept_avg' : 'race_board_days_hint_dept')
                                  : (tab === 'best' ? 'race_board_days_hint_best' : 'race_board_days_hint_period'))
        : (sec ? (raceSecIcon(sec) + ' ' + escapeHtml(raceSecName(sec)) + ' \u00b7 '
@@ -19113,7 +19126,11 @@ function renderAdminRace() {
   html += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;padding:8px 0 2px;cursor:pointer;">'
     + '<input type="checkbox" id="raceNewcomerOn" style="margin-top:2px;"' + (c.newcomerBoardOn === true ? ' checked' : '') + '> '
     + '<span>' + t('race_admin_newcomer_board') + '</span></label>';
-  html += '<div class="sync-note" style="font-size:11px;color:#888;margin:0 0 4px 24px;">' + t('race_admin_newcomer_board_hint') + '</div>';
+  html += '<div class="sync-note" style="font-size:11px;color:#888;margin:0 0 4px 24px;">' + raceNewcomerHint('race_admin_newcomer_board_hint') + '</div>';
+  // 范围（2026-12-09）：默认 90 天，后台可填 1–365；按北京时间当天动态判定。
+  html += '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#666;margin:0 0 6px 24px;">'
+    + t('race_admin_newcomer_days')
+    + '<input type="number" id="raceNewcomerDays" class="admin-input" min="1" max="365" step="1" value="' + raceNewcomerDaysOf(c) + '" style="width:76px;padding:4px 6px;border:1px solid #d8dee4;border-radius:6px;"></label>';
   // 补签任务配置（2026-11-10 额度制）：任务开关 / 错题巩固完成数 / 每届补签上限
   html += '<div style="border-top:1px solid #eef1f4;margin-top:12px;padding-top:10px;">';
   html += '<div style="font-size:13px;font-weight:600;margin-bottom:6px;">' + (en ? 'Make-up tasks' : '补签任务') + '</div>';
@@ -19871,6 +19888,11 @@ function adminRacePublish() {
   c.partN = parseInt(c.partN, 10) || 5;   // 老字段保留兼容，达标线已读 award.partDays
   c.deptDaysMode = ((el('raceDeptDaysMode') && el('raceDeptDaysMode').value) === 'avg') ? 'avg' : 'sum';
   c.newcomerBoardOn = !!(el('raceNewcomerOn') && el('raceNewcomerOn').checked);
+  // 新人榜范围（2026-12-09）：填了就用填的；留空/非法沿用已发布值，再回落默认 90。
+  var ndIn = el('raceNewcomerDays') && el('raceNewcomerDays').value;
+  var nd = parseInt(ndIn, 10), prev = parseInt(c.newcomerDays, 10);
+  if (!isFinite(nd) || nd < 1) nd = (isFinite(prev) && prev >= 1) ? prev : RACE_NEWCOMER_DAYS_DEFAULT;
+  c.newcomerDays = Math.max(1, Math.min(365, nd));
   // 培训师计分：参与分由后台开关控制，开启后实时计入（关闭则不计）
   c.partScoreOn = !!(el('racePartScoreOn') && el('racePartScoreOn').checked);
   // 补签任务配置（2026-11-10）：开关 / 巩固完成数 / 上限随赛事一起发布
@@ -22689,12 +22711,10 @@ function renderBank(bank) {
   }
   html += '</div>';
 
-  // 题库建议入口：只在产品知识库（manual）底部，学员可对任意题库提新增/更新建议。
+  // 题库建议入口：只在产品知识库（manual）页面最下面，只有一个按钮，不附带任何说明文字。
   if (bank === 'manual') {
-    html += '<div class="q-card" style="margin-top:14px;text-align:center;padding:14px;">'
-      + '<div style="font-size:13px;font-weight:600;margin-bottom:4px;">💡 ' + escapeHtml(t('sugg_title')) + '</div>'
-      + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:10px;">' + escapeHtml(t('sugg_sub')) + '</div>'
-      + '<button class="action-btn secondary" onclick="openSuggestModal()">' + escapeHtml(t('sugg_btn')) + '</button>'
+    html += '<div style="text-align:center;margin:16px 0 4px;">'
+      + '<button class="action-btn secondary" style="flex:none;display:inline-block;min-width:160px;padding:11px 22px;" onclick="openSuggestModal()">' + escapeHtml(t('sugg_btn')) + '</button>'
       + '</div>';
   }
 
@@ -26709,8 +26729,7 @@ function openSuggestModal() {
   };
   overlay.innerHTML =
     '<div class="confirm-box report-box" style="max-width:520px;">' +
-      '<div class="confirm-title">💡 ' + t('sugg_title') + '</div>' +
-      '<div style="font-size:12px;color:#888;line-height:1.5;margin:6px 0 10px;">' + escapeHtml(t('sugg_sub')) + '</div>' +
+      '<div class="confirm-title" style="margin-bottom:12px;">💡 ' + t('sugg_title') + '</div>' +
       '<div class="report-type-label">' + t('sugg_kind_label') + '</div>' +
       '<div class="report-types">' + chips + '</div>' +
       field(t('sugg_dept_label'), 'suggDept', t('sugg_dept_ph'), false) +
