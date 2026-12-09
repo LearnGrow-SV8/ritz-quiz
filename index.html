@@ -5327,6 +5327,9 @@ const state = {
   currentBank: null,
   currentMode: null,
   currentSection: 'all',
+  // 产品知识题库选题方式：section 按部门 | race 按答题题库（2026-12-09）
+  bankPickBy: 'section',
+  currentRaceSec: 'all',   // 按答题题库时选中的赛事板块 key
   currentPaper: 'all', // 'all' | 'kitchen' — selected exam paper version for day21/tsos
   questions: [],
   currentIndex: 0,
@@ -5706,6 +5709,15 @@ var I18N = {
   stat_practiced: {cn:'已练习', en:'Practiced'},
   stat_wrong: {cn:'错题数', en:'Wrong'},
   section_filter: {cn:'按部门选择题库', en:'Select by Department'},
+  bank_pick_by: {cn:'选择题库方式', en:'Select bank by'},
+  bank_pick_dept: {cn:'按部门', en:'By Department'},
+  bank_pick_race: {cn:'按答题题库', en:'By Speed Quiz Bank'},
+  mock_count_title: {cn:'模拟考试题数', en:'Mock exam questions'},
+  mock_count_default: {cn:'按管理端设置 · {n} 题', en:'Use default · {n} questions'},
+  mock_count_custom: {cn:'自设题数', en:'Custom count'},
+  mock_count_custom_hint: {cn:'自设 1 ~ {n} 题', en:'Choose 1 ~ {n} questions'},
+  mock_count_start: {cn:'开始练习', en:'Start'},
+  mock_count_cancel: {cn:'取消', en:'Cancel'},
   section_all: {cn:'全部', en:'All'},
   menu_practice: {cn:'顺序练习', en:'Practice'},
   menu_exam: {cn:'模拟考试', en:'Mock Exam'},
@@ -11173,6 +11185,8 @@ function manualExamCount(section) {
 // the whole-bank entry keeps the bank title (e.g. 酒店产品知识).
 function currentSectionTitle() {
   var bank = state.currentBank;
+  if (bankPickIsRace(bank) && (state.currentMode === 'practice' || state.currentMode === 'exam'))
+    return raceSecName(state.currentRaceSec || 'all');
   var inSection = bank === 'manual' && state.currentSection && state.currentSection !== 'all'
     && (state.currentMode === 'practice' || state.currentMode === 'exam');
   if (!inSection) return getBankName(bank);
@@ -11315,8 +11329,7 @@ function prepareQuestions(questions) {
 
 function restartPractice() {
   var bank = state.currentBank;
-  var section = state.currentSection;
-  state.practiceProgress[bank] = 0;
+  state.practiceProgress[bankPracticeSkey(bank)] = 0;
   saveState();
   startPractice(bank);
 }
@@ -11549,6 +11562,51 @@ function raceQuestionsOf(key) {
     if (want.indexOf(q2.section) >= 0) { seen[q2.id] = 1; out.push(q2); }
   }
   return out;
+}
+
+// ===== 按答题题库练习 / 模拟（2026-12-09）=====
+// 学员反馈：想按答题赛的题库刷题备赛。口径与赛事**同源**（RACE_SECTION_SOURCE 章节映射），
+// 唯一差别：这里**保留填空题**（用户 2026-12-09 定稿「把填空题加上」），赛事本身不收填空。
+function racePracticeQuestionsOf(key) {
+  var all = (typeof QUESTION_DATA !== 'undefined' && QUESTION_DATA.manual) ? QUESTION_DATA.manual : [];
+  var out = [], seen = {};
+  if (key === 'all') {
+    for (var i = 0; i < all.length; i++) {
+      var q = all[i];
+      if (!q || seen[q.id]) continue;
+      seen[q.id] = 1; out.push(q);
+    }
+    return out;
+  }
+  var want = RACE_SECTION_SOURCE[key] || [];
+  for (var j = 0; j < all.length; j++) {
+    var q2 = all[j];
+    if (!q2 || seen[q2.id]) continue;
+    if (want.indexOf(q2.section) >= 0) { seen[q2.id] = 1; out.push(q2); }
+  }
+  return out;
+}
+// 是否处于「按答题题库」选题模式（仅产品知识题库有效）
+function bankPickIsRace(bank) {
+  return (bank || state.currentBank) === 'manual' && state.bankPickBy === 'race';
+}
+// 当前选题口径下的题目池：按答题题库走赛事同源映射，其余保持原部门取题
+function bankPracticeQuestions(bank) {
+  if (bankPickIsRace(bank)) return racePracticeQuestionsOf(state.currentRaceSec);
+  return getBankQuestions(bank, state.currentSection);
+}
+// 顺序练习进度的隔离键：按答题题库每个板块单独记，不与按部门的 manual 桶互相覆盖
+function bankPracticeSkey(bank) {
+  if (bankPickIsRace(bank)) return 'manual@race:' + (state.currentRaceSec || 'all');
+  return bankStateKey(bank);
+}
+// 模拟考试抽题数：自设优先；否则答题题库沿用管理端全局默认，部门沿用该部门配置
+function bankExamCount(bank, customCount) {
+  var pool = bankPracticeQuestions(bank);
+  if (Number(customCount) > 0) return Math.min(Math.floor(Number(customCount)), pool.length);
+  if (bank === 'day21' || bank === 'tsos') return pool.length;
+  if (bankPickIsRace(bank)) return Math.min(manualExamCount('all'), pool.length);
+  return manualExamCount(state.currentSection);
 }
 // 答题赛交卷 → 把「答了但答错」的题写进酒店产品知识错题本（2026-11-05）
 // 三点必须守住：
@@ -22339,12 +22397,15 @@ function renderBank(bank) {
   var bankIcon = getBankIcon(bank);
   var bankDesc = getBankDesc(bank);
   var questions = getPaperArray(bank);
-  var skey = bankStateKey(bank);
+  var skey = bankStateKey(bank);          // 错题桶：答题赛/按答题题库练习都落 manual，不隔离
+  var pkey = bankPracticeSkey(bank);      // 进度键：按答题题库按板块隔离
+  var pickQuestions = bankPracticeQuestions(bank);
+  if (bankPickIsRace(bank)) questions = pickQuestions;
   var isKitchen = isPaperBank(bank) && state.currentPaper === 'kitchen';
   var kitchenEmpty = isKitchen && questions.length === 0;
   var wrongCount = 0;
   if (state.wrongAnswers[skey]) wrongCount = Object.keys(state.wrongAnswers[skey]).length;
-  var progress = state.practiceProgress[skey] || 0;
+  var progress = state.practiceProgress[pkey] || 0;
 
   var paperTag = isPaperBank(bank) ? '<span class="paper-tag '+(isKitchen?'kitchen':'all')+'">'+(isKitchen?t('paper_kitchen_tag'):t('paper_all_tag'))+'</span>' : '';
   var html = renderAppHeader({ title: bankIcon+' '+bankName, subtitle: paperTag+bankDesc+' · '+questions.length+t('questions_unit') });
@@ -22357,27 +22418,49 @@ function renderBank(bank) {
   html += '</div>';
   
   if (bank === 'manual') {
-    var sections = getManualSections();
-    // 2026-11-11 16:10 二改：原生 select 的弹层宽度是手机浏览器自己画的，CSS 管不到，
-    // 长部门名（丽思卡尔顿集团信息概述等）在弹层里被折成两行。改为页内自绘展开面板：
-    // 收起 = 一行全宽横条（当前部门+题数+箭头）；展开 = 全宽面板，每部门一行（超长省略号），
-    // 选项行复用错题本筛选的 .rv-flt-panel/.rv-opt 样式，选完自动收起。
-    var curDisp = state.currentSection === 'all' ? t('section_all') : state.currentSection;
-    for (var k=0; k<sections.length; k++) {
-      if (sections[k].name === state.currentSection && state.lang === 'en' && sections[k].en) curDisp = sections[k].en;
-    }
-    var curCnt = getBankQuestions(bank, state.currentSection).length;
-    html += '<div class="section-filter"><h4>📂 '+t('section_filter')+'</h4>';
-    html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(curDisp)+' ('+curCnt+')</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
-    if (state.secSelOpen) {
-      html += '<div class="rv-flt-panel sec-sel-panel">';
-      html += secOptRowHtml('all', t('section_all'), getBankQuestions(bank, 'all').length);
-      for (var i=0; i<sections.length; i++) {
-        var s = sections[i];
-        var dispName = state.lang === 'en' ? (s.en || s.name) : s.name;
-        html += secOptRowHtml(s.name, dispName, getBankQuestions(bank, s.name).length);
+    // 2026-12-09：先选「按部门 / 按答题题库」，再联动出对应题库的下拉 —— 不同时摆两个下拉框。
+    html += '<div class="section-filter">';
+    html += '<h4>📂 '+t('bank_pick_by')+'</h4>';
+    html += '<div class="paper-switch" style="justify-content:flex-start;margin-bottom:10px;">';
+    html += '<div class="chip '+(!bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'section\')">🏨 '+t('bank_pick_dept')+'</div>';
+    html += '<div class="chip '+(bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'race\')">⏱ '+t('bank_pick_race')+'</div>';
+    html += '</div>';
+    if (bankPickIsRace(bank)) {
+      // 按答题题库：赛事同一套板块（含全题库），题数含填空（备赛练习口径）
+      var rcur = state.currentRaceSec || 'all';
+      var rdisp = raceSecIcon(rcur)+' '+raceSecName(rcur);
+      var rcnt = racePracticeQuestionsOf(rcur).length;
+      html += '<h4>⏱ '+t('bank_pick_race')+'</h4>';
+      html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(rdisp)+' ('+rcnt+')</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
+      if (state.secSelOpen) {
+        html += '<div class="rv-flt-panel sec-sel-panel">';
+        for (var ri=0; ri<RACE_SECTIONS.length; ri++) {
+          var rs = RACE_SECTIONS[ri];
+          html += secOptRowHtml(rs.key, rs.icon+' '+raceSecName(rs.key), racePracticeQuestionsOf(rs.key).length, 'data-rsec');
+        }
+        html += '</div>';
       }
-      html += '</div>';
+    } else {
+      var sections = getManualSections();
+      // 收起 = 一行全宽横条（当前部门+题数+箭头）；展开 = 全宽面板，每部门一行（超长省略号），
+      // 选项行复用错题本筛选的 .rv-flt-panel/.rv-opt 样式，选完自动收起。
+      var curDisp = state.currentSection === 'all' ? t('section_all') : state.currentSection;
+      for (var k=0; k<sections.length; k++) {
+        if (sections[k].name === state.currentSection && state.lang === 'en' && sections[k].en) curDisp = sections[k].en;
+      }
+      var curCnt = getBankQuestions(bank, state.currentSection).length;
+      html += '<h4>📂 '+t('section_filter')+'</h4>';
+      html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(curDisp)+' ('+curCnt+')</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
+      if (state.secSelOpen) {
+        html += '<div class="rv-flt-panel sec-sel-panel">';
+        html += secOptRowHtml('all', t('section_all'), getBankQuestions(bank, 'all').length);
+        for (var i=0; i<sections.length; i++) {
+          var s = sections[i];
+          var dispName = state.lang === 'en' ? (s.en || s.name) : s.name;
+          html += secOptRowHtml(s.name, dispName, getBankQuestions(bank, s.name).length);
+        }
+        html += '</div>';
+      }
     }
     html += '</div>';
   }
@@ -22395,7 +22478,7 @@ function renderBank(bank) {
     return html;
   }
 
-  var sectionCount = getBankQuestions(bank, state.currentSection).length;
+  var sectionCount = bankPickIsRace(bank) ? pickQuestions.length : getBankQuestions(bank, state.currentSection).length;
 
   // 2026-11-11：题目搜索框直接放在顺序练习/模拟考试上方（21 天、优质服务三步骤、产品知识、
   // 以及后续新增的考试板块全部通用），不用先点「题目搜索」进搜索页。
@@ -22411,8 +22494,8 @@ function renderBank(bank) {
 
   html += '<div class="menu-grid" id="bankMenuGrid" style="'+(kwVal?'display:none':'')+'">';
   html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+t('practice_done')+' '+progress+'/'+sectionCount+'</div></button>';
-  var examBtnLabel = (bank === 'day21' || bank === 'tsos') ? t('exam_all').replace('{n}', getBankQuestions(bank, 'all').length) : t('randomN').replace('{n}', manualExamCount(state.currentSection));
-  html += '<button class="menu-btn" onclick="startExam(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div></button>';
+  var examBtnLabel = (bank === 'day21' || bank === 'tsos') ? t('exam_all').replace('{n}', getBankQuestions(bank, 'all').length) : t('randomN').replace('{n}', bankExamCount(bank));
+  html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div></button>';
   // 2026-11-05 改：统一进「错题本汇总页」。旧的按试卷分列表页（wrongList）既不带
   // 掌握阶，也看不到别的试卷的错题，员工从不同入口进去看到的东西不一样，容易以为
   // 错题丢了。所有入口现在都指向同一个页。
@@ -25233,7 +25316,8 @@ function routeSnapshotNow() {
   var page = routeRestoreTargetOf(state.currentPage || 'home');
   if (page === 'home') { routeClearStored(); return; }
   var sig = [page, state.currentBank || '', state.currentPaper || '',
-    state.currentSection || '', state.raceBoardTab || '', state.raceBoardSec || '',
+    state.currentSection || '', state.bankPickBy || 'section', state.currentRaceSec || 'all',
+    state.raceBoardTab || '', state.raceBoardSec || '',
     state.wrongTab || '', state.wrongSec || '', state.wrongSrc || '',
     state.searchKeyword || ''].join('|');
   if (sig === ROUTE_SIG && (Date.now() - ROUTE_SIG_AT) < 120000) return;
@@ -25244,6 +25328,8 @@ function routeSnapshotNow() {
     b: state.currentBank || '',
     pp: state.currentPaper || 'all',
     s: state.currentSection || 'all',
+    bpk: state.bankPickBy || 'section',
+    brs: state.currentRaceSec || 'all',
     bt: state.raceBoardTab || 'period',
     bs: state.raceBoardSec || '',
     wt: state.wrongTab || 'all',
@@ -25279,6 +25365,8 @@ function routeRestoreOnBoot() {
     state.currentBank = snap.b;
     state.currentPaper = (snap.pp === 'kitchen') ? 'kitchen' : 'all';
     state.currentSection = snap.s || 'all';
+    state.bankPickBy = (snap.bpk === 'race') ? 'race' : 'section';
+    state.currentRaceSec = snap.brs || 'all';
   }
   if (p === 'raceBoard') {
     state.raceBoardTab = (snap.bt === 'dept' || snap.bt === 'best' || snap.bt === 'mover') ? snap.bt : 'period';
@@ -25619,12 +25707,29 @@ function selectSection(section) {
 
 // 2026-11-11 16:10 二改：部门筛选展开面板的选项行（样式复用错题本筛选的 .rv-opt）。
 // 部门名放 data-sec 属性由浏览器自动解码实体，不走 onclick 内联字符串拼接，不会被引号截断。
-function secOptRowHtml(secName, dispName, cnt) {
-  var on = state.currentSection === secName;
-  return '<div class="rv-opt'+(on?' on':'')+'" data-sec="'+escapeHtml(secName)+'" onclick="pickSectionByRow(this)">'
+function secOptRowHtml(secName, dispName, cnt, attrName) {
+  var isRace = attrName === 'data-rsec';
+  var on = isRace ? ((state.currentRaceSec || 'all') === secName) : (state.currentSection === secName);
+  var attr = isRace ? 'data-rsec' : 'data-sec';
+  var handler = isRace ? 'pickRaceSecByRow(this)' : 'pickSectionByRow(this)';
+  return '<div class="rv-opt'+(on?' on':'')+'" '+attr+'="'+escapeHtml(secName)+'" onclick="'+handler+'">'
     + '<span class="nm">'+escapeHtml(dispName)+'</span>'
     + '<span class="ct">('+cnt+')</span>'
     + '<span class="tick">'+(on?'✓':'')+'</span></div>';
+}
+
+// 切换选题维度（按部门 / 按答题题库）：只收起面板，两个维度各自记住上次选择
+function setBankPickBy(mode) {
+  if (mode !== 'section' && mode !== 'race') return;
+  state.bankPickBy = mode;
+  state.secSelOpen = false;
+  render();
+}
+// 点选某个答题题库：写 currentRaceSec、收起面板、重画
+function pickRaceSecByRow(el) {
+  state.currentRaceSec = el.getAttribute('data-rsec') || 'all';
+  state.secSelOpen = false;
+  render();
 }
 
 // 收起/展开部门选择面板（展开状态记在 state.secSelOpen，render 重画时保持）
@@ -25655,12 +25760,13 @@ function startPractice(bank) {
   state.currentMode = 'practice';
   state.paperSession = null;
   state.recGuards = {};
-  var rawQuestions = getBankQuestions(bank, state.currentSection);
+  var rawQuestions = bankPracticeQuestions(bank);
   if (rawQuestions.length === 0) { alert(t('no_questions')); return; }
 
-  var sk = bankStateKey(bank);
+  var sk = bankPracticeSkey(bank);
   var progress = state.practiceProgress[sk] || 0;
-  if (state.currentSection === 'all' && progress >= rawQuestions.length) {
+  var wholePick = bankPickIsRace(bank) ? true : (state.currentSection === 'all');
+  if (wholePick && progress >= rawQuestions.length) {
     state.practiceProgress[sk] = 0;
     progress = 0;
     saveState();
@@ -25669,7 +25775,7 @@ function startPractice(bank) {
   if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
 
   state.questions = prepareQuestions(rawQuestions);
-  state.currentIndex = (state.currentSection === 'all' && progress > 0) 
+  state.currentIndex = (wholePick && progress > 0)
     ? Math.min(progress, state.questions.length - 1) : 0;
   state.selectedAnswers = {};
   state.showAnswer = false;
@@ -25825,15 +25931,55 @@ function startFormalExam(paperKey, opts) {
   navigate('question');
 }
 
-function startExam(bank) {
+// 模拟考试入口：按答题题库模式先弹框选题数（默认 / 自设），其余题库保持原样直接开考
+function onBankExamClick(bank) {
+  if (!bankPickIsRace(bank)) { startExam(bank); return; }
+  var poolLen = bankPracticeQuestions(bank).length;
+  if (!poolLen) { alert(t('no_questions')); return; }
+  var def = Math.min(manualExamCount('all'), poolLen);
+  var overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.id = 'mockCountOverlay';
+  overlay.innerHTML =
+    '<div class="confirm-box">'
+    + '<div class="confirm-title">'+escapeHtml(t('mock_count_title'))+'</div>'
+    + '<div class="confirm-body" style="margin-bottom:12px;">'+escapeHtml(raceSecIcon(state.currentRaceSec)+' '+raceSecName(state.currentRaceSec))+'</div>'
+    + '<button class="menu-btn" id="mockCountDefaultBtn" style="width:100%;margin-bottom:10px;text-align:left;">'
+      + '<div class="label">'+escapeHtml(t('mock_count_default').replace('{n}', def))+'</div></button>'
+    + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;">'
+      + '<input type="number" id="mockCountInput" min="1" max="'+poolLen+'" placeholder="'+escapeHtml(t('mock_count_custom'))+'" style="flex:1;">'
+      + '<button class="menu-btn" id="mockCountCustomBtn" style="flex:0 0 auto;padding:10px 16px;">'+escapeHtml(t('mock_count_start'))+'</button>'
+    + '</div>'
+    + '<div style="font-size:12px;color:var(--text-light);margin-bottom:14px;">'+escapeHtml(t('mock_count_custom_hint').replace('{n}', poolLen))+'</div>'
+    + '<div class="confirm-actions"><button class="confirm-cancel" id="mockCountCancelBtn">'+escapeHtml(t('mock_count_cancel'))+'</button></div>'
+    + '</div>';
+  document.body.appendChild(overlay);
+  function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+  function go(n) {
+    var v = Math.floor(Number(n));
+    if (!v || v < 1) v = def;
+    close();
+    startExam(bank, v);
+  }
+  overlay.querySelector('#mockCountDefaultBtn').onclick = function() { go(def); };
+  overlay.querySelector('#mockCountCustomBtn').onclick = function() {
+    var el = overlay.querySelector('#mockCountInput');
+    go(el ? el.value : def);
+  };
+  overlay.querySelector('#mockCountCancelBtn').onclick = close;
+  overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+}
+
+// customCount：学员自设的模拟题数（按答题题库弹框选填）；不传则走管理端配置/全局默认
+function startExam(bank, customCount) {
   state.currentBank = bank;
   state.currentMode = 'exam';
   state.paperSession = null;
   state.recGuards = {};
   state.formalSession = null;
-  var rawQuestions = getBankQuestions(bank, state.currentSection);
+  var rawQuestions = bankPracticeQuestions(bank);
   if (rawQuestions.length === 0) { alert(t('no_questions')); return; }
-  var examCount = (bank === 'day21' || bank === 'tsos') ? rawQuestions.length : manualExamCount(state.currentSection);
+  var examCount = bankExamCount(bank, customCount);
   var shuffled = shuffleArray(rawQuestions).slice(0, examCount);
   // 模拟考试：用同章节的到期错题换掉最多 30% 的抽题（整卷试卷不动）
   shuffled = wrongPriorityExamSet(rawQuestions, shuffled);
@@ -26002,8 +26148,9 @@ function submitAnswer() {
   if (state.currentMode === 'wrong') studyBump('wrong');
   else if (state.currentMode === 'practice') studyBump('practice');
   
-  if (state.currentMode === 'practice' && state.currentSection === 'all') {
-    var sk = bankStateKey();
+  var practiceWhole = bankPickIsRace() ? true : (state.currentSection === 'all');
+  if (state.currentMode === 'practice' && practiceWhole) {
+    var sk = bankPracticeSkey();
     state.practiceProgress[sk] = Math.max(
       state.practiceProgress[sk] || 0,
       state.currentIndex + 1
