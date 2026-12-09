@@ -542,6 +542,14 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .report-type-chip { padding:7px 12px; border:1px solid #c3d6ee; border-radius:16px; background:#f4f8fd; color:#1e3a5f; font-size:13px; cursor:pointer; user-select:none; }
 .report-type-chip.selected { background:#c3d6ee; font-weight:600; }
 .report-textarea { width:100%; min-height:70px; border:1px solid #d5d5d5; border-radius:8px; padding:10px; font-size:14px; box-sizing:border-box; margin-bottom:12px; font-family:inherit; }
+/* 平台建议：选择卡片 + 灰色小字示例（2026-12-09） */
+.sugg-pick-card { border:1px solid #C7DDF3; border-radius:10px; padding:14px; margin-bottom:10px; cursor:pointer; user-select:none; }
+.sugg-pick-card:hover { background:#C7DDF3; }
+.sugg-pick-card:hover .sugg-pick-desc { color:#000; }
+.sugg-pick-title { font-size:14px; font-weight:600; }
+.sugg-pick-desc { font-size:12px; color:var(--text-light); margin-top:3px; }
+.sugg-textarea { min-height:110px; font-size:13px; line-height:1.6; }
+.sugg-textarea::placeholder { color:var(--text-light); font-size:12px; line-height:1.7; }
 /* ===== Admin: student learning data ===== */
 .admin-cloud-btn { display:block; width:100%; padding:14px; margin:14px 0; border:none; border-radius:12px; background:linear-gradient(135deg,#1f3a5f,#2e5984); color:#fff; font-size:15px; font-weight:600; cursor:pointer; text-align:center; }
 .stu-row { background:#fff; border:1px solid #e3e6ea; border-radius:12px; padding:12px 14px; margin-bottom:10px; cursor:pointer; }
@@ -5548,7 +5556,8 @@ var adminState = {
   rosterPage: 0,
   rosterFetched: false,// 有效工号名单是否已从云端拉过一次
   reportFilter: 'open', // 'open' | 'all' — error report filter
-  suggestDraft: '',    // 从题库建议「转为题目」预填的一键导入文本（进编辑器后消费清空）
+  suggestDraft: '',    // 从题目建议「转为题目」预填的一键导入文本（进编辑器后消费清空）
+  suggestFilter: 'all', // 平台建议列表筛选：all | feature | question
   cloudStatus: '',     // '' | 'loading' | 'ok' | 'error' — last cloud fetch state
   reportTab: 'formal', // 'formal' | 'practice' — report center top tab
   reportPaper: 'all',  // 'all' | day21 | day21_kitchen | tsos | tsos_kitchen | manual
@@ -5709,9 +5718,26 @@ var I18N = {
   report_text_ph: {cn:'补充说明（选填），如：正确答案应为…', en:'Details (optional), e.g. the answer key should be…'},
   report_submit: {cn:'提交', en:'Submit'},
   report_thanks: {cn:'✓ 已提交，感谢您的反馈！培训师会尽快核实处理。', en:'✓ Submitted — thank you! Your coach will review it soon.'},
-  // 题库建议（学员端产品知识库底部入口）
-  sugg_btn: {cn:'💡题库建议', en:'💡 Suggest a question'},
-  sugg_title: {cn:'题库建议', en:'Question bank suggestion'},
+  // 平台建议（学员端产品知识库底部入口）：先选类型，再填两个字段的简表
+  sugg_btn: {cn:'💡平台建议', en:'💡 Platform suggestions'},
+  sugg_title: {cn:'平台建议', en:'Platform suggestions'},
+  sugg_pick_hint: {cn:'选择建议类型', en:'Choose a suggestion type'},
+  sugg_pick_feature: {cn:'平台功能建议', en:'Platform feature suggestion'},
+  sugg_pick_feature_desc: {cn:'功能新增 / 调整 · 页面布局', en:'Add or adjust features · page layout'},
+  sugg_pick_question: {cn:'题目更新建议', en:'Question update suggestion'},
+  sugg_pick_question_desc: {cn:'新增题型 / 题目内容', en:'New question types or question content'},
+  sugg_area_label: {cn:'所在板块', en:'Area'},
+  sugg_area_other: {cn:'其他 / 全平台', en:'Other / whole platform'},
+  sugg_area_home: {cn:'首页', en:'Home'},
+  sugg_area_race: {cn:'限时答题赛', en:'Speed Quiz'},
+  sugg_area_profile: {cn:'个人中心', en:'My profile'},
+  sugg_feature_label: {cn:'想增加或调整什么？', en:'What would you like added or changed?'},
+  sugg_question_label: {cn:'题目内容', en:'Question content'},
+  sugg_feature_ph: {cn:'例如：在酒店产品知识页增加按部门筛选\n例如：排行榜页把部门榜放在个人榜前面', en:'e.g. Add a department filter to the Hotel Product Knowledge page\ne.g. Move the department board above the personal board'},
+  sugg_question_ph: {cn:'例如：新增酒店最新的推广活动相关题目，具体信息为：主题 XX，时间 XX，日期 XX，推广内容 XX\n（不用写题干和选项，写清楚内容即可）', en:'e.g. Add questions about the hotel latest promotional campaign: theme XX, period XX, date XX, details XX\n(No need to write the stem or options — just describe the content)'},
+  sugg_need_text: {cn:'请写下建议内容。', en:'Please describe your suggestion.'},
+  sugg_back: {cn:'← 返回', en:'← Back'},
+  // 旧题库建议文案保留：历史建议的展示兼容
   sugg_kind_label: {cn:'建议类型', en:'Suggestion type'},
   sugg_kinds: {cn:'新增题目|更新题目|其他建议', en:'New question|Update question|Other suggestion'},
   sugg_dept_label: {cn:'适用部门 / 板块', en:'Department / module'},
@@ -22850,7 +22876,7 @@ function renderBank(bank) {
   }
   html += '</div>';
 
-  // 题库建议入口：只在产品知识库（manual）页面最下面，只有一个按钮，不附带任何说明文字。
+  // 平台建议入口：只在产品知识库（manual）页面最下面，只有一个按钮，不附带任何说明文字。
   if (bank === 'manual') {
     html += '<div style="text-align:center;margin:16px 0 4px;">'
       + '<button class="action-btn secondary" style="flex:none;display:inline-block;min-width:160px;padding:11px 22px;" onclick="openSuggestModal()">' + escapeHtml(t('sugg_btn')) + '</button>'
@@ -26892,58 +26918,81 @@ function openReportModal(qid) {
   };
 }
 
-// 题库建议（产品知识库底部入口）：新增题目 / 更新题目 / 其他建议。
-// 走事件队列随快照上云，管理端「题库建议」页查看并采纳。
+// 平台建议（2026-12-09）：产品知识库底部入口 → 选择类型 → 两个字段的简表。
+// 事件仍走队列 t:'suggest'；新 kind=feature/question，旧 new/update/other 只读兼容。
 var SUGGEST_KINDS = [
   { v: 'new',    cn: '新增题目', en: 'New question' },
   { v: 'update', cn: '更新题目', en: 'Update question' },
   { v: 'other',  cn: '其他建议', en: 'Other suggestion' }
 ];
+// 板块下拉唯一出口：题库 + 常用页面 + 兜底项，默认当前产品知识库。
+function suggestAreaOptions() {
+  var names = [t('bank_manual'), t('bank_day21'), t('bank_tsos'),
+    t('sugg_area_home'), t('sugg_area_race'), t('sugg_area_profile'), t('sugg_area_other')];
+  var html = '';
+  for (var i = 0; i < names.length; i++) {
+    html += '<option value="' + escapeHtml(names[i]) + '"' + (i === 0 ? ' selected' : '') + '>'
+         + escapeHtml(names[i]) + '</option>';
+  }
+  return html;
+}
+// 多行灰色示例在 placeholder 里用 &#10; 换行，浏览器才会显示成小字示例。
+function suggestPlaceholder(s) { return escapeHtml(s).replace(/\r?\n/g, '&#10;'); }
 function openSuggestModal() {
   var overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
-  var chips = '';
-  for (var i = 0; i < SUGGEST_KINDS.length; i++) {
-    var sk = SUGGEST_KINDS[i];
-    chips += '<div class="report-type-chip' + (i === 0 ? ' selected' : '') + '" data-v="' + sk.v + '" onclick="this.parentNode.querySelectorAll(\'.report-type-chip\').forEach(function(c){c.classList.remove(\'selected\')});this.classList.add(\'selected\')">'
-           + (state.lang === 'en' ? sk.en : sk.cn) + '</div>';
-  }
-  var field = function (label, id, ph, area) {
-    return '<div style="font-size:13px;font-weight:600;margin:8px 0 4px;">' + escapeHtml(label) + '</div>'
-      + (area
-        ? '<textarea class="report-textarea" id="' + id + '" placeholder="' + escapeHtml(ph) + '"></textarea>'
-        : '<input id="' + id + '" class="report-textarea" style="min-height:auto;height:36px;" placeholder="' + escapeHtml(ph) + '">');
-  };
   overlay.innerHTML =
-    '<div class="confirm-box report-box" style="max-width:520px;">' +
-      '<div class="confirm-title" style="margin-bottom:12px;">💡 ' + t('sugg_title') + '</div>' +
-      '<div class="report-type-label">' + t('sugg_kind_label') + '</div>' +
-      '<div class="report-types">' + chips + '</div>' +
-      field(t('sugg_dept_label'), 'suggDept', t('sugg_dept_ph'), false) +
-      field(t('sugg_stem_label'), 'suggStem', t('sugg_stem_ph'), true) +
-      field(t('sugg_answer_label'), 'suggAnswer', t('sugg_answer_ph'), false) +
-      field(t('sugg_text_label'), 'suggText', t('sugg_text_ph'), true) +
+    '<div class="confirm-box report-box" style="max-width:460px;">' +
+      '<div class="confirm-title" style="margin-bottom:4px;">💡 ' + t('sugg_title') + '</div>' +
+      '<div class="sugg-pick-desc" style="margin-bottom:14px;">' + t('sugg_pick_hint') + '</div>' +
+      '<div class="sugg-pick-card" id="suggPickFeature">' +
+        '<div class="sugg-pick-title">' + t('sugg_pick_feature') + '</div>' +
+        '<div class="sugg-pick-desc">' + t('sugg_pick_feature_desc') + '</div>' +
+      '</div>' +
+      '<div class="sugg-pick-card" id="suggPickQuestion">' +
+        '<div class="sugg-pick-title">' + t('sugg_pick_question') + '</div>' +
+        '<div class="sugg-pick-desc">' + t('sugg_pick_question_desc') + '</div>' +
+      '</div>' +
       '<div class="confirm-actions">' +
         '<button class="confirm-cancel" id="suggCancelBtn">' + (state.lang === 'en' ? 'Cancel' : '取消') + '</button>' +
-        '<button class="confirm-ok" id="suggOkBtn">' + t('sugg_submit') + '</button>' +
       '</div>' +
     '</div>';
   document.body.appendChild(overlay);
   function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
   overlay.querySelector('#suggCancelBtn').onclick = close;
   overlay.onclick = function (ev) { if (ev.target === overlay) close(); };
+  overlay.querySelector('#suggPickFeature').onclick = function () { close(); openSuggestForm('feature'); };
+  overlay.querySelector('#suggPickQuestion').onclick = function () { close(); openSuggestForm('question'); };
+}
+function openSuggestForm(kind) {
+  var feature = kind === 'feature';
+  var overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay';
+  overlay.innerHTML =
+    '<div class="confirm-box report-box" style="max-width:520px;">' +
+      '<div class="confirm-title" style="margin-bottom:12px;">💡 ' + (feature ? t('sugg_pick_feature') : t('sugg_pick_question')) + '</div>' +
+      '<div style="font-size:13px;font-weight:600;margin:8px 0 4px;">' + t('sugg_area_label') + '</div>' +
+      '<select id="suggArea" class="report-textarea" style="min-height:auto;height:38px;">' + suggestAreaOptions() + '</select>' +
+      '<div style="font-size:13px;font-weight:600;margin:8px 0 4px;">' + (feature ? t('sugg_feature_label') : t('sugg_question_label')) + '</div>' +
+      '<textarea class="report-textarea sugg-textarea" id="suggText" placeholder="'
+        + suggestPlaceholder(feature ? t('sugg_feature_ph') : t('sugg_question_ph')) + '"></textarea>' +
+      '<div class="confirm-actions">' +
+        '<button class="confirm-cancel" id="suggBackBtn">' + t('sugg_back') + '</button>' +
+        '<button class="confirm-ok" id="suggOkBtn">' + t('sugg_submit') + '</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+  function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+  overlay.querySelector('#suggBackBtn').onclick = function () { close(); openSuggestModal(); };
+  overlay.onclick = function (ev) { if (ev.target === overlay) close(); };
   overlay.querySelector('#suggOkBtn').onclick = function () {
-    var sel = overlay.querySelector('.report-type-chip.selected');
-    var val = function (id) { return (overlay.querySelector('#' + id).value || '').trim(); };
-    var dept = val('suggDept'), stem = val('suggStem'), answer = val('suggAnswer'), text = val('suggText');
-    if (!stem && !text) { alert(t('sugg_need_one')); return; }
-    if (!dept) { alert(t('sugg_req_dept')); return; }
+    var text = (overlay.querySelector('#suggText').value || '').trim();
+    if (!text) { alert(t('sugg_need_text')); return; }
+    var area = (overlay.querySelector('#suggArea').value || '').trim() || t('sugg_area_other');
     queueSyncEvent({
       id: 'G' + Date.now() + Math.floor(Math.random() * 1000),
       t: 'suggest', ts: Date.now(),
-      kind: sel ? sel.getAttribute('data-v') : 'new',
-      dept: dept.slice(0, 80), stem: stem.slice(0, 300),
-      answer: answer.slice(0, 200), text: text.slice(0, 500)
+      kind: kind, area: area, dept: area, text: text.slice(0, 600)
     });
     close();
     alert(t('sugg_thanks'));
@@ -30031,7 +30080,24 @@ function adminQReportsListHtml() {
   return html;
 }
 
-// ===== 题库建议（2026-12-09）：学员在产品知识库提交，管理员查看/采纳并计入共建分 =====
+// ===== 平台建议（2026-12-09）：学员在产品知识库提交，管理员查看/采纳并计入共建分 =====
+// 类型唯一出口：feature=平台功能建议，question=题目更新建议；旧 new/update/other 只读兼容（归入题目更新）。
+function suggestKindOf(ev) { return ev && ev.kind === 'feature' ? 'feature' : 'question'; }
+function suggestKindLabelOf(ev) {
+  if (ev && (ev.kind === 'feature' || ev.kind === 'question')) {
+    return t(ev.kind === 'feature' ? 'sugg_pick_feature' : 'sugg_pick_question');
+  }
+  for (var i = 0; i < SUGGEST_KINDS.length; i++) {
+    if (SUGGEST_KINDS[i].v === (ev && ev.kind)) {
+      return state.lang === 'en' ? SUGGEST_KINDS[i].en : SUGGEST_KINDS[i].cn;
+    }
+  }
+  return state.lang === 'en' ? 'Question update suggestion' : '题目更新建议';
+}
+function adminSuggestFilter(k) {
+  adminState.suggestFilter = k;
+  renderKeepingScroll();
+}
 function renderAdminSuggest() {
   if (!adminState.authenticated) return renderAdminLogin();
   var en = state.lang === 'en';
@@ -30048,38 +30114,52 @@ function renderAdminSuggest() {
     for (var j = 0; j < sg.length; j++) all.push({ ev: sg[j], rec: recs[i] });
   }
   all.sort(function (a, b) { return (b.ev.ts || 0) - (a.ev.ts || 0); });
-  var adoptedN = 0;
+  var adoptedN = 0, featureN = 0;
   for (var k in help.rows) if (Object.prototype.hasOwnProperty.call(help.rows, k) && help.rows[k].kind === 'suggest') adoptedN++;
+  for (var f = 0; f < all.length; f++) if (suggestKindOf(all[f].ev) === 'feature') featureN++;
+  var filter = adminState.suggestFilter === 'feature' || adminState.suggestFilter === 'question' ? adminState.suggestFilter : 'all';
   html += '<div class="stats-summary inline3">'
     + '<div class="stat-card"><div class="num">' + all.length + '</div><div class="label">' + (en ? 'Suggestions' : '建议总数') + '</div></div>'
+    + '<div class="stat-card"><div class="num">' + Math.max(0, all.length - adoptedN) + '</div><div class="label">' + (en ? 'Pending' : '待采纳') + '</div></div>'
     + '<div class="stat-card"><div class="num">' + adoptedN + '</div><div class="label">' + (en ? 'Adopted' : '已采纳') + '</div></div>'
+    + '</div>';
+  html += '<div class="tab-bar">'
+    + '<div class="chip' + (filter === 'all' ? ' active' : '') + '" onclick="adminSuggestFilter(\'all\')">' + (en ? 'All' : '全部') + ' ' + all.length + '</div>'
+    + '<div class="chip' + (filter === 'feature' ? ' active' : '') + '" onclick="adminSuggestFilter(\'feature\')">' + t('sugg_pick_feature') + ' ' + featureN + '</div>'
+    + '<div class="chip' + (filter === 'question' ? ' active' : '') + '" onclick="adminSuggestFilter(\'question\')">' + t('sugg_pick_question') + ' ' + (all.length - featureN) + '</div>'
     + '</div>';
   if (!all.length) {
     html += '<div class="empty-state"><div class="icon">💡</div><p>' + (en
       ? 'No suggestions yet. Students submit them from the bottom of the Hotel Product Knowledge page.'
-      : '暂无题库建议。学员可在酒店产品知识页底部提交。') + '</p></div>';
+      : '暂无建议。学员可在酒店产品知识页底部提交。') + '</p></div>';
   }
+  var shown = 0;
   for (var a = 0; a < all.length; a++) {
     var ev = all[a].ev, rec = all[a].rec;
-    var skind = 'new', slabel = en ? 'New question' : '新增题目';
-    for (var q = 0; q < SUGGEST_KINDS.length; q++) if (SUGGEST_KINDS[q].v === ev.kind) { slabel = en ? SUGGEST_KINDS[q].en : SUGGEST_KINDS[q].cn; break; }
+    if (filter !== 'all' && suggestKindOf(ev) !== filter) continue;
+    shown++;
     var key = trainerHelpKey(rec.key, ev._hid);
     var isAdopted = Object.prototype.hasOwnProperty.call(help.rows, key);
     html += '<div class="report-item' + (isAdopted ? ' handled' : '') + '">';
     html += '<div class="report-head"><span>👤 <b>' + escapeHtml((rec.snap || {}).name || rec.key.split('_')[0]) + '</b> · 🕐 ' + fmtSyncTime(ev.ts) + '</span><span>';
-    html += '<button class="admin-mini-btn" onclick="adminSuggestToQuestion(\'' + jsKey(rec.key) + '\',\'' + jsKey(ev._hid) + '\')">✎ ' + (en ? 'Make question' : '转为题目') + '</button> ';
+    if (suggestKindOf(ev) === 'question') {
+      html += '<button class="admin-mini-btn" onclick="adminSuggestToQuestion(\'' + jsKey(rec.key) + '\',\'' + jsKey(ev._hid) + '\')">✎ ' + (en ? 'Make question' : '转为题目') + '</button> ';
+    }
     html += adminHelpButtonHtml(rec, ev, 'suggest');
     html += '</span></div>';
-    html += '<div><span class="stu-pill">' + escapeHtml(slabel) + '</span> <span class="stu-pill">' + escapeHtml(ev.dept || '') + '</span></div>';
+    html += '<div><span class="stu-pill">' + escapeHtml(suggestKindLabelOf(ev)) + '</span> <span class="stu-pill">' + escapeHtml(ev.area || ev.dept || '') + '</span></div>';
     if (ev.stem) html += '<div class="report-q">' + escapeHtml(ev.stem) + '</div>';
     if (ev.answer) html += '<div class="report-detail"><span class="report-label">' + (en ? 'Answer: ' : '正确答案：') + '</span>' + escapeHtml(ev.answer) + '</div>';
-    if (ev.text) html += '<div class="report-detail"><span class="report-label">' + (en ? 'Details: ' : '说明：') + '</span>' + escapeHtml(ev.text) + '</div>';
+    if (ev.text) html += '<div class="report-detail"><span class="report-label">' + (en ? (suggestKindOf(ev) === 'feature' ? 'Suggestion: ' : 'Content: ') : (suggestKindOf(ev) === 'feature' ? '建议内容：' : '题目内容：')) + '</span>' + escapeHtml(ev.text) + '</div>';
     html += '</div>';
+  }
+  if (all.length && !shown) {
+    html += '<div class="empty-state"><p>' + (en ? 'No suggestions of this type.' : '该类型暂无建议。') + '</p></div>';
   }
   html += '</div>';
   return html;
 }
-// 把一条建议转成题目：跳到产品知识题库的新建编辑器，题干/答案/说明预填进一键导入框。
+// 把一条题目建议转成题目：跳到产品知识题库的新建编辑器，内容预填进一键导入框。
 function adminSuggestToQuestion(recKey, evId) {
   var recs = adminStudentRecords(), ev = null;
   for (var i = 0; i < recs.length; i++) {
@@ -30092,8 +30172,12 @@ function adminSuggestToQuestion(recKey, evId) {
   var lines = [];
   if (ev.stem) lines.push('[题干中] ' + ev.stem);
   if (ev.answer) lines.push('[答案] ' + ev.answer);
-  if (ev.dept) lines.push('[解析中] ' + (state.lang === 'en' ? 'Applicable to: ' : '适用：') + ev.dept + (ev.text ? ' · ' + ev.text : ''));
-  else if (ev.text) lines.push('[解析中] ' + ev.text);
+  var area = ev.area || ev.dept || '';
+  if (area || ev.text) {
+    var head = state.lang === 'en' ? 'Applicable to: ' : '适用：';
+    var note = ev.text ? ((state.lang === 'en' ? 'Student suggestion: ' : '学员建议：') + ev.text) : '';
+    lines.push('[解析中] ' + head + area + (note ? ' · ' + note : ''));
+  }
   adminState.suggestDraft = lines.join('\n');
   adminState.bank = 'manual';
   adminState.editReturnPage = 'adminSuggest';
@@ -36756,7 +36840,7 @@ function adminShellRoutes() {
     { grp: en ? 'CONTENT' : '内容', key: 'adminBank', label: en ? 'Question Bank' : '题库', ico: 'book', match: ['adminBank', 'adminEdit', 'adminBankHub'] },
     { key: 'adminPaper', label: en ? 'Paper Composer' : '试卷编排', ico: 'file', match: ['adminPaper', 'adminPaperPicker'] },
     { key: 'adminQReports', label: en ? 'Question Reports' : '题目报错', ico: 'flag', match: ['adminQReports'], badge: 'report' },
-    { key: 'adminSuggest', label: en ? 'Suggestions' : '题库建议', ico: 'layers', match: ['adminSuggest'] },
+    { key: 'adminSuggest', label: en ? 'Suggestions' : '平台建议', ico: 'layers', match: ['adminSuggest'] },
     { grp: en ? 'ASSESSMENT' : '考核', key: 'adminExams', label: en ? 'Exams' : '考试与场次', ico: 'cal', match: ['adminExams', 'adminExamHub'] },
     { key: 'adminReports', label: en ? 'Scores & Grading' : '成绩与评分', ico: 'check', match: ['adminReports', 'adminGrading'] },
     // 「学员管理」= 一份统一名单（2026-11-12 用户要求四页合并）：
@@ -36795,7 +36879,7 @@ function adminPageTitleOf(page) {
     adminExamHub:    en ? 'Exams' : '考试与场次',
     adminExams:      en ? 'Exams' : '考试与场次',
     adminQReports:   en ? 'Question Reports' : '题目报错',
-    adminSuggest:    en ? 'Question Suggestions' : '题库建议',
+    adminSuggest:    en ? 'Platform Suggestions' : '平台建议',
     adminReports:    en ? 'Scores & Grading' : '成绩与评分',
     adminGrading:    en ? 'Scores & Grading · Rules' : '成绩与评分 · 评分配置',
     adminStudents:   en ? 'Student Management' : '学员管理',
