@@ -22853,7 +22853,6 @@ function renderQuestion() {
   
   var total = state.questions.length;
   var idx = state.currentIndex;
-  var progressPct = Math.round((idx + 1) / total * 100);
   var modeText = isExamMode() ? (state.currentMode === 'formal' ? t('mode_formal') : t('mode_exam')) : (state.currentMode === 'wrong' ? t('mode_wrong') : (state.currentMode === 'review' ? t('mode_review') : t('mode_practice')));
   
   var examClockTop = examScoreOnlyMode();
@@ -22866,10 +22865,8 @@ function renderQuestion() {
   });
   html += '<div class="page">';
   
-  // 产品知识模拟考试：题号与副标题已带进度，顶部渐变进度条不再显示
-  if (!examClockTop) {
-    html += '<div class="progress-bar"><div class="progress-fill" style="width:'+progressPct+'%"></div></div>';
-  }
+  // 2026-12-09：所有答题页的渐变进度条统一撤掉——题号与副标题已带进度，
+  // 顺序练习/模拟考试/正式考试都不再重复显示。管理端统计里的百分比不受影响。
 
   // 专项卷 / 错题重做：顶部一条会话条。让员工看到「这一卷已经在产出什么」——
   // 答对几道、几道题推进了掌握阶、几道彻底巩固完成，比只给个进度条更有反馈。
