@@ -2324,8 +2324,12 @@ function sbGetAccountJson(rowKey) {
       if (!Array.isArray(rows) || !rows.length || !rows[0] || rows[0].record == null) return { success: true, hit: false };
       var rec = rows[0].record || {};
       sbMarkOk();
+      // 管理端换工号会把旧行 neutralize：key/pin 清空 + snap.superseded 指向
+      // 新工号。这一行「存在但已释放」必须显式告诉上层，否则 12 h 内的
+      // ntfy 旧快照会冒充成现存账号，让新主人只能认领前任的身份。
+      var released = !rec.key && !!(rec.snap && rec.snap.superseded);
       return {
-        success: true, hit: true, rowKey: rowKey,
+        success: true, hit: true, released: released, rowKey: rowKey,
         key: rec.key, pin: (typeof rec.pin === 'string' ? rec.pin : ''),
         pinSetAt: rec.pinSetAt || 0,
         snap: rec.snap,
@@ -7544,6 +7548,9 @@ var ACCOUNT_LOOKUP_UNREACHABLE = false;
 // fetchCloudAccountByEmp 的结论：这次查工号时云端是否整条不通（供登录页判断
 // 「是网络问题」还是「真的没有这个人」）。
 var CLOUD_EMP_LOOKUP_UNREACHABLE = false;
+// 已由管理端释放的旧工号（Supabase 目录行 key 清空 + superseded）。
+// 命中后本次登录 must-not 回退到 ntfy 的 12 h 旧快照。
+var RELEASED_ACCOUNT_KEYS = {};
 
 function accountLookupJson(rowKey) {
   if (!rowKey) return Promise.resolve(null);
@@ -7566,6 +7573,8 @@ function accountLookupJson(rowKey) {
     });
   }
   return sbGetAccountJson(rowKey).then(function(j) {
+    // 已释放的旧工号是云端明确答复，不能再去 ntfy / KV 找前任快照。
+    if (j && j.released) return j;
     // A MISS in Supabase is NOT proof the account does not exist, so it must
     // not short-circuit the fallback (the same empty-result trap that hid the
     // exam sessions and the admin student list in Stages 8.1 / 8.2). Until
@@ -7597,6 +7606,8 @@ function fetchKvAccountByRowKey(rowKey) {
   return accountLookupJson(rowKey)
     .then(function(j) {
       if (!j || !j.success) return null;
+      if (j.released) { RELEASED_ACCOUNT_KEYS[rowKey] = Date.now(); return null; }
+      delete RELEASED_ACCOUNT_KEYS[rowKey];
       if (!j.hit || !j.key) return null;
       // Stitch KV events back into the same {exams, details} shape that
       // applyCloudAccountData() / rebuildExamHistory() consume. KV carries
@@ -7735,7 +7746,7 @@ function fetchCloudAccountByEmp(emp, force) {
   if (!e) return Promise.resolve(null);
   var ekey = empKeyFor(e);
   try {
-    if (!force && state && state.cloudEmpRecord && normEmpNo(state.cloudEmpRecord.emp || '') === e && state.cloudEmpRecord.key) {
+    if (!RELEASED_ACCOUNT_KEYS[ekey] && !force && state && state.cloudEmpRecord && normEmpNo(state.cloudEmpRecord.emp || '') === e && state.cloudEmpRecord.key) {
       CLOUD_EMP_LOOKUP_UNREACHABLE = false;
       return Promise.resolve(state.cloudEmpRecord);
     }
@@ -7753,6 +7764,15 @@ function fetchCloudAccountByEmp(emp, force) {
   // 张网里必然也连不上，还去等它只是把「正在查找账号」再拖 30 秒。
   var kvP = fetchKvAccountByRowKey(ekey);
   return kvP.then(function(kvHit) {
+    // 目录行明确标记「旧工号已释放」：这是云端答复（不是网络故障），
+    // 直接返回“无账号”，让真正的主人走注册流程；不要再等 ntfy 里的旧快照。
+    if (RELEASED_ACCOUNT_KEYS[ekey]) {
+      CLOUD_EMP_LOOKUP_UNREACHABLE = false;
+      try {
+        if (state && state.cloudEmpRecord && normEmpNo(state.cloudEmpRecord.emp || '') === e) state.cloudEmpRecord = null;
+      } catch (eRel) {}
+      return { released: true };
+    }
     var cloudDead = !kvHit && ACCOUNT_LOOKUP_UNREACHABLE;
     CLOUD_EMP_LOOKUP_UNREACHABLE = cloudDead;
     var prom = [Promise.resolve(kvHit), cloudDead ? Promise.resolve(null) : fetchNtfyAccountByEmp(e)];
@@ -7761,6 +7781,7 @@ function fetchCloudAccountByEmp(emp, force) {
     }
     return Promise.all(prom);
   }).then(function(arr) {
+    if (arr && arr.released) return arr;
     var best = null;
     for (var i2 = 0; i2 < arr.length; i2++) {
       var hit = arr[i2];
@@ -10428,6 +10449,14 @@ function resolveEmpAccount(emp, force) {
   }
   var localExists = !!lp || accountHasLocalData(akey) || legacyKeysForEmp(e).length > 0;
   return fetchCloudAccountByEmp(e, force).then(function(rec) {
+    // 旧工号被管理员释放（换号后 key 清空 + superseded）：本机 / ntfy 里
+    // 留下的前任身份一律作废，必须回到「新学员注册」而不是认领旧账号。
+    if (rec && rec.released) {
+      rec = null;
+      localExists = false;
+      localPin = '';
+      localName = '';
+    }
     // A cloud hit under a legacy key means the account existed before Stage 9:
     // pull its local data onto the canonical key right away.
     if (rec && rec.key && rec.key !== akey) { try { migrateAccountKeys(rec.key, akey); } catch (err) {} }
