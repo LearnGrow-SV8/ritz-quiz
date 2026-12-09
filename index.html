@@ -6007,6 +6007,10 @@ var I18N = {
   race_admin_trainer_contrib: {cn:'平台共建分台账', en:'Platform contribution log'},
   race_admin_trainer_download: {cn:'下载计分表', en:'Download scorecard'},
   race_admin_trainer_input: {cn:'录入建议 / 题库加分', en:'Log suggestion / question credit'},
+  race_admin_trainer_input_done: {cn:'取消录入', en:'Cancel editing'},
+  race_admin_trainer_input_save: {cn:'保存录入', en:'Save entries'},
+  race_admin_trainer_rules: {cn:'分数计算细则', en:'Scoring rules'},
+  race_admin_trainer_edit_hint: {cn:'直接在「建议条数」「题库题数」两列填写，保存后自动换算分数。', en:'Enter counts directly in the Suggestions / Questions columns; points are recalculated on save.'},
   race_admin_trainer_unknown: {cn:'处理待核对部门', en:'Resolve unmapped departments'},
   race_admin_trainer_unknown_hint: {cn:'以下部门写法未能自动归入计分单位，请指定归属。指定后立即生效，分数与下载同步更新；如需恢复自动判定，请选择「保持待核对」。', en:'The department labels below could not be mapped automatically. Assign a scoring unit; the change takes effect immediately in the scorecard and download. Choose "Keep unmapped" to restore automatic matching.'},
   race_admin_trainer_unknown_save: {cn:'保存部门归属', en:'Save department mappings'},
@@ -21681,27 +21685,45 @@ function trainerContribHtml() {
     + (en ? 'Save contribution log' : '保存台账') + '</button></div>';
   return h;
 }
-function adminTrainerContribSave() {
+// 面板临时态：编辑态与细则展开态只在本次页面会话内有效，刷新即复位（不进路由快照）。
+var trainerPanelEditOn = false, trainerPanelRulesOn = false;
+// 保存共建分台账：两个入口共用同一份写入逻辑（赛事设置页 prefix='tc'，总览面板原地编辑 prefix='ovTc'）。
+// 只写手工台账；自动采纳明细 trainerHelp 不动，算分由 trainerContribEffective 叠加。
+function trainerContribSaveFrom(prefix) {
   var el2 = function (id) { return document.getElementById(id); };
   var keys = trainerUnitKeys(), out = {}, any = false;
   for (var i = 0; i < keys.length; i++) {
-    var s = parseInt((el2('tcSug_' + i) || {}).value, 10) || 0;
-    var q = parseInt((el2('tcQ_' + i) || {}).value, 10) || 0;
+    var s = parseInt((el2(prefix + 'Sug_' + i) || {}).value, 10) || 0;
+    var q = parseInt((el2(prefix + 'Q_' + i) || {}).value, 10) || 0;
     if (s > 0 || q > 0) { out[keys[i]] = { sug: Math.max(0, Math.min(9, s)), q: Math.max(0, q) }; any = true; }
   }
   var payload = { t: 'trainerContrib', ver: Date.now(), ts: Date.now(), trainerContrib: out };
   if (typeof SB_ON === 'undefined' || !SB_ON || typeof sbMergeAdminState !== 'function') {
-    adminToast(t('race_cloud_fail'), false); return;
+    adminToast(t('race_cloud_fail'), false); return Promise.resolve(false);
   }
-  sbMergeAdminState(payload).then(function (ok) {
-    if (!ok) { adminToast(t('race_cloud_fail'), false); return; }
+  return sbMergeAdminState(payload).then(function (ok) {
+    if (!ok) { adminToast(t('race_cloud_fail'), false); return false; }
     if (typeof adminState !== 'undefined') adminState.trainerContrib = out;
     adminToast(any ? (state.lang === 'en' ? 'Saved.' : '✅ 已保存台账。') : (state.lang === 'en' ? 'Cleared.' : '✅ 已清空台账。'), true);
+    return true;
+  }).catch(function () { adminToast(t('race_cloud_fail'), false); return false; });
+}
+function adminTrainerContribSave() {
+  trainerContribSaveFrom('tc').then(function (ok) {
+    if (!ok) return;
     var box = document.getElementById('trainerContribBox');
     if (box) box.innerHTML = trainerContribHtml();
     // 总览页面板：保存后必须重画，否则表格里的建议分/题库分/合计还是旧值。
     trainerPanelReRender();
-  }).catch(function () { adminToast(t('race_cloud_fail'), false); });
+  });
+}
+// 总览面板原地编辑：保存成功后退出编辑态并整表重画（分数按新台账重算）。
+function trainerPanelEditSave() {
+  trainerContribSaveFrom('ovTc').then(function (ok) {
+    if (!ok) return;
+    trainerPanelEditOn = false;
+    trainerPanelReRender();
+  });
 }
 
 // ===== 待核对部门自助处理（2026-12-08）=====
@@ -21792,17 +21814,28 @@ function adminTrainerUnitMapSave() {
     trainerPanelReRender();
   }).catch(function () { adminToast(t('race_cloud_fail'), false); });
 }
-// 保存后重画面板：保留两个展开区的开合状态，避免用户录入到一半被收起。
+// 保存后重画面板：编辑态与细则展开态由模块级标志自动保持；未保存的输入值先暂存再回填。
 function trainerPanelReRender() {
   if (state.currentPage !== 'adminRaceOverview') return;
-  var uBox = document.getElementById('ovTrainerUnknownBox'), cBox = document.getElementById('ovTrainerContribBox');
-  var uOpen = !!(uBox && uBox.style.display === 'block'), cOpen = !!(cBox && cBox.style.display === 'block');
+  var uBox = document.getElementById('ovTrainerUnknownBox');
+  var uOpen = !!(uBox && uBox.style.display === 'block');
   var openDetails = [], ds = document.querySelectorAll('[id^="ovTrainerDetail_"]');
   for (var di = 0; di < ds.length; di++) if (ds[di].style.display !== 'none') openDetails.push(ds[di].id);
+  var draft = {}, keys = trainerUnitKeys();
+  if (trainerPanelEditOn) {
+    for (var pi = 0; pi < keys.length; pi++) {
+      var si = document.getElementById('ovTcSug_' + pi), qi = document.getElementById('ovTcQ_' + pi);
+      if (si || qi) draft[pi] = { s: si ? si.value : '', q: qi ? qi.value : '' };
+    }
+  }
   render();
   if (uOpen) { var u2 = document.getElementById('ovTrainerUnknownBox'); if (u2) { u2.style.display = 'block'; u2.innerHTML = trainerUnknownHtml(); } }
-  if (cOpen) { var c2 = document.getElementById('ovTrainerContribBox'); if (c2) { c2.style.display = 'block'; c2.innerHTML = trainerContribHtml(); } }
   for (var dj = 0; dj < openDetails.length; dj++) { var d2 = document.getElementById(openDetails[dj]); if (d2) d2.style.display = ''; }
+  for (var pk in draft) if (Object.prototype.hasOwnProperty.call(draft, pk)) {
+    var s2 = document.getElementById('ovTcSug_' + pk), q2 = document.getElementById('ovTcQ_' + pk);
+    if (s2) s2.value = draft[pk].s;
+    if (q2) q2.value = draft[pk].q;
+  }
 }
 
 // ===== 培训师计分在线面板（2026-12-08）=====
@@ -21875,21 +21908,29 @@ function trainerPanelHtml(en, d) {
   var res = trainerPanelScore(adminState.dashRaceMap, d.okRecs, nr, c.id || '', trainerContribEffective(), partOn);
   var rows = res.rows.slice(), unknown = res.unknown || [];
   rows.sort(function (a, b) { return b.total - a.total || (a.unit < b.unit ? -1 : 1); });
+  // 原地编辑：输入框 id 用 trainerUnitKeys 的固定下标，避免表格按总分排序后与台账单位错配。
+  var manualContrib = trainerContribLoad(), tkeys = trainerUnitKeys(), keyIdx = {};
+  for (var ki0 = 0; ki0 < tkeys.length; ki0++) keyIdx[tkeys[ki0]] = ki0;
   var h = '<div class="q-card" style="margin-top:12px;">'
     + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">'
     + '<div style="font-size:13px;font-weight:600;flex:1;min-width:160px;">' + escapeHtml(t('race_admin_trainer_score')) + '</div>'
-    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerPanelContribToggle()">' + escapeHtml(t('race_admin_trainer_input')) + '</button>'
+    + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerPanelContribToggle()">' + escapeHtml(trainerPanelEditOn ? t('race_admin_trainer_input_done') : t('race_admin_trainer_input')) + '</button>'
+    + (trainerPanelEditOn ? '<button class="action-btn primary" style="padding:6px 10px;font-size:12px;" onclick="trainerPanelEditSave()">' + escapeHtml(t('race_admin_trainer_input_save')) + '</button>' : '')
+    + '<button id="ovTrainerRulesBtn" class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerPanelRulesToggle()">📖 ' + escapeHtml(t('race_admin_trainer_rules')) + ' ' + (trainerPanelRulesOn ? '▴' : '▾') + '</button>'
     + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="trainerUnknownToggle()">' + escapeHtml(t('race_admin_trainer_unknown')) + (unknown.length ? ' (' + unknown.length + ')' : '') + '</button>'
     + '<button class="action-btn secondary" style="padding:6px 10px;font-size:12px;" onclick="adminTrainerScoreExport()">📥 ' + escapeHtml(t('race_admin_trainer_download')) + '</button>'
     + '</div>'
-    + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:10px;">' + escapeHtml(t('race_admin_trainer_scope'))
+    + '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:8px;">' + escapeHtml(t('race_admin_trainer_scope'))
     + (partOn ? '' : ' ' + escapeHtml(en ? 'Participation scoring is off.' : '参与计分未开启。')) + '</div>'
+    + '<div id="ovTrainerRulesBox" style="display:' + (trainerPanelRulesOn ? 'block' : 'none') + ';margin-bottom:10px;padding:10px 12px;border:1px solid var(--a-line2);border-radius:8px;background:var(--a-bg2);font-size:11px;line-height:1.7;color:#444;">'
+    + trainerScoreRulesHtml(en, res, partOn) + '</div>'
+    + (trainerPanelEditOn ? '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:8px;">' + escapeHtml(t('race_admin_trainer_edit_hint')) + '</div>' : '')
     + '<div style="overflow-x:auto;overscroll-behavior:contain;">'
     + '<table style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap;">'
     + '<thead><tr>';
   var cols = en
-    ? ['Unit', 'Roster', 'Joined', 'Eligible', 'Hi·times', 'Hi·uniq', 'Per head', 'Excell', 'Dept pts', 'Part', 'Suggest', 'Bank', 'Total']
-    : ['计分单位', '全员', '参与', '达标', '高亮人次', '高亮去重', '人均题数', '优秀分', '部门奖分', '参与分', '建议分', '题库分', '合计'];
+    ? ['Unit', 'Roster', 'Joined', 'Eligible', 'Hi·times', 'Hi·uniq', 'Per head', 'Excell', 'Dept pts', 'Part', trainerPanelEditOn ? 'Suggestions' : 'Suggest', trainerPanelEditOn ? 'Questions' : 'Bank', 'Total']
+    : ['计分单位', '全员', '参与', '达标', '高亮人次', '高亮去重', '人均题数', '优秀分', '部门奖分', '参与分', trainerPanelEditOn ? '建议条数' : '建议分', trainerPanelEditOn ? '题库题数' : '题库分', '合计'];
   for (var ci = 0; ci < cols.length; ci++) {
     h += '<th style="text-align:' + (ci === 0 ? 'left' : 'center') + ';padding:5px 6px;border-bottom:1px solid var(--a-line2);font-size:11px;">' + escapeHtml(cols[ci]) + '</th>';
   }
@@ -21897,6 +21938,7 @@ function trainerPanelHtml(en, d) {
   function n2(v) { return Math.round((v || 0) * 100) / 100; }
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
+    var ki = Object.prototype.hasOwnProperty.call(keyIdx, r.unit) ? keyIdx[r.unit] : -1;
     var bg = r.total > 0 ? 'background:rgba(199,221,243,.35);' : '';
     var dn = r.deptNext || {}, tip = '';
     if ((dn.joined || 0) < 3) {
@@ -21910,8 +21952,7 @@ function trainerPanelHtml(en, d) {
     h += '<tr style="' + bg + '">'
       + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);">'
       + '<span onclick="trainerDetailToggle(' + i + ')" title="' + escapeHtml(en ? 'Click to view members' : '点击展开人员明细') + '" style="cursor:pointer;">▸ '
-      + escapeHtml(trainerUnitLabel(r.unit)) + '</span>'
-      + '<span style="color:#888;font-size:10px;margin-left:4px;">' + ((r.members || []).length) + '</span></td>'
+      + escapeHtml(trainerUnitLabel(r.unit)) + '</span></td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.roster + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.joined + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.eligible + '</td>'
@@ -21921,8 +21962,11 @@ function trainerPanelHtml(en, d) {
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sExcellent) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);cursor:help;" title="' + escapeHtml(tip) + '">' + n2(r.sDept) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sPart) + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sSug) + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sQ) + '</td>'
+      + (trainerPanelEditOn && ki >= 0
+        ? '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);"><input id="ovTcSug_' + ki + '" type="number" min="0" max="9" value="' + ((manualContrib[r.unit] || {}).sug || 0) + '" style="width:54px;padding:2px 4px;border:1px solid var(--a-line2);border-radius:4px;text-align:center;font-size:12px;"><div style="font-size:10px;color:#888;">' + n2(r.sSug) + (en ? ' pt' : ' 分') + '</div></td>'
+          + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);"><input id="ovTcQ_' + ki + '" type="number" min="0" max="999" value="' + ((manualContrib[r.unit] || {}).q || 0) + '" style="width:54px;padding:2px 4px;border:1px solid var(--a-line2);border-radius:4px;text-align:center;font-size:12px;"><div style="font-size:10px;color:#888;">' + n2(r.sQ) + (en ? ' pt' : ' 分') + '</div></td>'
+        : '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sSug) + '</td>'
+          + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sQ) + '</td>')
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);font-weight:700;">' + n2(r.total) + '</td>'
       + '</tr>'
       + '<tr id="ovTrainerDetail_' + i + '" style="display:none;"><td colspan="13" style="padding:0;border-bottom:1px solid var(--a-line2);">'
@@ -21935,17 +21979,51 @@ function trainerPanelHtml(en, d) {
       + (unknown.length > 8 ? ' …' : '') + ' →</div>';
   }
   h += '<div id="ovTrainerUnknownBox" style="display:none;margin-top:10px;"></div>';
-  h += '<div id="ovTrainerContribBox" style="display:none;margin-top:10px;"></div>';
   h += '</div>';
   return h;
 }
-// 面板内录入区展开/收起：共用台账 HTML 与保存逻辑，独立容器 id。
-function trainerPanelContribToggle() {
-  var box = document.getElementById('ovTrainerContribBox');
-  if (!box) return;
-  if (box.style.display === 'block') { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  box.innerHTML = trainerContribHtml();
+// 面板「录入建议 / 题库加分」：切换表格内原地编辑，不在下方另起录入框。
+function trainerPanelContribToggle() { trainerPanelEditToggle(); }
+function trainerPanelEditToggle() {
+  trainerPanelEditOn = !trainerPanelEditOn;
+  trainerPanelReRender();
+}
+// 分数计算细则：点击标题展开/收起，展开态不跨刷新恢复。
+function trainerPanelRulesToggle() {
+  trainerPanelRulesOn = !trainerPanelRulesOn;
+  var box = document.getElementById('ovTrainerRulesBox');
+  if (box) box.style.display = trainerPanelRulesOn ? 'block' : 'none';
+  var btn = document.getElementById('ovTrainerRulesBtn');
+  if (btn) btn.innerHTML = '📖 ' + escapeHtml(t('race_admin_trainer_rules')) + ' ' + (trainerPanelRulesOn ? '▴' : '▾');
+}
+// 细则正文：与导出 CSV 同源口径，本届锚点与五档切点实时取自算分结果。
+function trainerScoreRulesHtml(en, res, partOn) {
+  var cuts = (res.deptCuts || []).map(function (x) { return Math.round(x * 10) / 10; }).join(' / ');
+  var anchor = Math.round((res.deptAnchor || 0) * 10) / 10;
+  var lines = en ? [
+    'Scope: denominator = all employees assigned to the unit in the roster (registered or not); numerator = employees mapped back by ID.',
+    'Excellence: 0.2 per highlight, capped at 2. Highlights are counted per board; one employee may count on several boards.',
+    'Dept award: 5 tiers (0.5 / 1 / 1.5 / 2 / 3) by correct answers per head (total correct / roster headcount). No cap on qualifying units; each unit capped at 3.',
+    'This round anchor P90 = ' + anchor + ' correct/head; tier cuts = ' + cuts + ' correct/head. The anchor is recomputed every round, so rising performance never tops everyone out.',
+    'Dept award eligibility: at least 3 participants and average accuracy >= award threshold.',
+    'Participation: participation and effective-participation rates score 0 / 0.5 / 1 / 1.5 by U/P/SP/K tiers, capped at 3. Currently ' + (partOn ? 'on (real-time)' : 'off') + '.',
+    'Contribution: 1 per adopted suggestion (cap 1) + 1 per 5 approved questions (cap 1). Adopted reports and suggestions are credited automatically; manual entries can be logged in the table.',
+    'Grand total capped at 10.'
+  ] : [
+    '统计范围：分母为名册中该计分单位人数（含未注册），分子按工号回名册查归属单位。',
+    '优秀分：高亮人次 × 0.2，封顶 2 分。高亮人次按五张发奖榜各算各的，同一人可在多榜重复计。',
+    '部门奖：按「全员人均答对题数」（本届总答对题数 ÷ 名册全员数）分五档 0.5 / 1 / 1.5 / 2 / 3 分；达标单位数不限，单单位封顶 3 分。',
+    '本届锚点 P90 = ' + anchor + ' 题/人，五档切点 = ' + cuts + ' 题/人。锚点每期自动重算，整体水平上涨不会全员顶格。',
+    '部门奖资格：至少 3 人参与且平均正确率达线。',
+    '参与分：参与率与有效参与率按 U / P / SP / K 四档各计 0 / 0.5 / 1 / 1.5 分，封顶 3 分；当前' + (partOn ? '已开启，实时计入' : '未开启') + '。',
+    '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 5 题 1 分（封顶 1 分）。报错/建议被管理端采纳后自动计入，也可在表格里手工登记条数。',
+    '总分封顶 10 分。'
+  ];
+  var h = '';
+  for (var i = 0; i < lines.length; i++) {
+    h += '<div style="padding:3px 0;border-bottom:' + (i === lines.length - 1 ? '0' : '1px solid var(--a-line2)') + ';">' + escapeHtml(lines[i]) + '</div>';
+  }
+  return h;
 }
 
 // ===== 三类获奖名单 CSV（2026-11-18）=====
