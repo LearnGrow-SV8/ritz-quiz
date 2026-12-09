@@ -22866,7 +22866,10 @@ function renderQuestion() {
   });
   html += '<div class="page">';
   
-  html += '<div class="progress-bar"><div class="progress-fill" style="width:'+progressPct+'%"></div></div>';
+  // 产品知识模拟考试：题号与副标题已带进度，顶部渐变进度条不再显示
+  if (!examClockTop) {
+    html += '<div class="progress-bar"><div class="progress-fill" style="width:'+progressPct+'%"></div></div>';
+  }
 
   // 专项卷 / 错题重做：顶部一条会话条。让员工看到「这一卷已经在产出什么」——
   // 答对几道、几道题推进了掌握阶、几道彻底巩固完成，比只给个进度条更有反馈。
