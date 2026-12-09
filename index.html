@@ -128,6 +128,9 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .q-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
 .q-num { font-size:13px; color:var(--text-light); }
 .q-type-badge { font-size:11px; padding:2px 8px; border-radius:4px; font-weight:600; }
+/* 产品知识模拟考试：已答 N 收进题目卡片头部右侧，不独占一行 */
+.q-header-right { display:inline-flex; align-items:center; gap:8px; }
+.q-answered { font-size:11px; color:var(--text-light); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .q-type-badge.single { background:var(--primary-soft); color:var(--primary); }
 .q-type-badge.fill { background:#fff3e0; color:#e65100; }
 .q-type-badge.multiple { background:#fce4ec; color:#c62828; }
@@ -21312,9 +21315,19 @@ function adminRaceExport() {
 // 口径全部复用平台唯一出口，不另写一套循环：
 //   · 分母 = 名册里归到该计分单位的人数（全员数，含未注册）
 //   · 分子 = 参与 / 参与奖达标 / 高亮人次 / 高亮去重人数 / 部门奖名次，按工号回名册查归属单位
-//   · 部门奖名次按名册单位重算（不读快照自填部门），加权口径与 raceDeptAggRowsFrom 一致
-// 赛事 8 分 = 优秀人次(≤2) + 部门奖(≤3) + 参与(≤3，开关开启即实时计入)；共建 2 分由后台台账录入。
-var TRAINER_SCORE_DEF = { sugPer: 1, sugCap: 1, qPer: 5, qCap: 1, excellentPer: 0.2, excellentCap: 2, deptRanks: [3, 2, 1], partCap: 3 };
+//   · 部门奖按「全员人均答对题数」五档阶梯计分（不读快照自填部门、不排名次、不限达标单位数）
+// 赛事 8 分 = 优秀人次(≤2) + 部门奖(≤3) + 参与(≤3，实时计入)；共建 2 分由后台台账录入。
+// 部门奖（2026-12-09 定稿）：取消「取前三名 3/2/1」，改「动态锚点阶梯 + 绝对保底」。
+// 指标 = 全员人均答对题数（本届总答对题数 ÷ 名册全员数）；每档达标单位数不限，单单位仍封顶 3 分。
+var TRAINER_SCORE_DEF = {
+  sugPer: 1, sugCap: 1, qPer: 5, qCap: 1, excellentPer: 0.2, excellentCap: 2, partCap: 3,
+  deptTiers: [0.5, 1, 1.5, 2, 3],        // 五档分值（0.5 递增）
+  deptCutsAbs: [1, 3, 5, 9, 12],         // 各档绝对保底切点（题/人）
+  deptCutsPct: [0, 0, 0.4, 0.7, 1],     // 各档相对锚点比例（0 = 只用绝对切点）
+  deptAnchorPct: 0.9,                    // 锚点 = 当期全体计分单位该指标的 P90（抗超神异常值）
+  deptAnchorFloor: 12,                   // 锚点绝对下限，防整体水平回落时矮子里拔将军
+  deptMinJoined: 3                       // 至少 3 人参与才计分，防小部门靠 1-2 人刷分
+};
 // 参与率 / 有效参与率档位：返回该档分值。参数 t 为 0~1 的比率；partOn=false 时返回 0。
 function trainerPartTier(t, kind, partOn) {
   if (!partOn) return 0;
@@ -21325,10 +21338,14 @@ function trainerPartTier(t, kind, partOn) {
   for (var i = 0; i < cuts.length; i++) if (r >= cuts[i]) v = pts[i + 1];
   return v;
 }
-// 部门奖名次（按名册计分单位聚合的加权答对榜）：复用 raceLvWeightOf 权重。
-function trainerDeptRankFrom(rows, rid, unitOfEmp, rosterLv) {
-  var map = {}, order = [];
-  for (var i = 0; i < (rows || []).length; i++) {
+// 部门奖阶梯（2026-12-09 定稿）：不再排名次，改「动态锚点 + 绝对保底」五档，达标单位数不限。
+// 指标 = 全员人均答对题数（本届总答对题数 ÷ 名册全员数）。分母用全员，直接奖励培训师动员全员，
+// 也自动稀释「1-2 个尖子刷分」。锚点 = 当期全体计分单位该指标的 P90（带绝对下限），每期自动重算：
+// 整体水平涨，锚点自动上移，永远不会全员顶格；用 P90 而非最高分，避免一个超神把线拉歪。
+function trainerDeptTierFrom(rows, rid, unitOfEmp, rosterCountOf) {
+  var cfg = TRAINER_SCORE_DEF, ac = raceAwardCfgOf();
+  var map = {}, i, k, t;
+  for (i = 0; i < (rows || []).length; i++) {
     var raw = rows[i], race = raceRecordOf(raw);
     if (!race) continue;
     var emp = normEmpNo(dashEmpNoOf((raw && raw.snap) || {}, (raw && (raw.akey || raw.key || raw.phone)) || ''));
@@ -21338,30 +21355,42 @@ function trainerDeptRankFrom(rows, rid, unitOfEmp, rosterLv) {
     var e = raceRoundEntryOf(race, rid, '');
     if (!e) continue;
     var row = map[unit];
-    if (!row) { row = map[unit] = { unit: unit, n: 0, correct: 0, answered: 0, weighted: 0 }; order.push(unit); }
+    if (!row) row = map[unit] = { unit: unit, n: 0, correct: 0, answered: 0 };
     row.n++;
     row.correct += (e.correct || 0);
     row.answered += (e.answered || 0);
-    try { row.weighted += (e.correct || 0) * raceLvWeightOf(rosterLv(emp)); }
-    catch (x) { row.weighted += (e.correct || 0); }
   }
-  var out = [];
-  for (var k = 0; k < order.length; k++) {
-    var r2 = map[order[k]];
-    r2.acc = r2.answered ? Math.round(r2.correct / r2.answered * 1000) / 10 : 0;
-    out.push(r2);
+  // 全体计分单位都进锚点计算（含 0 参与单位），避免只按活跃单位抬高门槛。
+  var keys = trainerUnitKeys(), vals = [];
+  for (k = 0; k < keys.length; k++) {
+    var key = keys[k], r = map[key];
+    if (!r) r = map[key] = { unit: key, n: 0, correct: 0, answered: 0 };
+    r.acc = r.answered ? Math.round(r.correct / r.answered * 1000) / 10 : 0;
+    r.roster = rosterCountOf(key) || 0;
+    r.perAll = r.roster ? r.correct / r.roster : 0;
+    vals.push(r.perAll);
   }
-  out.sort(function (a, b) {
-    if (b.weighted !== a.weighted) return b.weighted - a.weighted;
-    if (b.correct !== a.correct) return b.correct - a.correct;
-    if (b.acc !== a.acc) return b.acc - a.acc;
-    if (b.n !== a.n) return b.n - a.n;
-    return a.unit < b.unit ? -1 : 1;
-  });
-  // 达标过滤 + 前三名（与 raceDeptCandidateRowsV2 同口径：平均正确率 ≥ deptAccMin）
-  var ac = raceAwardCfgOf(), min = ac.deptAccMin, qualified = [];
-  for (var q = 0; q < out.length; q++) if ((out[q].acc || 0) >= min) qualified.push(out[q]);
-  return qualified.slice(0, 3);
+  vals.sort(function (a, b) { return a - b; });
+  var idx = (vals.length - 1) * cfg.deptAnchorPct, lo = Math.floor(idx), hi = Math.ceil(idx);
+  var anchor = Math.max((vals[lo] || 0) + ((vals[hi] || 0) - (vals[lo] || 0)) * (idx - lo), cfg.deptAnchorFloor);
+  var cuts = [], pts = cfg.deptTiers;
+  for (t = 0; t < pts.length; t++) {
+    cuts.push(Math.max(cfg.deptCutsAbs[t], anchor * cfg.deptCutsPct[t]));
+    if (t > 0 && cuts[t] <= cuts[t - 1]) cuts[t] = cuts[t - 1] + 0.5; // 保证严格递增
+  }
+  var tierOf = {}, nextOf = {}, metrics = {};
+  for (k in map) {
+    var rr = map[k], pt = 0, nextCut = 0, nextPt = 0;
+    metrics[k] = rr;
+    // 资格门槛：至少 N 人参与 + 平均正确率达线；不达标不进任何档。
+    if (rr.n >= cfg.deptMinJoined && rr.acc >= ac.deptAccMin) {
+      for (t = 0; t < pts.length; t++) if (rr.perAll >= cuts[t]) pt = pts[t];
+    }
+    for (t = 0; t < pts.length; t++) if (rr.perAll < cuts[t]) { nextCut = cuts[t]; nextPt = pts[t]; break; }
+    tierOf[k] = pt;
+    nextOf[k] = { cut: nextCut, pt: nextPt, need: Math.max(0, nextCut - rr.perAll), roster: rr.roster, joined: rr.n, acc: rr.acc };
+  }
+  return { tierOf: tierOf, nextOf: nextOf, cuts: cuts, tiers: pts, anchor: anchor, metrics: metrics };
 }
 // 核心：把快照行 + 名册 + 届次 + 共建台账，算成每个计分单位的一行。
 function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
@@ -21435,28 +21464,26 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
       if (hm && hm.boards.indexOf(sk) < 0) hm.boards.push(sk);
     }
   }
-  var rankMap = {};
-  var dr = trainerDeptRankFrom(rows, rid, function (e) { return empUnit[e] || ''; }, function (e) {
-    try { return normRaceLv((rosterRows[e] || {}).lv); } catch (x) { return ''; }
-  });
-  for (var d = 0; d < dr.length; d++) rankMap[dr[d].unit] = d + 1;
+  var dept = trainerDeptTierFrom(rows, rid, function (e) { return empUnit[e] || ''; }, function (u) { return unitRoster[u] || 0; });
   var out = [];
   for (k = 0; k < unitKeys.length; k++) {
     var u3 = unitKeys[k], total = unitRoster[u3] || 0;
     var jN = joined[u3] || 0, eN = eligible[u3] || 0;
     var hN = hi[u3] || 0, huN = hiSet[u3] ? Object.keys(hiSet[u3]).length : 0;
-    var rk = rankMap[u3] || 0;
+    var tier = dept.tierOf[u3] || 0;
+    var dm = dept.metrics[u3] || {};
     var joinRate = total ? jN / total : 0, effRate = total ? eN / total : 0;
     var c = contrib[u3] || {};
     var sExc = Math.min(hN * cfg.excellentPer, cfg.excellentCap);
-    var sDept = rk && rk <= 3 ? cfg.deptRanks[rk - 1] : 0;
+    var sDept = tier;
     var sJoin = trainerPartTier(joinRate, 'join', partOn);
     var sEff = trainerPartTier(effRate, 'eff', partOn);
     var sSug = Math.min((c.sug || 0) * cfg.sugPer, cfg.sugCap);
     var sQ = Math.min(Math.floor((c.q || 0) / cfg.qPer), cfg.qCap);
     out.push({
       unit: u3, roster: total, joined: jN, eligible: eN, highlight: hN, highlightUnique: huN,
-      deptRank: rk, joinRate: joinRate, effRate: effRate,
+      deptTier: tier, deptPerAll: dm.perAll || 0, deptNext: dept.nextOf[u3] || null,
+      joinRate: joinRate, effRate: effRate,
       sExcellent: sExc, sDept: sDept, sJoin: sJoin, sEff: sEff, sSug: sSug, sQ: sQ,
       sPart: Math.min(sJoin + sEff, cfg.partCap),
       sRace: sExc + sDept + Math.min(sJoin + sEff, cfg.partCap),
@@ -21465,7 +21492,7 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
       total: sExc + sDept + Math.min(sJoin + sEff, cfg.partCap) + sSug + sQ
     });
   }
-  return { rows: out, unknown: unknown };
+  return { rows: out, unknown: unknown, deptAnchor: dept.anchor, deptCuts: dept.cuts, deptTiers: dept.tiers };
 }
 function trainerContribLoad() {
   try {
@@ -21567,16 +21594,19 @@ function adminTrainerScoreExport() {
     line([Q(isEn ? 'Scope' : '统计范围'),
       Q(isEn ? 'Denominator = headcount of each trainer unit in the roster; numerator = employees mapped back by ID. Section highlights are computed per board.' : '分母=名册中该计分单位人数；分子按工号回名册查归属单位。高亮人次按五榜各算各的。')]);
     line([Q(isEn ? 'Participation scoring' : '参与计分'), Q(partOn ? (isEn ? 'On' : '已开启') : (isEn ? 'Off' : '未开启'))]);
+    line([Q(isEn ? 'Dept award anchor (this round)' : '部门奖锚点（本届）'),
+      Q(String(Math.round((result.deptAnchor || 0) * 10) / 10) + (isEn ? ' correct/head' : ' 题/人')),
+      Q(isEn ? 'Tier cuts' : '五档切点'), Q((result.deptCuts || []).map(function (x) { return Math.round(x * 10) / 10; }).join(' / '))]);
     line(['']);
     title(isEn ? 'Scorecard (one row per trainer unit)' : '计分明细（每个计分单位一行）');
     line([Q(isEn ? 'Unit' : '计分单位'), Q(isEn ? 'Roster' : '全员数'), Q(isEn ? 'Joined' : '参与人数'), Q(isEn ? 'Eligible' : '达标人数'),
-      Q(isEn ? 'Highlight times' : '高亮人次'), Q(isEn ? 'Unique' : '高亮去重人数'), Q(isEn ? 'Dept rank' : '部门奖名次'),
+      Q(isEn ? 'Highlight times' : '高亮人次'), Q(isEn ? 'Unique' : '高亮去重人数'), Q(isEn ? 'Correct per head' : '人均题数'),
       Q(isEn ? 'Join rate' : '参与率'), Q(isEn ? 'Effective rate' : '有效参与率'),
       Q(isEn ? 'Excellence' : '优秀分'), Q(isEn ? 'Dept award' : '部门奖分'), Q(isEn ? 'Participation' : '参与分'),
       Q(isEn ? 'Suggestions' : '建议分'), Q(isEn ? 'Question bank' : '题库分'), Q(isEn ? 'Total' : '合计')]);
     for (var i = 0; i < result.rows.length; i++) {
       var r = result.rows[i];
-      line([Q(trainerUnitLabel(r.unit)), r.roster, r.joined, r.eligible, r.highlight, r.highlightUnique, r.deptRank || '',
+      line([Q(trainerUnitLabel(r.unit)), r.roster, r.joined, r.eligible, r.highlight, r.highlightUnique, Math.round((r.deptPerAll || 0) * 10) / 10,
         Q(pct(r.joinRate)), Q(pct(r.effRate)), num(r.sExcellent), num(r.sDept), num(r.sPart), num(r.sSug), num(r.sQ), num(r.total)]);
     }
     line(['']);
@@ -21594,15 +21624,19 @@ function adminTrainerScoreExport() {
       'Denominator: headcount of the trainer unit in the roster (all employees, registered or not).',
       'Participants: employees with a best attempt in this round; eligible: participation-award qualified.',
       'Highlight: per-board top rate% of qualified players; one employee may count on several boards.',
-      'Dept rank: recomputed by roster unit using official weighted basis (T/L/S=1, B/A=1.5, G=2), average accuracy >= threshold, top 3 = 3/2/1.',
-      'Excellence: 0.2 per highlight, capped at 2. Participation: U/P/SP/K tiers, capped at 3,January onward.',
+      'Dept award: 5 tiers (0.5 / 1 / 1.5 / 2 / 3) by correct answers per head (total correct / roster headcount). No cap on how many units qualify; each unit capped at 3.',
+      'Dept award cuts: the greater of an absolute floor and a share of this round P90 anchor, recomputed every round with an absolute minimum, so rising performance never makes everyone top out.',
+      'Dept award eligibility: at least 3 participants and average accuracy >= award threshold. Roster headcount as denominator rewards mobilising the whole team.',
+      'Excellence: 0.2 per highlight, capped at 2. Participation: U/P/SP/K tiers, capped at 3, real-time.',
       'Contribution: 1 per adopted suggestion (cap 1) + 1 per 5 approved questions (cap 1). Grand total capped at 10.'
     ] : [
       '分母：名册中该计分单位人数（含未注册的全员）。',
       '参与人数：本届有最佳成绩的学员；达标人数：参与奖达标者。',
       '高亮人次：五张发奖榜各算各的达标前 30%，同一人可在多榜重复计分；去重人数单列供核对。',
-      '部门奖名次：按名册单位重算，加权口径 T/L/S=1、B/A=1.5、G=2，平均正确率达线取前三，分别 3/2/1 分。',
-      '优秀分：0.2 分/人次，封顶 2 分；参与分：U/P/SP/K 四档，封顶 3 分，1 月起计。',
+      '部门奖：按「全员人均答对题数」（本届总答对题数 ÷ 名册全员数）分五档 0.5/1/1.5/2/3 分；达标单位数不限，单单位封顶 3 分。',
+      '部门奖切点：各档取「绝对保底切点」与「当期 P90 锚点 × 比例」的较大值；锚点每期自动重算并设绝对下限，整体水平上涨不会全员顶格。',
+      '部门奖资格：至少 3 人参与且平均正确率达线；分母用名册全员，奖励动员全员、稀释少数尖子刷分。',
+      '优秀分：0.2 分/人次，封顶 2 分；参与分：U/P/SP/K 四档，封顶 3 分，实时计入。',
       '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 5 题 1 分（封顶 1 分）；总分封顶 10 分。'
     ];
     for (var n = 0; n < notes.length; n++) line([Q(notes[n])]);
@@ -21854,8 +21888,8 @@ function trainerPanelHtml(en, d) {
     + '<table style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap;">'
     + '<thead><tr>';
   var cols = en
-    ? ['Unit', 'Roster', 'Joined', 'Eligible', 'Hi·times', 'Hi·uniq', 'Dept', 'Excell', 'Dept pts', 'Part', 'Suggest', 'Bank', 'Total']
-    : ['计分单位', '全员', '参与', '达标', '高亮人次', '高亮去重', '部门名次', '优秀分', '部门奖分', '参与分', '建议分', '题库分', '合计'];
+    ? ['Unit', 'Roster', 'Joined', 'Eligible', 'Hi·times', 'Hi·uniq', 'Per head', 'Excell', 'Dept pts', 'Part', 'Suggest', 'Bank', 'Total']
+    : ['计分单位', '全员', '参与', '达标', '高亮人次', '高亮去重', '人均题数', '优秀分', '部门奖分', '参与分', '建议分', '题库分', '合计'];
   for (var ci = 0; ci < cols.length; ci++) {
     h += '<th style="text-align:' + (ci === 0 ? 'left' : 'center') + ';padding:5px 6px;border-bottom:1px solid var(--a-line2);font-size:11px;">' + escapeHtml(cols[ci]) + '</th>';
   }
@@ -21864,6 +21898,15 @@ function trainerPanelHtml(en, d) {
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
     var bg = r.total > 0 ? 'background:rgba(199,221,243,.35);' : '';
+    var dn = r.deptNext || {}, tip = '';
+    if ((dn.joined || 0) < 3) {
+      tip = en ? 'At least 3 participants required' : '至少 3 人参与才开始计分';
+    } else if (dn.pt && dn.pt > (r.sDept || 0)) {
+      var needQ = Math.max(1, Math.ceil((dn.need || 0) * (r.roster || 0)));
+      tip = en ? ('Need ' + needQ + ' more correct answers for ' + dn.pt + ' pts') : ('再答对 ' + needQ + ' 题可升至 ' + dn.pt + ' 分档');
+    } else {
+      tip = en ? 'Top tier reached' : '已达最高档';
+    }
     h += '<tr style="' + bg + '">'
       + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);">'
       + '<span onclick="trainerDetailToggle(' + i + ')" title="' + escapeHtml(en ? 'Click to view members' : '点击展开人员明细') + '" style="cursor:pointer;">▸ '
@@ -21874,9 +21917,9 @@ function trainerPanelHtml(en, d) {
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.eligible + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.highlight + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.highlightUnique + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + (r.deptRank || '—') + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + (Math.round((r.deptPerAll || 0) * 10) / 10) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sExcellent) + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sDept) + '</td>'
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);cursor:help;" title="' + escapeHtml(tip) + '">' + n2(r.sDept) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sPart) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sSug) + '</td>'
       + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sQ) + '</td>'
@@ -22841,13 +22884,13 @@ function renderQuestion() {
     var remaining = Math.max(0, (state.examDuration || 0) - elapsed);
     var mins = Math.floor(remaining / 60);
     var secs = remaining % 60;
-    html += '<div class="exam-info">';
-    // 产品知识模拟考试：计时器已移到 banner 右下角，顶部只留「已答 N」
+    // 产品知识模拟考试：计时器在 banner 右下角，「已答 N」在题目卡片头部右侧，这里不再占一行
     if (!examClockTop) {
+      html += '<div class="exam-info">';
       html += '<span class="exam-timer'+(remaining <= 60 ? ' urgent' : '')+'" id="examTimer">⏱ '+t('exam_timer_left')+' '+String(mins).padStart(2,'0')+':'+String(secs).padStart(2,'0')+'</span>';
+      html += '<span class="exam-score">'+t('answered')+' '+Object.keys(state.examAnswers).length+'/'+total+'</span>';
+      html += '</div>';
     }
-    html += '<span class="exam-score">'+t('answered')+' '+Object.keys(state.examAnswers).length+'/'+total+'</span>';
-    html += '</div>';
     html += '<div class="fill-hint" style="text-align:center;margin:'+(examClockTop?'0 0 14px':'-8px 0 14px')+';">🚫 '+t('exam_no_switch')+'</div>';
   }
   
@@ -22860,7 +22903,13 @@ function renderQuestion() {
   
   html += '<div class="q-header">';
   html += '<span class="q-num">'+t('q_prefix')+(q.number || (idx+1))+t('q_suffix')+'</span>';
-  html += '<span class="q-type-badge '+q.type+'">'+getTypeText(q.type)+'</span>';
+  if (examClockTop) {
+    html += '<span class="q-header-right">'
+      + '<span class="q-answered">'+t('answered')+' '+Object.keys(state.examAnswers).length+'/'+total+'</span>'
+      + '<span class="q-type-badge '+q.type+'">'+getTypeText(q.type)+'</span></span>';
+  } else {
+    html += '<span class="q-type-badge '+q.type+'">'+getTypeText(q.type)+'</span>';
+  }
   html += '</div>';
   html += '<div class="q-text">'+escapeHtml(qTextOf(q))+'</div>';
   
