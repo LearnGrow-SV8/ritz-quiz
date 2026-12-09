@@ -1965,8 +1965,8 @@ var DEFAULT_CLOUD_BASE = 'https://ritz-quiz-platform-p2uewmzi.edgeone.cool?eo_to
 // NOTE ON DECLARATION ORDER: this block MUST stay above the boot IIFE below.
 // The boot IIFE fires a synchronous fetch, so anything it touches has to be
 // initialised by then (`var` hoisting alone would leave them undefined).
-var SB_BASE = 'https://hkigwzzmvytpeudgkjik.supabase.co';
-var SB_KEY = 'sb_publishable_L0iHADNzbzl6GNia4npK0Q_djN_Rkes';
+var SB_BASE = 'https://nfurjzwvsylbdukzqscm.supabase.co';
+var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5mdXJqend2c3lsYmR1a3pxc2NtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MDU2MDAsImV4cCI6MjExMjM4MTYwMH0.zkqGlUy1x-H4xtg0_M4Aup_S61ZWnOq_zzSjKd9i_xc';
 var SB_ON = true;                 // flipped off for this session after N fails
 var SB_FAILS = 0;
 var SB_FAIL_MAX = 3;
@@ -5599,6 +5599,7 @@ var adminState = {
   rosterQuery: '',     // 有效工号名单里的搜索词
   rosterFilter: 'all', // 学员管理分类：all/reg/pending/diff/idle/reserved/left/off/browse
   browsePanel: false,  // 学员管理 → 浏览账号管理面板
+  managerPanel: false, // 学员管理 → 管理端账号白名单面板
   rosterDept: 'all',   // 部门筛选：all / div:一级部门 / dep:一级 · 二级
   rosterLv: 'all',     // 级别筛选：all / T/L/S/B/A/G（只在所选部门内取值）
   rosterPage: 0,
@@ -5810,7 +5811,7 @@ var I18N = {
   home_total: {cn:'总题数', en:'Total'},
   home_wrong: {cn:'错题数', en:'Wrong'},
   home_collected: {cn:'收藏数', en:'Saved'},
-  logout: {cn:'切换账号', en:'Switch Account'},
+  logout: {cn:'退出登录', en:'Sign out'},
   // Bank names
   bank_day21: {cn:'21天考试', en:'Day 21 Exam'},
   bank_tsos: {cn:'优质服务三步骤培训考试', en:'The Three Steps of Service Training Exam'},
@@ -8228,6 +8229,8 @@ function refreshRoster(timeoutMs) {
     if (j.data.trainerHelp && typeof adminState !== 'undefined' && typeof j.data.trainerHelp === 'object') adminState.trainerHelp = j.data.trainerHelp;
     // 浏览账号清单同车下发：学员端据此放行登录、榜单端据此排除排名。
     if (j.data.browseAccounts && applyBrowseAccounts(j.data.browseAccounts)) changed = true;
+    // 管理端账号白名单同车下发：学员端首页据此显示/隐藏「管理端」按钮。
+    if (j.data.managerEmps && applyManagerAccounts(j.data.managerEmps)) changed = true;
     // 访问码 / 管理密码 / 部门目录也搭这一班车：学员端拉到就能用新码与新部门表。
     if (j.data.appCfg && applyAppCfg(j.data.appCfg)) changed = true;
     if (j.data.deptDir && applyDeptDir(j.data.deptDir)) changed = true;
@@ -8344,6 +8347,7 @@ function adminFetchRoster() {
       if ((nr.ver || 0) > (curNr.ver || 0)) saveNameRoster(nr);
     }
     if (j.data.browseAccounts) applyBrowseAccounts(j.data.browseAccounts);
+    if (j.data.managerEmps) applyManagerAccounts(j.data.managerEmps);
     return true;
   }).catch(function () { return false; });
 }
@@ -8670,6 +8674,37 @@ function isBrowseOnlyEmp(emp) {
 function browseAccountNameOf(emp) {
   var e = normEmpNo(emp);
   return String((loadBrowseAccounts().names || {})[e] || '');
+}
+
+// ===== 管理端账号白名单（2026-12-09）=====
+// 用途：只有名单里的工号，学员端首页才显示「管理端」按钮。普通学员看不到任何
+// 管理入口；管理端登录页链接照常保留（输对管理密码才能进），两条路互不依赖。
+// 配置放 admin_state.managerEmps，跟 browseAccounts 搭同一班车下发；只存工号。
+var MANAGER_ACC_KEY = 'empManagerAccounts';
+function loadManagerAccounts() {
+  try {
+    var s = JSON.parse(localStorage.getItem(MANAGER_ACC_KEY) || 'null');
+    if (s && Array.isArray(s.ids)) return s;
+  } catch (e) {}
+  return { ver: 0, ids: [] };
+}
+function saveManagerAccounts(s) {
+  try { localStorage.setItem(MANAGER_ACC_KEY, JSON.stringify({ ver: (s && s.ver) || 0, ids: (s && Array.isArray(s.ids)) ? s.ids : [] })); } catch (e) {}
+}
+function applyManagerAccounts(m) {
+  if (!m || typeof m !== 'object' || !Array.isArray(m.ids)) return false;
+  var cur = loadManagerAccounts();
+  if ((m.ver || 0) <= (cur.ver || 0)) return false;
+  saveManagerAccounts(m);
+  return true;
+}
+// 唯一出口：该工号是不是管理端白名单账号（首页管理端按钮只认这个函数）。
+function isManagerAccount(emp) {
+  var e = normEmpNo(emp);
+  if (!e) return false;
+  var ids = loadManagerAccounts().ids || [];
+  for (var i = 0; i < ids.length; i++) if (normEmpNo(ids[i]) === e) return true;
+  return false;
 }
 
 function nameRosterTokens(s) {
@@ -10930,13 +10965,11 @@ function loginClaimSubmit() {
 
 function doLogout() {
   // Persist current user's data before clearing, so the next login of the same
-  // account (via doLogin or loginAsRecentUser) restores everything.
+  // account restores everything.
   try { saveState(); } catch (e) {}
-  // Make sure the account being left always appears in the switcher / quick
-  // login lists, even if it was evicted from the recent-users cap earlier.
-  if (state.currentUser) {
-    rememberRecentUser(state.currentUser, profileDisplayName() || state.currentUser.split('_')[0], getProfileEmpNo());
-  }
+  // 2026-12-09：不再把退出的账号写进「最近账号」。一台设备默认一个账号，
+  // 换人必须走完整登录（工号 + 访问码 + PIN），不能在账号列表里一键切进别人。
+  try { localStorage.removeItem(RECENT_USERS_KEY); } catch (eR) {}
   localStorage.removeItem('currentUser');
   state.currentUser = '';
   // 学员退出：解绑管理员切过来时锁定的账号。换下一位学员登录就看不到「管理端」入口（2026-12-01）。
@@ -10949,9 +10982,8 @@ function doLogout() {
   state.practiceProgress = {};
   var _hkOut = (state.navStack || []).length;
   state.navStack = [];    // the old page history belongs to the account we just left
-  // Show the account switcher page so the user can pick any past account
-  // (enter / delete / add new) without retyping credentials.
-  state.currentPage = 'accountSwitcher';
+  // 退出后落在登录页：换人必须重新输工号 + 访问码 + PIN，没有账号列表可点。
+  state.currentPage = 'login';
   render();
   // 登录态没了，浏览器历史里那些学员页面记录一并收掉（2026-11-12）
   histCollapse(_hkOut);
@@ -11016,27 +11048,8 @@ function renderLoginStep1() {
   html += '<button onclick="loginSubmit()"' + (state.loginBusy ? ' disabled' : '') + '>' + t('login_step_next') + '</button>';
   html += '</div>';
   html += '<div class="login-hint">💡 ' + t('login_hint') + '</div>';
-  // Recent accounts on this device (shared training-room computers).
-  var recents = getRecentUsers();
-  if (recents.length > 0) {
-    html += '<div class="login-recent">';
-    html += '<div class="login-recent-title">🕘 ' + t('login_recent_title') + '</div>';
-    html += '<div style="font-size:11px;color:var(--text-light);margin-bottom:6px;">' + t('login_recent_pin_note') + '</div>';
-    for (var ri = 0; ri < recents.length; ri++) {
-      var rec = recents[ri];
-      var safeKey = jsKey(rec.key);
-      var armed = (state.pendingQuickKey === rec.key);
-      html += '<div class="login-recent-item has-delete' + (armed ? ' armed' : '') + '">';
-      html += '<div class="login-recent-row-enter" onclick="loginAsRecentUser(\'' + safeKey + '\')">';
-      html += '<div class="login-recent-name">' + escapeHtml(rec.name) + '</div>';
-      html += '<div class="login-recent-empid">' + escapeHtml(t('login_empid_ph')) + ' ' + escapeHtml(rec.empId) + '</div>';
-      html += '</div>';
-      html += '<button class="login-recent-delete" onclick="event.stopPropagation();confirmRemoveRecent(\'' + safeKey + '\')" title="' + escapeHtml(t('delete_btn')) + '">🗑</button>';
-      html += '</div>';
-    }
-    html += '<div class="login-recent-manage"><a href="javascript:void(0)" onclick="state.currentPage=\'accountSwitcher\';render();">⚙ ' + (en ? 'Manage accounts' : '管理账号') + ' →</a></div>';
-    html += '</div>';
-  }
+  // 2026-12-09：撤掉「最近账号 / 管理账号」列表。一台设备默认一个账号，
+  // 换人必须走完整登录（工号 + 访问码 + PIN），不能再从列表一键切进别人账号。
   return html;
 }
 
@@ -11559,6 +11572,16 @@ function renderHome() {
   html += '<span class="profile-bar-btns">';
   html += '<button class="logout-btn" onclick="navigate(\'profile\')">✏️ ' + t('profile_btn') + '</button>';
   html += '<button class="logout-btn" onclick="doLogout()">' + t('logout') + '</button>';
+  // 2026-12-09：撤掉「切换账号」入口。一台设备默认一个账号，换人走完整登录
+  // （工号 + 访问码 + PIN）；只有管理端白名单账号才多一颗低调的「管理端」按钮。
+  // 唯一出口 isManagerAccount()，普通学员页面不出现任何管理入口。
+  try {
+    if (isManagerAccount(getProfileEmpNo())) {
+      html += '<button class="logout-btn" onclick="navigate(\'adminLogin\')" title="'
+        + (state.lang === 'en' ? 'Admin panel' : '管理后台') + '">🔐 '
+        + (state.lang === 'en' ? 'Admin' : '管理端') + '</button>';
+    }
+  } catch (eMgrBtn) {}
   html += '</span>';
   html += '</div>';
   
@@ -32823,6 +32846,69 @@ function adminBrowseAccountRemove(emp) {
   });
 }
 
+// ===== 管理端账号白名单面板（2026-12-09）=====
+// 只存工号在 admin_state.managerEmps；这些账号登录学员端后，首页才显示「管理端」按钮。
+// 普通学员没有任何管理入口；管理端登录页链接照常保留（凭管理密码进入，两条路互不依赖）。
+function adminManagerPanelHtml(en) {
+  if (!adminState.managerPanel) return '';
+  var cfg = loadManagerAccounts(), ids = cfg.ids || [];
+  var h = '<div class="q-card" style="margin-top:10px;">';
+  h += '<b>🔐 ' + (en ? 'Accounts with admin entry' : '显示管理端入口的账号') + '</b>';
+  h += '<div class="sync-note" style="font-size:12px;margin:6px 0 8px;">' + (en
+    ? 'Only these IDs see an "Admin" button on the student home page. Everyone else has no admin entry. The sign-in page admin link stays available to anyone with the admin password.'
+    : '只有这些工号登录学员端时，首页才显示「管理端」按钮；其他账号看不到任何管理入口。登录页的「管理后台」链接照常保留，输对管理密码仍可进入。') + '</div>';
+  h += '<div class="login-error" id="maMsg" style="min-height:0;"></div>';
+  if (!ids.length) h += '<div class="sync-note">' + (en ? 'None yet — nobody sees the home-page admin button.' : '还没有设置——目前没有账号在首页看到管理端按钮。') + '</div>';
+  for (var i = 0; i < ids.length; i++) {
+    var e = normEmpNo(ids[i]);
+    if (!e) continue;
+    h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0;">'
+      + '<span style="font-family:monospace;">' + escapeHtml(e) + '</span>'
+      + '<button class="st-btn" style="color:#c0392b;" onclick="adminManagerRemove(\'' + jsKey(e) + '\')">' + (en ? 'Remove' : '移除') + '</button>'
+      + '</div>';
+  }
+  h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">';
+  h += '<input id="maEmp" type="number" placeholder="' + (en ? 'Employee ID' : '工号') + '" style="width:160px;padding:8px 10px;border:1px solid var(--a-line);border-radius:8px;font-size:13px;">';
+  h += '<button class="admin-mini-btn" onclick="adminManagerSave()">➕ ' + (en ? 'Add' : '添加') + '</button>';
+  h += '</div></div>';
+  return h;
+}
+function adminManagerMsg(t) { var el = document.getElementById('maMsg'); if (el) el.textContent = t; }
+function adminPublishManagerAccounts(cfg) {
+  if (!SB_ON) return Promise.resolve(false);
+  var payload = { ver: cfg.ver || Date.now(), ids: cfg.ids || [] };
+  return sbMergeAdminState({ managerEmps: payload }).then(function () {
+    saveManagerAccounts(payload);
+    return true;
+  }, function () { return false; });
+}
+function adminManagerSave() {
+  var en = state.lang === 'en';
+  var emp = normEmpNo((document.getElementById('maEmp') || {}).value || '');
+  if (!emp) { adminManagerMsg(en ? 'Employee ID is required.' : '请填写工号。'); return; }
+  if (isManagerAccount(emp)) { adminManagerMsg(en ? 'Already on the list.' : '这个工号已经在清单里。'); return; }
+  var cfg = loadManagerAccounts();
+  var ids = (cfg.ids || []).slice(); ids.push(emp);
+  var next = { ver: Math.max(Date.now(), (cfg.ver || 0) + 1), ids: ids };
+  adminManagerMsg(en ? 'Saving…' : '正在保存…');
+  adminPublishManagerAccounts(next).then(function (ok) {
+    if (!ok) { adminManagerMsg(en ? 'Cloud write failed. Please retry.' : '云端写入失败，请再点一次添加。'); return; }
+    adminManagerMsg(''); render();
+  });
+}
+function adminManagerRemove(emp) {
+  var en = state.lang === 'en';
+  var e = normEmpNo(emp);
+  if (!e || !isManagerAccount(e)) return;
+  var cfg = loadManagerAccounts(), ids = [];
+  for (var i = 0; i < (cfg.ids || []).length; i++) { var x = normEmpNo(cfg.ids[i]); if (x && x !== e) ids.push(x); }
+  var next = { ver: Math.max(Date.now(), (cfg.ver || 0) + 1), ids: ids };
+  adminPublishManagerAccounts(next).then(function (ok) {
+    if (!ok) { adminManagerMsg(en ? 'Cloud write failed, please retry.' : '云端写入失败，请重试。'); return; }
+    render();
+  });
+}
+
 function renderAdminStudents() {
   if (!adminState.authenticated) return renderAdminLogin();
   var en = state.lang === 'en';
@@ -33101,9 +33187,11 @@ function adminUnifiedRosterHtml(statusLine, en) {
   html += adminRosterDeptSelectHtml(deptOpts, deptFilt, 'flex:0 0 auto;max-width:220px;padding:9px 10px;font-size:13px;border:1px solid var(--a-line2);border-radius:8px;background:#fff;', '');
   html += '<button class="admin-mini-btn" onclick="adminRosterFilterReset()" title="' + (en ? 'Clear department / level / search, keep the current category' : '撤销部门、级别与搜索筛选，保留当前类目') + '">↺ ' + (en ? 'Reset filters' : '重置筛选') + '</button>';
   html += '<button class="admin-mini-btn" onclick="adminState.browsePanel=!adminState.browsePanel;render()" title="' + (en ? 'Manage browse-only accounts' : '管理不上榜的浏览账号') + '">👁 ' + (en ? 'Browse accounts' : '浏览账号') + '</button>';
+  html += '<button class="admin-mini-btn" onclick="adminState.managerPanel=!adminState.managerPanel;render()" title="' + (en ? 'Manage accounts with admin entry' : '管理首页显示管理端入口的账号') + '">🔐 ' + (en ? 'Admin entries' : '管理端账号') + '</button>';
   html += '<span class="st-count">📋 ' + (nr.ver ? (all.length) : 0) + (en ? ' IDs' : ' 个工号') + '</span>';
   html += '</div>';
   html += adminBrowsePanelHtml(en);
+  html += adminManagerPanelHtml(en);
   html += '<div class="tab-bar" style="margin-top:8px;">';
   var chips = [
     ['all', (en ? 'All' : '全部')],
