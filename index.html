@@ -204,6 +204,10 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .exam-timer.urgent { animation: timerBlink 1s infinite; }
 @keyframes timerBlink { 50% { opacity: 0.3; } }
 .exam-score { font-size:14px; color:var(--text-light); }
+/* 产品知识模拟考试倒计时：与答题赛圆环同一位置（吸顶 banner 右下角），小字不抢眼 */
+.exam-corner-timer { position:absolute; right:10px; bottom:20px; padding:3px 7px; border-radius:12px; background:rgba(255,255,255,.82); color:#000; font-size:11px; font-weight:600; line-height:1.2; pointer-events:none; font-variant-numeric:tabular-nums; }
+.exam-corner-timer.urgent { color:var(--danger); animation:timerBlink 1s infinite; }
+.app-header.exam-play-hdr .subtitle { padding:0 72px; }
 
 /* ===== 板块选择指引：金线小节标。金色竖条缓慢呼吸（2.4s 一循环），
    醒目但不刺眼；整行是「竖条 + 标题 + 淡出细线」，与页面的卡片语言一致 ===== */
@@ -324,6 +328,8 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .result-card .score-circle { width:120px; height:120px; border-radius:50%; margin:0 auto 16px; display:flex; align-items:center; justify-content:center; font-size:36px; font-weight:700; border:4px solid; }
 .result-card .score-circle.pass { border-color:var(--success); color:var(--success); }
 .result-card .score-circle.fail { border-color:var(--danger); color:var(--danger); }
+/* 产品知识模拟考试只报分数：不借绿/红暗示通过与否，统一品牌蓝+黑 */
+.result-card .score-circle.score-only { border-color:#C7DDF3; color:#000; }
 .result-card h2 { font-size:22px; margin-bottom:8px; }
 .result-card .stats { display:flex; justify-content:center; gap:20px; margin:16px 0; }
 .result-card .stat { text-align:center; }
@@ -5837,6 +5843,7 @@ var I18N = {
   result_fail: {cn:'继续加油！', en:'Keep trying!'},
   result_score_unit: {cn:'分', en:' pts'},
   result_fulcrum: {cn:'满分 {full} 分（及格 {pass} 分）', en:'Out of {full} pts (passing {pass})'},
+  result_total_score: {cn:'总分 {n} 分', en:'Total score: {n} pts'},
   result_correct: {cn:'答对', en:'Correct'},
   result_wrong: {cn:'答错', en:'Wrong'},
   result_unanswered: {cn:'未答', en:'Unanswered'},
@@ -6201,7 +6208,7 @@ var I18N = {
   race_cal_week: {cn:'一二三四五六日', en:'M T W T F S S'},
   race_board_days: {cn:'📅 打卡天数', en:'📅 Check-in days'},
   race_board_newcomer: {cn:'🆕 新人榜', en:'🆕 New Joiners'},
-  race_board_newcomer_hint: {cn:'统计范围：入职 {d} 天内的新人 · 本届 · 全部板块总榜成绩。单人不重复出现，排序口径与总榜一致；新人照常参加其他榜单。', en:'Scope: New joiners within {d} days of hire · this round · overall scoreboard across all modules. Each person appears once, ranked exactly as on the overall board; new joiners also appear on all other boards.'},
+  race_board_newcomer_hint: {cn:'统计范围：入职 {d} 天内的新人 · 本届 · 全部板块总榜成绩。', en:'Scope: New joiners within {d} days of hire · this round · overall scoreboard across all modules.'},
   race_board_days_hint_period: {cn:'统计范围：本届赛事全体参赛绅士淑女的打卡天数。单日多次答题仅计一日，榜单依打卡天数排序；天数相同时，则比对累计挑战总次数。', en:'Scope: Check-in days of all participating Ladies and Gentlemen for the current contest. Multiple attempts on the same day count as one day only. Ranking is determined by total check-in days; total quiz attempts serve as the tiebreaker.'},
   race_board_days_hint_dept: {cn:'统计范围：本届赛事各部门参赛人员的打卡天数合计。单日多次答题仅计一日。', en:'Scope: The sum of check-in days of each department\u2019s participants in the current contest. Multiple attempts on the same day count as one day only.'},
   race_board_days_hint_dept_avg: {cn:'统计范围：本届赛事各部门参赛人员的打卡天数，按部门人均天数排序（部门打卡总天数 \u00f7 参赛人数）。单日多次答题仅计一日。', en:'Scope: Check-in days of each department\u2019s participants in the current contest, ranked by average per participant (total check-in days \u00f7 participants). Multiple attempts on the same day count as one day only.'},
@@ -8723,9 +8730,20 @@ function hireDateFromParts(y, mo, d) {
 function normHireDate(v, mode) {
   var s = String(v == null ? '' : v).replace(/\u00a0/g, ' ').trim();
   if (!s) return '';
-  var m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?$/);
+  // Excel 读出的日期常带时间（2026-09-10 0:00 / T00:00:00），只留日期部分。
+  s = s.replace(/[ T]\d{1,2}:\d{1,2}(?::\d{1,2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/, '').trim();
+  var m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?\.?$/);
   if (m) return hireDateFromParts(m[1], m[2], m[3]);
-  if (mode === 'serial' && (m = s.match(/^(\d{4,6})(?:\.0+)?$/))) {
+  // 英文月名：10-Sep-2026 / Sep 10, 2026（外企 HR 表常见）。
+  var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  if ((m = s.match(/^(\d{1,2})[-/. ]([A-Za-z]{3,9})[-/. ]+(\d{4})$/))) {
+    var mo1 = MON[m[2].toLowerCase()]; if (mo1) return hireDateFromParts(m[3], mo1, m[1]);
+  }
+  if ((m = s.match(/^([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/))) {
+    var mo2 = MON[m[1].toLowerCase()]; if (mo2) return hireDateFromParts(m[3], mo2, m[2]);
+  }
+  // Excel 序列号带小数时间（46235.4375）也要认，只取整数部分当天。
+  if (mode === 'serial' && (m = s.match(/^(\d{4,6})(?:\.(\d+))?$/))) {
     var n = parseInt(m[1], 10);
     if (n < 30000 || n > 60000) return '';
     var dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
@@ -8751,7 +8769,7 @@ function rosterHeaderCols(hdr) {
     //    Section / English Name 英文名 / Chinese Name 中文名 / ENO 工号 / Date Joined 入职日期。
     //    「Section」「ENO」「Date Joined」此前不认识，导致 211 人的三级部门整列丢失，
     //    父级部门被整块归入一个计分单位（FD+DM 多算、Laundry/PBX/Pastry 漏算）。
-    if (c.hire < 0 && /^(入职日期|入职时间|入职日|入司日期|hire ?date|join(?:ing)? ?date|date ?joined|joined ?date|start ?date|onboard(?:ing)? ?date)/i.test(s)) c.hire = i;
+    if (c.hire < 0 && /^(入职日期|入职时间|入职日|入司日期|受雇日期|入职|入司|hire ?date|date ?of ?hire|hired|join(?:ing|ed)? ?date|date ?joined|joined ?date|joined ?on|start ?date|onboard(?:ing)? ?date|entry ?date|seniority)/i.test(s)) c.hire = i;
     else if (c.div < 0 && /^(一级部门|大部门|division(?:\s?cn)?)/i.test(s)) c.div = i;
     else if (c.dept < 0 && /^(二级部门|部门|department(?:\s?cn)?)/i.test(s)) c.dept = i;
     else if (c.sub < 0 && /^(三级部门|末级部门|三级|小组|分组|section(?:\s?cn)?|sub.?dept|unit)/i.test(s)) c.sub = i;
@@ -8777,7 +8795,7 @@ function parseRosterGrid(grid) {
     var joined = cells.join(' ').toLowerCase(), hasDigit = false;
     for (var c2 = 0; c2 < cells.length; c2++) if (/[0-9]/.test(cells[c2])) { hasDigit = true; break; }
     // 表头行：没有数字，且首格就是表头词（含新加的一级/二级/三级部门）。
-    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|一级部门|二级部门|三级部门|大部门|部门|入职日期|入职时间|入职日|emp|eno|employee|name|chinese|english|level|grade|division|department|section|sub.?dept|unit|date|hire|id|no\.)/i.test(cells[0])) continue;
+    if (!hasDigit && /^(工号|员工编号|员工号|中文名|英文名|姓名|序号|级别|职级|一级部门|二级部门|三级部门|大部门|部门|入职日期|入职时间|入职日|入职|入司|受雇日期|emp|eno|employee|name|chinese|english|level|grade|division|department|section|sub.?dept|unit|date|hire|hired|joined|entry|seniority|id|no\.)/i.test(cells[0])) continue;
     var emp = '', cn = '', en = '', lv = '', hire = '', div = '', dept = '', sub = '';
     for (var c3 = 0; c3 < cells.length; c3++) {
       var t = cells[c3], ci = cellIdx[c3];
@@ -22795,7 +22813,14 @@ function renderQuestion() {
   var progressPct = Math.round((idx + 1) / total * 100);
   var modeText = isExamMode() ? (state.currentMode === 'formal' ? t('mode_formal') : t('mode_exam')) : (state.currentMode === 'wrong' ? t('mode_wrong') : (state.currentMode === 'review' ? t('mode_review') : t('mode_practice')));
   
-  var html = renderAppHeader({ title: escapeHtml(currentSectionTitle()), subtitle: modeText+' · '+(idx+1)+'/'+total, avatar: false });
+  var examClockTop = examScoreOnlyMode();
+  var html = renderAppHeader({
+    title: escapeHtml(currentSectionTitle()),
+    subtitle: modeText+' · '+(idx+1)+'/'+total,
+    avatar: false,
+    extraClass: examClockTop ? 'exam-play-hdr' : '',
+    cornerHtml: examClockTop ? examCornerTimerHtml() : ''
+  });
   html += '<div class="page">';
   
   html += '<div class="progress-bar"><div class="progress-fill" style="width:'+progressPct+'%"></div></div>';
@@ -22817,10 +22842,13 @@ function renderQuestion() {
     var mins = Math.floor(remaining / 60);
     var secs = remaining % 60;
     html += '<div class="exam-info">';
-    html += '<span class="exam-timer'+(remaining <= 60 ? ' urgent' : '')+'" id="examTimer">⏱ '+t('exam_timer_left')+' '+String(mins).padStart(2,'0')+':'+String(secs).padStart(2,'0')+'</span>';
+    // 产品知识模拟考试：计时器已移到 banner 右下角，顶部只留「已答 N」
+    if (!examClockTop) {
+      html += '<span class="exam-timer'+(remaining <= 60 ? ' urgent' : '')+'" id="examTimer">⏱ '+t('exam_timer_left')+' '+String(mins).padStart(2,'0')+':'+String(secs).padStart(2,'0')+'</span>';
+    }
     html += '<span class="exam-score">'+t('answered')+' '+Object.keys(state.examAnswers).length+'/'+total+'</span>';
     html += '</div>';
-    html += '<div class="fill-hint" style="text-align:center;margin:-8px 0 14px;">🚫 '+t('exam_no_switch')+'</div>';
+    html += '<div class="fill-hint" style="text-align:center;margin:'+(examClockTop?'0 0 14px':'-8px 0 14px')+';">🚫 '+t('exam_no_switch')+'</div>';
   }
   
   html += '<div class="q-card">';
@@ -25240,6 +25268,7 @@ function renderExamResult() {
       score: percent, total: total, correct: correct, wrong: wrong, unanswered: unanswered,
       ppq: grading.ppq, ppBlank: grading.ppBlank, passAt: grading.pass,
       scoreAbs: scoreAbs, full: fullScore, passed: passed,
+      scoreOnly: examScoreOnlyMode(),   // 产品知识模拟考试只报分数，回放页沿用同一口径
       ptsByQ: ptsByQ,
       earnedByQ: earnedByQ,
       reason: state.examEndReason || '',
@@ -25304,11 +25333,19 @@ function renderExamResult() {
   else if (divLabel) html += '<span>🏢 ' + escapeHtml(divLabel) + '</span>';
   html += '</div></div>';
   // Score circle + pass/fail line (uses the absolute score configured by the admin).
-  html += '<div class="score-circle '+(passed?'pass':'fail')+'">'+scoreAbs+(en?' pts':t('result_score_unit'))+'</div>';
+  // 2026-12-09：产品知识模拟考试只报分数——不写通过/未通过、不写及格线，颜色也不用绿红。
+  var scoreOnly = examScoreOnlyMode();
+  html += '<div class="score-circle '+(scoreOnly?'score-only':(passed?'pass':'fail'))+'">'+scoreAbs+(en?' pts':t('result_score_unit'))+'</div>';
   html += '<h2>'+t('result_greet').replace('{name}', escapeHtml(dispName)).replace('{score}', scoreAbs)+'</h2>';
-  html += '<div class="result-passfail">'+(passed ? '🎉 '+t('result_pass') : '😔 '+t('result_fail'))+'</div>';
+  if (!scoreOnly) {
+    html += '<div class="result-passfail">'+(passed ? '🎉 '+t('result_pass') : '😔 '+t('result_fail'))+'</div>';
+  }
   if (fullScore) {
-    html += '<div class="result-fulcrum">'+(en?'Out of {full} pts (passing {pass})':'满分 {full} 分（及格 {pass} 分）').replace('{full}', fullScore).replace('{pass}', grading.pass)+'</div>';
+    if (scoreOnly) {
+      html += '<div class="result-fulcrum">'+escapeHtml(t('result_total_score').replace('{n}', fullScore))+'</div>';
+    } else {
+      html += '<div class="result-fulcrum">'+(en?'Out of {full} pts (passing {pass})':'满分 {full} 分（及格 {pass} 分）').replace('{full}', fullScore).replace('{pass}', grading.pass)+'</div>';
+    }
   }
   html += '<div class="stats">';
   html += '<div class="stat"><div class="num" style="color:var(--success)">'+correct+'</div><div class="label">'+t('result_correct')+'</div></div>';
@@ -26061,6 +26098,22 @@ function endExamAutomatically(reason) {
 function isExamMode() {
   return state.currentMode === 'exam' || state.currentMode === 'formal';
 }
+// 产品知识模块的模拟考试只报分数，不显示「通过 / 及格」判定（2026-12-09 用户定稿）。
+// 正式考试（formal）、21 天与优质服务三步骤的模拟考试均保持原有成绩单口径。
+function examScoreOnlyMode() {
+  return state.currentBank === 'manual' && state.currentMode === 'exam';
+}
+// 产品知识模拟考试倒计时：挂吸顶 banner 右下角（与答题赛 60 秒圆环同一位置）。
+// 仍是 id=examTimer，沿用原计时器的更新逻辑；data-corner 只用来区分样式类名。
+function examCornerTimerHtml() {
+  if (!examScoreOnlyMode()) return '';
+  var elapsed = state.examStartTime ? Math.floor((Date.now() - state.examStartTime) / 1000) : 0;
+  var remaining = Math.max(0, (state.examDuration || 0) - elapsed);
+  var mins = Math.floor(remaining / 60);
+  var secs = remaining % 60;
+  return '<div class="exam-corner-timer' + (remaining <= 60 ? ' urgent' : '') + '" id="examTimer" data-corner="1" title="' + escapeHtml(t('exam_timer_left')) + '">'
+    + '⏱ ' + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0') + '</div>';
+}
 // ---- per-question time tracking ----
 // The current question's display timestamp is (re)armed lazily at render time;
 // it is banked into state.questionTimes[idx] whenever the student leaves the
@@ -26131,8 +26184,9 @@ function startFormalExam(paperKey, opts) {
     if (timerEl) {
       var mins = Math.floor(remaining / 60);
       var secs = remaining % 60;
-      timerEl.textContent = '⏱ ' + t('exam_timer_left') + ' ' + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
-      timerEl.className = 'exam-timer' + (remaining <= 60 ? ' urgent' : '');
+      var isCorner = timerEl.getAttribute('data-corner') === '1';
+      timerEl.textContent = '⏱ ' + (isCorner ? '' : t('exam_timer_left') + ' ') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
+      timerEl.className = (isCorner ? 'exam-corner-timer' : 'exam-timer') + (remaining <= 60 ? ' urgent' : '');
     }
     if (remaining <= 0) { endExamAutomatically('timeout'); return; }
   }, 1000);
@@ -26180,8 +26234,9 @@ function startExam(bank, customCount) {
     if (timerEl) {
       var mins = Math.floor(remaining / 60);
       var secs = remaining % 60;
-      timerEl.textContent = '⏱ ' + t('exam_timer_left') + ' ' + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
-      timerEl.className = 'exam-timer' + (remaining <= 60 ? ' urgent' : '');
+      var isCorner = timerEl.getAttribute('data-corner') === '1';
+      timerEl.textContent = '⏱ ' + (isCorner ? '' : t('exam_timer_left') + ' ') + String(mins).padStart(2,'0') + ':' + String(secs).padStart(2,'0');
+      timerEl.className = (isCorner ? 'exam-corner-timer' : 'exam-timer') + (remaining <= 60 ? ' urgent' : '');
     }
     if (remaining <= 0) { endExamAutomatically('timeout'); return; }
   }, 1000);
@@ -26430,9 +26485,14 @@ function renderExamReplay() {
   if (deptLabel) html += '<span>🏢 ' + escapeHtml(deptLabel) + '</span>';
   else if (divLabel) html += '<span>🏢 ' + escapeHtml(divLabel) + '</span>';
   html += '</div></div>';
-  html += '<div class="score-circle ' + (passed ? 'pass' : 'fail') + '">' + scoreAbs + (en ? ' pts' : t('result_score_unit')) + '</div>';
-  html += '<div class="result-passfail">' + (passed ? '🎉 ' + t('result_pass') : '😔 ' + t('result_fail')) + '</div>';
-  html += '<div class="result-fulcrum">' + (en ? 'Out of {full} pts (passing {pass})' : '满分 {full} 分（及格 {pass} 分）').replace('{full}', fullScore).replace('{pass}', passAt) + '</div>';
+  var scoreOnly = !!snap.scoreOnly;   // 与成绩单同一口径：产品知识模拟考试只报分数
+  html += '<div class="score-circle ' + (scoreOnly ? 'score-only' : (passed ? 'pass' : 'fail')) + '">' + scoreAbs + (en ? ' pts' : t('result_score_unit')) + '</div>';
+  if (!scoreOnly) {
+    html += '<div class="result-passfail">' + (passed ? '🎉 ' + t('result_pass') : '😔 ' + t('result_fail')) + '</div>';
+  }
+  html += '<div class="result-fulcrum">' + (scoreOnly
+    ? escapeHtml(t('result_total_score').replace('{n}', fullScore))
+    : (en ? 'Out of {full} pts (passing {pass})' : '满分 {full} 分（及格 {pass} 分）').replace('{full}', fullScore).replace('{pass}', passAt)) + '</div>';
   html += '<div class="stats">';
   html += '<div class="stat"><div class="num" style="color:var(--success)">' + correct + '</div><div class="label">' + t('result_correct') + '</div></div>';
   html += '<div class="stat"><div class="num" style="color:var(--danger)">' + (snap.wrong || 0) + '</div><div class="label">' + t('result_wrong') + '</div></div>';
@@ -29497,8 +29557,12 @@ function adminRosterRefresh() {
 function adminRosterPendingHtml(p) {
   var en = state.lang === 'en';
   var d = p.diff || { added: [], removed: [], renamed: [], lvChanged: [], hireChanged: [] };
-  var total = 0, named = 0, reserved = 0;
-  for (var k in p.rows) { total++; if (p.rows[k].cn || p.rows[k].en) named++; else reserved++; }
+  var total = 0, named = 0, reserved = 0, hireTotal = 0;
+  for (var k in p.rows) {
+    total++;
+    if (p.rows[k].cn || p.rows[k].en) named++; else reserved++;
+    if (normHireDate(p.rows[k].hire)) hireTotal++;
+  }
   var html = '';
   html += '<div class="q-card" style="margin-top:12px;border:1.5px solid #bcd3f5;background:#f7fbff;">';
   html += '<div class="profile-form">';
@@ -29512,10 +29576,17 @@ function adminRosterPendingHtml(p) {
     ['−' + d.removed.length, en ? 'Removed' : '移除'],
     [d.renamed.length, en ? 'Renamed' : '改名'],
     [(d.lvChanged || []).length, en ? 'Level changed' : '级别变更'],
-    [(d.hireChanged || []).length, en ? 'Hire dates changed' : '入职日期变更']
+    [(d.hireChanged || []).length, en ? 'Hire dates changed' : '入职日期变更'],
+    [hireTotal + ' / ' + total, en ? 'Hire dates found' : '识别到入职日期']
   ];
   for (var c = 0; c < cells.length; c++) {
     html += '<div class="stat-card"><div class="num" style="font-size:16px;">' + cells[c][0] + '</div><div class="label">' + cells[c][1] + '</div></div>';
+  }
+  // 日期列整列没认出来时，别让管理员发布完才发现新人榜是空的。
+  if (total > 0 && hireTotal === 0) {
+    html += '<div class="sync-note" style="font-size:11.5px;color:#9a6b00;">⚠️ ' + (en
+      ? 'No hire dates recognised. Check the date column (accepted: 2026-09-10 / 2026/9/10 / 2026年9月10日 / Excel date) before publishing.'
+      : '没有识别到任何入职日期。发布前请检查日期列（支持 2026-09-10 / 2026/9/10 / 2026年9月10日 / Excel 日期格式）。') + '</div>';
   }
   html += '</div>';
 
