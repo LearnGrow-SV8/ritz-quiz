@@ -131,6 +131,7 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 /* 产品知识模拟考试：已答 N 收进题目卡片头部右侧，不独占一行 */
 .q-header-right { display:inline-flex; align-items:center; gap:8px; }
 .q-answered { font-size:11px; color:var(--text-light); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.practice-round-done { background:var(--primary-soft); border:1px solid var(--primary-light); border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:12px; color:var(--text); }
 .q-type-badge.single { background:var(--primary-soft); color:var(--primary); }
 .q-type-badge.fill { background:#fff3e0; color:#e65100; }
 .q-type-badge.multiple { background:#fce4ec; color:#c62828; }
@@ -5800,6 +5801,8 @@ var I18N = {
   formal_pending_hint: {cn:'考试尚未开始，将于', en:'Not started yet — opens at'},
   pffix_applied: {cn:'✅ 您的账号信息（工号/姓名/部门）已由管理员更新', en:'✅ Your profile (ID / name / department) was updated by the admin'},
   practice_done: {cn:'已练', en:'Done'},
+  practice_round_done: {cn:'已完成一轮', en:'Round done'},
+  practice_next_round: {cn:'下一轮从 0/{n} 开始', en:'Next round starts at 0/{n}'},
   random30: {cn:'随机30题', en:'Random 30'},
   random10: {cn:'随机10题', en:'Random 10'},
   randomN: {cn:'随机{n}题', en:'Random {n}'},
@@ -11688,10 +11691,25 @@ function bankPracticeQuestions(bank) {
   if (bankPickIsRace(bank)) return racePracticeQuestionsOf(state.currentRaceSec);
   return getBankQuestions(bank, state.currentSection);
 }
-// 顺序练习进度的隔离键：按答题题库每个板块单独记，不与按部门的 manual 桶互相覆盖
+// 顺序练习进度的隔离键：按答题题库每个板块单独记，按部门也每个部门单独记。
+// 错题桶仍走 bankStateKey（manual，不隔离），只有练习进度分桶（2026-12-09）。
 function bankPracticeSkey(bank) {
   if (bankPickIsRace(bank)) return 'manual@race:' + (state.currentRaceSec || 'all');
+  var b = bank || state.currentBank;
+  if (b === 'manual' && state.currentSection && state.currentSection !== 'all') {
+    return 'manual@section:' + state.currentSection;
+  }
   return bankStateKey(bank);
+}
+// 顺序练习进度 X/Y 唯一出口：题库页卡片 / 统计卡 / 筛选条 / 答题页共用同一口径。
+// done 是已提交题数，total 是当前筛选项题数；满一轮 complete=true（题库页给完成标记）。
+function bankPracticeProgressOf(bank, total) {
+  var b = bank || state.currentBank;
+  var sk = bankPracticeSkey(b);
+  var t0 = Math.max(0, Number(total) || 0);
+  var done = Math.max(0, Number(state.practiceProgress[sk]) || 0);
+  if (t0 && done > t0) done = t0;
+  return { sk: sk, done: done, total: t0, complete: !!(t0 > 0 && done >= t0) };
 }
 // 模拟考试抽题数：自设优先；否则答题题库沿用管理端全局默认，部门沿用该部门配置
 function bankExamCount(bank, customCount) {
@@ -22750,24 +22768,28 @@ function renderBank(bank) {
   var bankDesc = getBankDesc(bank);
   var questions = getPaperArray(bank);
   var skey = bankStateKey(bank);          // 错题桶：答题赛/按答题题库练习都落 manual，不隔离
-  var pkey = bankPracticeSkey(bank);      // 进度键：按答题题库按板块隔离
   var pickQuestions = bankPracticeQuestions(bank);
   if (bankPickIsRace(bank)) questions = pickQuestions;
   var isKitchen = isPaperBank(bank) && state.currentPaper === 'kitchen';
   var kitchenEmpty = isKitchen && questions.length === 0;
   var wrongCount = 0;
   if (state.wrongAnswers[skey]) wrongCount = Object.keys(state.wrongAnswers[skey]).length;
-  var progress = state.practiceProgress[pkey] || 0;
+  var sectionCount = bankPickIsRace(bank) ? pickQuestions.length : getBankQuestions(bank, state.currentSection).length;
+  var pg = bankPracticeProgressOf(bank, sectionCount);
 
   var paperTag = isPaperBank(bank) ? '<span class="paper-tag '+(isKitchen?'kitchen':'all')+'">'+(isKitchen?t('paper_kitchen_tag'):t('paper_all_tag'))+'</span>' : '';
   var html = renderAppHeader({ title: bankIcon+' '+bankName, subtitle: paperTag+bankDesc+' · '+questions.length+t('questions_unit') });
   html += '<div class="page">';
   
   html += '<div class="stats-summary inline3">';
-  html += '<div class="stat-card"><div class="num">'+questions.length+'</div><div class="label">'+t('stat_total')+'</div></div>';
-  html += '<div class="stat-card"><div class="num">'+progress+'</div><div class="label">'+t('stat_practiced')+'</div></div>';
+  html += '<div class="stat-card"><div class="num">'+sectionCount+'</div><div class="label">'+t('stat_total')+'</div></div>';
+  html += '<div class="stat-card"><div class="num" style="font-size:17px;">'+pg.done+'/'+pg.total+'</div><div class="label">'+t('stat_practiced')+'</div></div>';
   html += '<div class="stat-card"><div class="num" style="color:var(--danger)">'+wrongCount+'</div><div class="label">'+t('stat_wrong')+'</div></div>';
   html += '</div>';
+  // 完成一轮的标记：进度已满，下一轮从 0/Y 开始（纯文字，不用进度条）
+  if (pg.complete) {
+    html += '<div class="practice-round-done">✓ '+t('practice_round_done')+' · '+t('practice_next_round').replace('{n}', pg.total)+'</div>';
+  }
   
   if (bank === 'manual') {
     // 2026-12-09：先选「按部门 / 按答题题库」，再联动出对应题库的下拉 —— 不同时摆两个下拉框。
@@ -22783,7 +22805,7 @@ function renderBank(bank) {
       var rdisp = raceSecIcon(rcur)+' '+raceSecName(rcur);
       var rcnt = racePracticeQuestionsOf(rcur).length;
       html += '<h4>⏱ '+t('bank_pick_race')+'</h4>';
-      html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(rdisp)+' ('+rcnt+')</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
+      html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(rdisp)+' ('+rcnt+') · '+pg.done+'/'+pg.total+'</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
       if (state.secSelOpen) {
         html += '<div class="rv-flt-panel sec-sel-panel">';
         for (var ri=0; ri<RACE_SECTIONS.length; ri++) {
@@ -22802,7 +22824,7 @@ function renderBank(bank) {
       }
       var curCnt = getBankQuestions(bank, state.currentSection).length;
       html += '<h4>📂 '+t('section_filter')+'</h4>';
-      html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(curDisp)+' ('+curCnt+')</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
+      html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(curDisp)+' ('+curCnt+') · '+pg.done+'/'+pg.total+'</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
       if (state.secSelOpen) {
         html += '<div class="rv-flt-panel sec-sel-panel">';
         html += secOptRowHtml('all', t('section_all'), getBankQuestions(bank, 'all').length);
@@ -22830,8 +22852,6 @@ function renderBank(bank) {
     return html;
   }
 
-  var sectionCount = bankPickIsRace(bank) ? pickQuestions.length : getBankQuestions(bank, state.currentSection).length;
-
   // 2026-11-11：题目搜索框直接放在顺序练习/模拟考试上方（21 天、优质服务三步骤、产品知识、
   // 以及后续新增的考试板块全部通用），不用先点「题目搜索」进搜索页。
   // 换题库时清掉上一个库的关键词；同一库返回本页（如从搜索结果作答后返回）保留结果。
@@ -22845,7 +22865,7 @@ function renderBank(bank) {
   html += '</div>';
 
   html += '<div class="menu-grid" id="bankMenuGrid" style="'+(kwVal?'display:none':'')+'">';
-  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+t('practice_done')+' '+progress+'/'+sectionCount+'</div></button>';
+  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+t('practice_done')+' '+pg.done+'/'+pg.total+(pg.complete?' · ✓'+t('practice_round_done'):'')+'</div></button>';
   if (bankPickIsRace(bank)) {
     // 按答题题库：题数直接写在卡片上，− / + 就近调整，点卡片本体即开考（2026-12-09）
     var mockN = bankMockCountOf(bank);
@@ -23010,6 +23030,12 @@ function renderQuestion() {
   if (examClockTop) {
     html += '<span class="q-header-right">'
       + '<span class="q-answered">'+t('answered')+' '+Object.keys(state.examAnswers).length+'/'+total+'</span>'
+      + '<span class="q-type-badge '+q.type+'">'+getTypeText(q.type)+'</span></span>';
+  } else if (state.currentMode === 'practice') {
+    // 顺序练习：题卡头部显示本轮已答 X/Y（纯文字，不恢复渐变进度条），与题库页同一口径
+    var _pq = bankPracticeProgressOf(state.currentBank, total);
+    html += '<span class="q-header-right">'
+      + '<span class="q-answered">'+t('answered')+' '+_pq.done+'/'+_pq.total+'</span>'
       + '<span class="q-type-badge '+q.type+'">'+getTypeText(q.type)+'</span></span>';
   } else {
     html += '<span class="q-type-badge '+q.type+'">'+getTypeText(q.type)+'</span>';
@@ -26165,8 +26191,9 @@ function startPractice(bank) {
 
   var sk = bankPracticeSkey(bank);
   var progress = state.practiceProgress[sk] || 0;
-  var wholePick = bankPickIsRace(bank) ? true : (state.currentSection === 'all');
-  if (wholePick && progress >= rawQuestions.length) {
+  // 2026-12-09：所有筛选项（含按部门选具体部门）都记进度、续练、满一轮归零。
+  // 进度已按筛选项分桶，互不干扰；整卷（21 天 / 三步骤）currentSection 恒为 all，行为不变。
+  if (progress >= rawQuestions.length) {
     state.practiceProgress[sk] = 0;
     progress = 0;
     saveState();
@@ -26175,7 +26202,7 @@ function startPractice(bank) {
   if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
 
   state.questions = prepareQuestions(rawQuestions);
-  state.currentIndex = (wholePick && progress > 0)
+  state.currentIndex = (progress > 0)
     ? Math.min(progress, state.questions.length - 1) : 0;
   state.selectedAnswers = {};
   state.showAnswer = false;
@@ -26541,8 +26568,8 @@ function submitAnswer() {
   if (state.currentMode === 'wrong') studyBump('wrong');
   else if (state.currentMode === 'practice') studyBump('practice');
   
-  var practiceWhole = bankPickIsRace() ? true : (state.currentSection === 'all');
-  if (state.currentMode === 'practice' && practiceWhole) {
+  // 2026-12-09：所有筛选口径的顺序练习都记进度（含按部门选具体部门）
+  if (state.currentMode === 'practice') {
     var sk = bankPracticeSkey();
     state.practiceProgress[sk] = Math.max(
       state.practiceProgress[sk] || 0,
