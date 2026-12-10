@@ -2359,6 +2359,55 @@ function sbGetChannelJson(channel, timeoutMs) {
       return { success: true, data: rows[0].payload, ver: rows[0].ver };
     }, function(e) { sbMarkFail('channel-get:' + channel); throw e; });
 }
+// ===== 2026-12-10 egress 止血（二）：admin_state 轮询先探版本 =====
+// 每台开着页面的设备每 90s 都把 admin_state 整包（实测约 72KB，其中名册 58KB）
+// 拉一遍再丢弃，白天 200+ 台设备会迅速吃光 5GB 免费额度。与 12-09 题库探针同款：
+// 先只取 channel 行的 ver（<100B），没变就整包跳过；改了必拉。
+// 安全约束（与题库探针一致）：
+//   1. 基准只认「成功读到 payload 的 channel ver」，探针观测值绝不写回基准。
+//   2. 探针失败 / 无结果一律走原链路，绝不因探测失败缓存「无更新」。
+//   3. 管理端写入与强制读取路径不改：发布后 ver 必变，学员仍按 90s 周期拿到。
+var ADMIN_STATE_APPLIED_VER_KEY = 'adminStateAppliedVer';
+var sbAdminStateRowVer = 0;
+function sbChannelHeadVer(channel, timeoutMs) {
+  if (!SB_ON) return Promise.reject(new Error('sb off'));
+  var q = 'channels?select=ver&channel=eq.' + encodeURIComponent(channel) + '&limit=1';
+  return sbJson('/rest/v1/' + q, null, timeoutMs || SB_POLL_TIMEOUT_MS, 'sb-channel-head-' + channel)
+    .then(function(rows) {
+      if (!Array.isArray(rows) || !rows.length || !rows[0]) return 0;
+      var v = parseInt(rows[0].ver, 10);
+      if (!isFinite(v) || v <= 0) return 0;
+      sbMarkOk();
+      return v;
+    }, function(e) { sbMarkFail('channel-head-' + channel); throw e; });
+}
+function adminStateAppliedVer() {
+  var v = 0;
+  try { v = parseInt(localStorage.getItem(ADMIN_STATE_APPLIED_VER_KEY) || '0', 10) || 0; } catch (e) {}
+  return v;
+}
+function markAdminStateAppliedVer() {
+  var applied = adminStateAppliedVer();
+  if (sbAdminStateRowVer > applied) {
+    try { localStorage.setItem(ADMIN_STATE_APPLIED_VER_KEY, String(sbAdminStateRowVer)); } catch (e) {}
+  }
+}
+function refreshRosterPolled(timeoutMs) {
+  var applied = adminStateAppliedVer();
+  if (!(applied > 0)) {
+    // 首次安装 / 本机基准丢失 → 原链路，先拿一份完整配置并建立基准。
+    return refreshRoster(timeoutMs).then(function(changed) { markAdminStateAppliedVer(); return changed; });
+  }
+  return sbChannelHeadVer(ROSTER_CHANNEL, 8000).then(function(headVer) {
+    if (!headVer || headVer > applied) {
+      return refreshRoster(timeoutMs).then(function(changed) { markAdminStateAppliedVer(); return changed; });
+    }
+    return false; // 云端没改 → 整包跳过；不缓存探针观测值
+  }, function() {
+    return refreshRoster(timeoutMs).then(function(changed) { markAdminStateAppliedVer(); return changed; });
+  });
+}
+
 // The whole-bank snapshot read used at boot. Supabase first; the legacy
 // EdgeOne endpoint stays as a fallback for as long as its token lives.
 // Uses its OWN timeouts on purpose: this runs synchronously from the boot IIFE
@@ -4450,6 +4499,15 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     if (cached && cached.ver && cached.t !== 'bankreset') applyBankOverride(cached);
   } catch (e) {}
   function check() {
+    // 2026-12-10 egress 降速：页面不可见（锁屏 / 切后台 / 别的标签页）时只保留
+    // 必要的补发队列，不拉题库 / admin_state / 黑名单等整包；回到前台由下方
+    // visibilitychange / focus 立即补一次完整检查，功能不丢、只是晚几秒。
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      try { flushPendingExamPublish(); } catch (eH1) {}
+      try { flushPendingBankPublish(); } catch (eH2) {}
+      try { flushPendingOps().catch(function(){}); } catch (eH3) {}
+      return;
+    }
     // Stage-5.1: the bank topic now carries >1 MB of JSON-lines (every chunk
     // of every version inside ntfy's 12 h window). On a slow phone link 12 s
     // can be too tight, and a timed-out poll silently leaves the student on
@@ -4486,7 +4544,7 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     // 有效工号名单：拉到最新名单后，若本机已登录账号的工号已不在名单内（离职），
     // 立即退出登录。名单为空 / 拉不到时不动作（fail-open）。
     try {
-      refreshRoster().then(function () { try { enforceRosterSession(); } catch (e4) {} });
+      refreshRosterPolled().then(function () { try { enforceRosterSession(); } catch (e4) {} });
     } catch (e5) {}
     // Stage 8: trim the transport log once a day (ntfy used to prune itself
     // after 12 h; Postgres has to be told). Durable records live in
@@ -4507,11 +4565,17 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     lastCheck = now;
     oldCheck();
   };
+  // 回到前台必须立刻补一次完整检查：不能走 30s 节流包装，否则刚解锁时
+  // 新配置可能还要等半分钟；同时把节流起点推到当前，避免紧接着重复一轮。
+  function checkForeground() {
+    lastCheck = Date.now();
+    oldCheck();
+  }
   document.addEventListener('visibilitychange', function() {
-    if (document.visibilityState === 'visible') check();
+    if (document.visibilityState === 'visible') checkForeground();
   });
   if (typeof window.addEventListener === 'function') {
-    window.addEventListener('focus', function() { check(); });
+    window.addEventListener('focus', checkForeground);
   }
 })();
 
@@ -8231,6 +8295,8 @@ function refreshRoster(timeoutMs) {
   if (!SB_ON) return Promise.resolve(false);
   return sbGetChannelJson(ROSTER_CHANNEL, timeoutMs).then(function (j) {
     if (!(j && j.success && j.data)) return false;
+    // 只有成功拿到 payload 的行版本才可作为探针基准（12-10 egress 止血）
+    if (j.ver > 0) sbAdminStateRowVer = j.ver;
     var changed = applyRosterMessage(j.data);
     // 同一个 admin_state 行里还带着答题赛配置 —— 顺手应用，省一次请求。
     // （2026-10-28：答题赛配置以前写在独立的 'race' 通道，被 RLS 拒绝，
@@ -17799,7 +17865,7 @@ function renderRaceVouchers() {
     var lastPull = state.raceVchPulledAt || 0;
     if (typeof SB_ON !== 'undefined' && SB_ON && Date.now() - lastPull > 60000) {
       state.raceVchPulledAt = Date.now();
-      refreshRoster(8000).then(function (ch) {
+      refreshRosterPolled(8000).then(function (ch) {
         if (ch && state.currentPage === 'raceVouchers') { try { render(); } catch (e) {} }
       }, function () {});
     }
