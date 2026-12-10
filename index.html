@@ -7620,8 +7620,15 @@ function accountLookupJson(rowKey) {
   if (!rowKey) return Promise.resolve(null);
   ACCOUNT_LOOKUP_UNREACHABLE = false;
   function viaEdgeKv() {
+    // EdgeOne 已退役：旧地址要么 401，要么被静态站接走返回 200 HTML。
+    // 这条兜底绝不能把「查不到」变成 Promise 拒绝 —— 否则管理端重置 PIN 会因
+    // 目录里恰好没有行而误报「网络异常」，登录页也会把空行误判成云端整条不通。
     return cloudFetch(ACCOUNTS_URL + '/by-phone/' + encodeURIComponent(rowKey), { cache: 'no-store' }, NET_CLOUD_TIMEOUT_MS, 'acct-lookup')
-      .then(function(r) { if (!r.ok) return null; return r.json(); });
+      .then(function(r) {
+        if (!r || !r.ok) return null;
+        return r.json().then(function(e) { return (e && typeof e === 'object') ? e : null; },
+                             function() { return null; });
+      }, function() { return null; });
   }
   // SB_ON=false 有两种来源：① 本来是老通道模式（老设备 / 测试环境）② 连续
   // 失败后熔断。两种情况 Supabase 都问不了，只能看 EdgeOne KV 的答复：
@@ -32487,24 +32494,44 @@ function adminResetStudentPin(stuKey) {
   if (!confirm((en ? 'Reset the password for ' : '重置 ') + who + (en
     ? '? They will set a new 6-digit password the next time they sign in. All learning data is untouched.'
     : ' 的密码吗？对方下次登录时会重新设置 6 位数字密码，学习数据不受影响。'))) return;
-  // Read-modify-write the directory row: a blind upsert would wipe `snap`,
-  // `events` and `details`, i.e. the student's whole cloud record.
-  accountLookupJson(rowKey).then(function(j) {
-    // accountLookupJson resolves the directory JSON directly:
-    // { success, hit, key, pin, snap, events, details }. Only when it answered
-    // with a real row can we preserve the record; otherwise start a minimal one
-    // seeded from the cached snapshot so the student's data is never lost.
+  // 关键写路径：先复位断路器。此前几次读失败留下的暂停状态绝不能让这次
+  // 重置悄悄降级成「sb off」再报网络异常（管理端发布一直走这条规则）。
+  try { if (typeof sbResetBreaker === 'function') sbResetBreaker(); } catch (e) {}
+  // 只读 Supabase 权威目录：EdgeOne 已退役，旧的 accountLookupJson 兜底会
+  // 在「目录里恰好没有这一行」时去问已停用的地址，200 HTML / 401 都会变成
+  // JSON 解析拒绝，误报网络异常（王子 e5728 就是这种：只有快照行、没有目录行）。
+  var read = (typeof SB_ON !== 'undefined' && !SB_ON)
+    ? Promise.resolve({ success: false, hit: false })
+    : sbGetAccountJson(rowKey);
+  // Read-modify-write: a blind upsert would wipe `snap`/`events`/`details`.
+  read.then(function(j) {
+    // 已释放工号绝不复活：目录行的 key 被清空且 snap.superseded 指向新工号。
+    if (j && j.released) {
+      adminToast(en ? 'Released employee ID — cannot reset.' : '该工号已释放，无法重置。');
+      return null;
+    }
     var record = (j && j.hit && j.snap) ? {
       key: j.key || rowKey, akey: rowKey, phone: (j.phone || ''),
       pin: '', pinSetAt: 0,
       snap: j.snap, events: j.events || [], details: j.details || {}, ts: Date.now()
     } : { key: rowKey, akey: rowKey, pin: '', pinSetAt: 0, snap: rec.snap || {}, events: [], details: {}, ts: Date.now() };
     return sbUpsertAccount(rowKey, record, Date.now());
-  }).then(function() {
+  }).then(function(written) {
+    if (!written) return;
     try { localStorage.removeItem(rowKey + '_profile'); } catch (e) {}
+    // 本机缓存同步清零：管理端立即显示「未设 PIN」，不必等 90 s 增量同步，
+    // 否则刚重置成功界面仍写着「已设置」，会被误当成又一次失败。
+    try {
+      var c2 = adminStudentCache();
+      if (c2.students[stuKey] && c2.students[stuKey].snap) {
+        c2.students[stuKey].snap.pinSetAt = 0;
+        adminSaveStudentCache(c2);
+      }
+    } catch (e) {}
     adminToast(en ? '✅ PIN reset. They will set a new one at next sign-in.' : '✅ PIN 已重置，对方下次登录时会设置新的 PIN。');
     render();
-  }).catch(function() {
+  }).catch(function(e) {
+    try { console.warn('[adminResetStudentPin]', e); } catch (e2) {}
     adminToast(en ? '❌ Reset failed (network). Try again.' : '❌ 重置失败（网络异常），请重试。');
   });
 }
