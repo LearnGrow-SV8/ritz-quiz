@@ -16169,10 +16169,53 @@ function raceDeptRankUnitOf(raw, race) {
   }
   return raceDeptUnitOfRow(raw, race);
 }
+// ===== 名册 Section 归类：与培训师计分 trainerUnitOf 同源（2026-12-10 用户定稿）=====
+// 名册的 Section 列用的是培训师计分口径写法：Western Kitchen 下的 Garde Manger /
+// Butcher 归「宴会厨房」、Pastry 归「饼房」；部门目录 DEPARTMENTS 里没有这些英文名，
+// 旧逻辑查不到就掉回大部门「厨房部」，导致宴会厨房在册人数少算、还多出伪单位。
+// 🔴 唯一出口 trainerUnitOf：先在部门目录里常规匹配，匹配不到才按培训师计分单位兜底，
+//    绝不另写一套别名表。财务/工程/市场销售这类「培训师合并成一个单位、部门榜仍按
+//    大部门排名」的不放进映射表，保持 12-10 已确认的榜单结构不变。
+// 培训师计分单位 key → 部门目录里的英文二级部门名（只列一一对应的细分单位）。
+var RACE_TRAINER_SUB_EN = {
+  'Culinary|Banquet Kitchen': 'Banquet Kitchen',
+  'Culinary|Pastry': 'Pastry',
+  'Culinary|ADD Kitchen': 'All Day Dining Kitchen',
+  'Culinary|Chinese Kitchen': 'Chinese Kitchen',
+  'Culinary|Italian Kitchen': 'Italian Kitchen',
+  'Culinary|Stewarding': 'Stewarding',
+  'Rooms|FD+DM': 'FD & DM',
+  'Rooms|PBX': 'PBX',
+  'Rooms|GR&GS': 'GR & GS',
+  'Rooms|Housekeeping': 'Housekeeping',
+  'Rooms|Laundry': 'Laundry',
+  'Rooms|Loss Prevention': 'Loss Prevention',
+  'Rooms|Spa & Fitness': 'Spa & Fitness',
+  'Rooms|Club Lounge': 'Ritz Club',
+  'F&B|Banquet': 'Banquet',
+  'F&B|Curv': 'Curv',
+  'F&B|Fix': 'Fix',
+  'F&B|Flavorz': 'Flavorz',
+  'F&B|IRD': 'In Room Dining',
+  'F&B|Onyx': 'Onyx',
+  'F&B|Paletto': 'Paletto',
+  'F&B|Xingli': 'XingLi Restaurant',
+  'S&M|CCS': 'Catering',
+  'S&M|Reservation': 'Reservation',
+  'S&M|Public Relations': 'Public Relations'
+};
+// 名册一行 → 部门目录英文二级部门名；仅用于常规匹配失败后的兜底，'' = 不接管。
+function raceDeptRosterSubEnOf(rr) {
+  try {
+    var tu = trainerUnitOf(rr || {});
+    return (tu && RACE_TRAINER_SUB_EN[tu]) || '';
+  } catch (e) { return ''; }
+}
 // 分母：名册在册人数（含参赛与未参赛）→ 中文排名单位。
-// 🔴 归类必须与 2026-12-10 定稿推演（__rank_final2.py）逐行同源，否则线上排名
-//    会和给用户看过的推演对不上。已注册学员按工号用自己档案的单位（与分子完全同源）；
-//    未注册者按部门目录「英文 div/sub/dept → 中文」+ 别名表 + 学员快照英文写法兜底。
+// 🔴 归类必须与 2026-12-10 定稿推演同源，否则线上排名会和给用户看过的推演对不上。
+//    已注册学员按工号用自己档案的单位（与分子完全同源）；
+//    未注册者按部门目录「英文 div/sub/dept → 中文」+ 别名表 + 学员快照英文写法兜底，
+//    仍查不到时按培训师计分口径 trainerUnitOf 兜底（Garde Manger/Butcher → 宴会厨房）。
 //    HR 单独走 trainerUnitOf（与培训师计分同一出口），明确不计分的人不进分母。
 function raceDeptSizeMapFrom(list) {
   var out = {};
@@ -16221,6 +16264,11 @@ function raceDeptSizeMapFrom(list) {
     }
     for (a = 0; a < cands.length; a++) if (sub2cn[divCn + '||' + cands[a]]) return sub2cn[divCn + '||' + cands[a]];
     for (a = 0; a < cands.length; a++) if (snapEn2Cn[divEn + '||' + cands[a]]) return snapEn2Cn[divEn + '||' + cands[a]];
+    // 🔴 培训师计分口径兜底（2026-12-10 用户定稿）：Section 写法如 Garde Manger / Butcher
+    //    在部门目录里查不到，必须按 trainerUnitOf 归到「宴会厨房」而不是掉回大部门「厨房部」。
+    //    只映射一一对应的细分单位；财务/工程等按大部门排名的不受影响。
+    var tSub = raceDeptRosterSubEnOf(rr);
+    if (tSub && sub2cn[divCn + '||' + tSub]) return sub2cn[divCn + '||' + tSub];
     return divCn;
   }
   for (var ek in rows) {
