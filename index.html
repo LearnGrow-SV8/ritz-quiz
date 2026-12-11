@@ -6025,7 +6025,7 @@ var I18N = {
   race_board_best: {cn:'历史最佳榜', en:'All-time best'},
   race_board_hint_period: {cn:'统计范围：本届赛事全体参赛绅士淑女。可多次答题，系统仅选取您得分最高的一次成绩参与排名。', en:'Scope: All Ladies and Gentlemen participating in the current contest. Multiple attempts are permitted; only your highest-scoring submission will be ranked.'},
   race_board_hint_dept: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最优成绩计入部门汇总；按部门答对总题数排序，题数相同则比对准确率。<br>\ud83c\udfaf 统计口径：后线部门以一级部门（如市场销售部、财务部）为排名单位；厨房部、餐饮部、房务部以二级部门（如客房部、大堂吧）参与排名。', en:'Scope: All participating departments for the current contest. Each Lady and Gentleman may attempt repeatedly, with only one best submission counted toward the department total. Departments are ranked by total correct answers; accuracy breaks ties.<br>\ud83c\udfaf Ranking grouping guidelines: Heart-of-House Divisions are grouped as primary divisions (e.g., Sales & Marketing, Finance). Culinary, Food & Beverage and Rooms are grouped as secondary units (e.g., Housekeeping, Onyx).'},
-  race_board_hint_dept_avg: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最优成绩计入部门汇总；按部门人均分排序（加权总分 ÷ 名册在册人数），同分比对加权总分。<br>\ud83c\udfaf 统计口径：分母为名册在册人数（含参赛与未参赛），零参赛部门不进榜；人力资源部办公室与员工餐厅分别参与排名；后线部门以一级部门为单位，厨房部、餐饮部、房务部以二级部门为单位。', en:'Scope: All participating departments for the current contest. Only one best submission per person counts toward the department total. Departments are ranked by average score (weighted total divided by roster headcount); weighted total breaks ties.<br>\ud83c\udfaf Method: Headcount includes non-participants; departments with no participants are omitted. HR Office and EDR rank separately. Heart-of-House divisions are ranked as primary divisions; Culinary, Food & Beverage and Rooms as secondary units.'},
+  race_board_hint_dept_avg: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最优成绩计入部门汇总；按部门人均分排序（加权总分 ÷ 部门总人数），同分比对正确率。<br>\ud83c\udfaf 统计口径：分母为部门总人数（含参赛与未参赛），零参赛部门不进榜；人力资源部办公室与员工餐厅分别参与排名；后线部门以一级部门为单位，厨房部、餐饮部、房务部以二级部门为单位。', en:'Scope: All participating departments for the current contest. Only one best submission per person counts toward the department total. Departments are ranked by average score (weighted total divided by total department headcount); accuracy breaks ties.<br>\ud83c\udfaf Method: Department headcount includes non-participants; departments with no participants are omitted. HR Office and EDR rank separately. Heart-of-House divisions are ranked as primary divisions; Culinary, Food & Beverage and Rooms as secondary units.'},
   race_board_hint_best: {cn:'统计范围：全体绅士淑女的历史个人最优成绩，按答题板块独立留存，新一届赛事开启后记录不清空。同一位绅士淑女可在多个板块分别上榜。', en:'Scope: Historical personal best scores of all Ladies and Gentlemen, logged separately by quiz module. Records will be preserved when a new contest launches. One Lady or Gentleman may secure rankings across multiple modules.'},
   race_board_best_mix_hint: {cn:'汇总展示每位绅士淑女在各个板块的个人最优成绩。如需查看单一板块专项排名，请切换上方对应板块。', en:'It displays each Lady and Gentleman\u2019s personal best score across all modules. To view rankings for a single module, select the corresponding tab above.'},
   race_board_best_sec_hint: {cn:'统计范围：本板块的历届个人最优成绩。同一绅士淑女在其他板块的最优成绩，计入对应板块榜单。', en:'Scope: All-time personal best within this module only. A Lady or Gentleman\u2019s best results in other modules appear on those modules\u2019 boards.'},
@@ -16294,7 +16294,7 @@ function raceDeptSizeMapFrom(list) {
   return out;
 }
 // 部门排名：把本届每个**排名单位**的参赛员工成绩汇总，按**人均分（加权总分÷在册人数）** →
-// 加权总分 → 原始答对 → 总准确率 → 参赛人数排序（每人只算他在本届的最佳一条，避免多刷板块给部门灌分）。
+// 正确率 → 原始答对 → 参赛人数排序（每人只算他在本届的最佳一条，避免多刷板块给部门灌分）。
 // 名册不可用（raceDeptAvgModeOn false）时退回旧的加权总分榜，所有老口径与测试保持兼容。
 // 加权口径（部门奖，2026-11-17）：每位成员贡献 = 答对题数 × 级别权重
 //   T/L/S=×1、B/A=×1.5、G=×2；没设级别按 ×1（此时 weighted === correct）。
@@ -16345,9 +16345,9 @@ function raceDeptAggRowsFrom(list, secFilter, rid, lvOf) {
   }
   rows.sort(function (a, b) {
     if (avgMode) {
-      // 人均分降序；同分依次比加权总分、原始答对、参赛人数（与定稿推演逐项一致）。
+      // 人均分降序；同分依次比正确率、原始答对、参赛人数（2026-12-10 定稿：不再比加权总分）。
       if (b.avgRaw !== a.avgRaw) return b.avgRaw - a.avgRaw;
-      if (b.weighted !== a.weighted) return b.weighted - a.weighted;
+      if (b.acc !== a.acc) return b.acc - a.acc;
       if (b.correct !== a.correct) return b.correct - a.correct;
       if (b.n !== a.n) return b.n - a.n;
       return String(a.dept) < String(b.dept) ? -1 : 1;
@@ -18569,6 +18569,22 @@ function raceBoardScopeHint(tab) {
   if (!raceConfOf()) s += '<br>' + t('race_board_hint_noconf');
   return s;
 }
+// 部门榜每行下方的灰字：唯一出口，方便回归锁住「不展示在册人数」。
+// 部门总人数只作为人均分的分母参与计算，不再逐部门展示；旧口径与打卡天数榜保持原样。
+function raceDeptSubText(dr, isDays, avgMode) {
+  var en = state.lang === 'en';
+  if (isDays) {
+    return dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + (en ? 'runs ' : '挑战 ') + dr.runs
+      + ' \u00b7 ' + (en ? 'avg ' : '人均 ') + dr.avg;
+  }
+  if (avgMode) {
+    return dr.n + ' ' + t('race_dept_people')
+      + ' \u00b7 ' + (en ? 'weighted ' : '加权 ') + dr.weighted;
+  }
+  var per = dr.n ? Math.round(dr.correct / dr.n * 10) / 10 : 0;
+  return dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + t('race_dept_answered') + ' ' + dr.answered
+    + ' \u00b7 ' + t('race_dept_avg') + ' ' + per;
+}
 function renderRaceBoard() {
   var tab = state.raceBoardTab || 'period';
   // 名单新鲜度：管理员刚把某人移出有效工号，这台设备的排行榜要尽快跟上。
@@ -18717,15 +18733,14 @@ function renderRaceBoard() {
     html += '<div class="q-card" style="text-align:center;color:#888;">' + t('race_board_empty') + '</div>';
   } else if (isDeptTab) {
     // 部门排名：一行一个**排名单位**（餐饮/厨房/房务是小部门，其余是大部门）。
-    // 人均分口径下右侧主数字是「加权总分 ÷ 在册人数」，灰字给参赛 / 在册 / 加权总分，
-    // 方便判断"是人多还是真强"；零参赛部门本来就不进榜（聚合行只由有成绩的人产生）。
+    // 人均分口径下右侧主数字是「加权总分 ÷ 部门总人数」，灰字给参赛 / 加权总分，
+    // 不再逐部门展示在册人数；零参赛部门本来就不进榜（聚合行只由有成绩的人产生）。
     var myDeptCn = raceMyDeptUnit();
     var avgMode = raceDeptAvgModeOn();
     for (var di = 0; di < rows.length; di++) {
       var dr = rows[di];
       var isMine = myDeptCn && dr.dept === myDeptCn;
       var dMedal = di === 0 ? '🥇' : di === 1 ? '🥈' : di === 2 ? '🥉' : (di + 1);
-      var per = dr.n ? Math.round(dr.correct / dr.n * 10) / 10 : 0;
       // 部门奖加权：名册里配了级别时，右侧主数字显示加权分（T/L/S ×1、B/A ×1.5、G ×2）；
       // 「加权分」是小字前缀放在主数字左侧，下面一行始终显示正确率（不再被标签占用）；
       // 明细行不再重复显示原始答对，避免和加权分两个数字并列造成误读。
@@ -18738,21 +18753,8 @@ function renderRaceBoard() {
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(deptBoardDisplayName(dr.dept) || t('race_dept_unknown'))
         + '<span style="color:#bbb;font-weight:400;margin-left:4px;">\u203a</span>'
         + (isMine ? '<span style="color:#000;font-size:12px;">' + escapeHtml(t('race_you')) + '</span>' : '') + '</div>';
-      // 人均分口径：灰字给「参赛 / 在册 / 加权总分」，主数字显示人均分；
-      // 旧口径与打卡天数部门榜保持原样。
-      var deptSub;
-      if (isDays) {
-        deptSub = dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + (state.lang === 'en' ? 'runs ' : '挑战 ') + dr.runs
-          + ' \u00b7 ' + (state.lang === 'en' ? 'avg ' : '人均 ') + dr.avg;
-      } else if (avgMode) {
-        deptSub = dr.n + ' ' + t('race_dept_people')
-          + ' \u00b7 ' + (state.lang === 'en' ? 'roster ' : '在册 ') + dr.size
-          + ' \u00b7 ' + (state.lang === 'en' ? 'weighted ' : '加权 ') + dr.weighted;
-      } else {
-        deptSub = dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + t('race_dept_answered') + ' ' + dr.answered
-          + ' \u00b7 ' + t('race_dept_avg') + ' ' + per;
-      }
-      html += '<div style="font-size:12px;color:#888;">' + deptSub + '</div>';
+      // 灰字唯一出口 raceDeptSubText：人均分口径只给「参赛 / 加权总分」，不展示在册人数。
+      html += '<div style="font-size:12px;color:#888;">' + raceDeptSubText(dr, isDays, avgMode) + '</div>';
       html += '</div>';
       html += '<div style="text-align:right;">';
       if (isDays) {
@@ -21654,10 +21656,10 @@ function adminRaceExport() {
     line([Q(isEn ? 'How to read' : '口径说明'),
       Q(isEn
         ? (exportAvg
-          ? 'Overall = one best attempt per person this round; Per-section = one best attempt per person per section; Department = ranked by average score (weighted total divided by roster headcount), one best attempt per person, departments with no participants omitted. Department unit: Executive Office / Finance / Sales & Marketing / Engineering rank as whole divisions; F&B / Culinary / Rooms by sub-department; HR splits into HR Office and EDR'
+          ? 'Overall = one best attempt per person this round; Per-section = one best attempt per person per section; Department = ranked by average score (weighted total divided by total department headcount), one best attempt per person, departments with no participants omitted. Department unit: Executive Office / Finance / Sales & Marketing / Engineering rank as whole divisions; F&B / Culinary / Rooms by sub-department; HR splits into HR Office and EDR'
           : 'Overall = one best attempt per person this round; Per-section = one best attempt per person per section; Department = sum of correct answers of all participants this round (one best attempt per person). Department unit: Executive Office / Finance / HR / Sales & Marketing / Engineering rank as whole divisions; F&B / Culinary / Rooms rank by sub-department')
         : (exportAvg
-          ? '个人总榜=本届每人只取最好的一条；个人各板块=本届每人在每个板块各取最好的一条；部门排名=按人均分（加权总分 ÷ 名册在册人数）排序，每人只算本届最好的一条，零参赛部门不进榜。部门口径：行政办公室/财务部/市场销售部/工程部按大部门排名，餐饮部/厨房部/房务部按下属小部门排名，人力资源部按人力资源部办公室与员工餐厅分别排名'
+          ? '个人总榜=本届每人只取最好的一条；个人各板块=本届每人在每个板块各取最好的一条；部门排名=按人均分（加权总分 ÷ 部门总人数）排序，每人只算本届最好的一条，零参赛部门不进榜。部门口径：行政办公室/财务部/市场销售部/工程部按大部门排名，餐饮部/厨房部/房务部按下属小部门排名，人力资源部按人力资源部办公室与员工餐厅分别排名'
           : '个人总榜=本届每人只取最好的一条；个人各板块=本届每人在每个板块各取最好的一条；部门排名=本届该部门所有参赛员工答对题数相加（每人只算最好的一条）。部门口径：行政办公室/财务部/人力资源部/市场销售部/工程部按大部门排名，餐饮部/厨房部/房务部按下属小部门排名'))]);
     blank();
 
@@ -22579,11 +22581,9 @@ function raceReportTextOf(d, mode) {
     for (i = 0; i < depts.length && i < take; i++) {
       row = depts[i];
       var unitCn = avgMode ? '人均分' : (row.w ? '加权分' : '答对'), unitEn = avgMode ? 'avg score' : (row.w ? 'pts (weighted)' : 'correct');
-      var rosterCn = avgMode ? ' · 在册 ' + row.size + ' 人' : '';
-      var rosterEn = avgMode ? ' · roster ' + row.size : '';
       if (mail) {
-        L.push((i + 1) + '. ' + row.deptCn + ' — ' + row.score + ' ' + unitCn + ' · ' + row.n + ' 人' + rosterCn + ' · 参与率 ' + row.rate + '%');
-        L.push('   ' + row.deptEn + ' — ' + row.score + ' ' + unitEn + ' · ' + row.n + (row.n === 1 ? ' player' : ' players') + rosterEn + ' · joined ' + row.rate + '%');
+        L.push((i + 1) + '. ' + row.deptCn + ' — ' + row.score + ' ' + unitCn + ' · ' + row.n + ' 人 · 参与率 ' + row.rate + '%');
+        L.push('   ' + row.deptEn + ' — ' + row.score + ' ' + unitEn + ' · ' + row.n + (row.n === 1 ? ' player' : ' players') + ' · joined ' + row.rate + '%');
       } else {
         L.push(raceReportMedal(i) + ' ' + row.deptCn + ' ' + row.score + (avgMode ? ' 人均分' : ' 分'));
       }
@@ -29501,7 +29501,7 @@ function ovChartsHtml(en, d) {
     + '<span style="display:inline-block;width:9px;height:9px;background:#C7DDF3;border-radius:2px;"></span> ' + t('ov_eligible')
     + ' &nbsp; <span style="display:inline-block;width:9px;height:9px;background:#000;border-radius:2px;"></span> ' + t('ov_redeemed') + '</div>';
   h += '</div>';
-  // 领先部门：人均分口径下标题与副标题都说明「在册人数」，名册不可用仍显示旧文案。
+  // 领先部门：人均分口径下副标题只给参赛人数，不再展示在册人数；名册不可用仍显示旧文案。
   h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(raceDeptAvgModeOn()
     ? (en ? 'Top divisions · avg score' : '领先部门 · 人均分')
     : t('ov_dept_chart')) + '</div>';
@@ -29511,7 +29511,7 @@ function ovChartsHtml(en, d) {
   for (i = 0; i < Math.min(8, d.deptBoard.length); i++) {
     var g3 = d.deptBoard[i];
     var sub3 = g3.avgMode
-      ? (en ? g3.people + ' / ' + g3.size + ' roster' : g3.people + ' 人参赛 / ' + g3.size + ' 在册')
+      ? (en ? g3.people + ' people' : g3.people + ' 人参赛')
       : (g3.people + (en ? ' ppl' : ' 人'));
     h += ovBarHtml(deptDisplayName(g3.unit), g3.score, maxS,
       "raceOverviewOpenDrawer('dept', '" + jsKey(g3.unit) + "')",
@@ -29560,7 +29560,6 @@ function ovLeadHtml(en, d) {
     for (i = 0; i < d.deptBoard.length; i++) {
       var g = d.deptBoard[i];
       var subDept = g.people + (en ? ' people' : ' 人参赛')
-        + (g.avgMode ? (en ? ' / ' + g.size + ' roster' : ' / ' + g.size + ' 在册') : '')
         + ' · ' + g.avgAcc + '%';
       list.push({ name: deptDisplayName(g.unit),
         sub: subDept,
