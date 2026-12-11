@@ -18629,7 +18629,7 @@ function raceDeptSubText(dr, isDays, avgMode) {
   }
   if (avgMode) {
     return dr.n + ' ' + t('race_dept_people')
-      + ' \u00b7 ' + (en ? 'weighted ' : '加权 ') + dr.weighted;
+      + ' \u00b7 ' + (en ? 'weighted total ' : '加权总分 ') + dr.weighted;
   }
   var per = dr.n ? Math.round(dr.correct / dr.n * 10) / 10 : 0;
   return dr.n + ' ' + t('race_dept_people') + ' \u00b7 ' + t('race_dept_answered') + ' ' + dr.answered
