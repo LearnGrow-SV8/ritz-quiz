@@ -29390,16 +29390,30 @@ function raceOverviewData() {
     if (done) redeemed++;
   }
 
-  // 一级部门参与分布（在册 = 云端快照里有档案的全部学员）
+  // 一级部门参与分布（2026-12-11 修正：在册 = 名册在册人数；原按"有档案的注册学员"统计，数字偏小）
+  // 分子（参赛）与分母（在册）同走名册的一级部门归属：部门调动后跟随名册，不用注册时的滞后快照。
   var noneLabel = state.lang === 'en' ? 'Unassigned' : '未填部门';
   var dv = {}, dvOrder = [];
   function dvOf(k) {
     if (!dv[k]) { dv[k] = { div: k, roster: 0, people: 0, runs: 0, eligible: 0, redeemed: 0 }; dvOrder.push(k); }
     return dv[k];
   }
-  for (i = 0; i < okRecs.length; i++) dvOf(String(okRecs[i].snap.div || noneLabel)).roster++;
+  var ovRosterDiv = {};
+  var ovRosterRows = (adminState.nameRoster && adminState.nameRoster.rows) || {};
+  for (var ovK in ovRosterRows) {
+    if (!Object.prototype.hasOwnProperty.call(ovRosterRows, ovK)) continue;
+    var ovR = ovRosterRows[ovK];
+    var ovDiv = ovR && String(ovR.div || '').trim();
+    if (!ovDiv) continue;   // 全空占位行不计入在册
+    var ovEmp = normEmpNo(ovK);
+    if (ovEmp) ovRosterDiv[ovEmp] = ovDiv;
+    dvOf(ovDiv).roster++;
+  }
   for (i = 0; i < rows.length; i++) {
-    var rk = rows[i].key, dg = dvOf(String((recMap[rk] && recMap[rk].snap.div) || noneLabel));
+    var rk = rows[i].key, sn0 = (recMap[rk] && recMap[rk].snap) || {};
+    var emp0 = normEmpNo(dashEmpNoOf(sn0, rk));
+    var div0 = ovRosterDiv[emp0] || String(sn0.div || noneLabel);
+    var dg = dvOf(div0);
     dg.people++; dg.runs += rows[i].times || 0;
     if (eligKeys[rk]) { dg.eligible++; if (eligRed[rk]) dg.redeemed++; }
   }
@@ -29481,6 +29495,7 @@ function raceOverviewData() {
            okRecs: okRecs, participants: participants, runs: runs,
            eligible: eligible, redeemed: redeemed, eligKeys: eligKeys, eligRed: eligRed,
            divisions: divisions, board: board, deptBoard: deptBoard,
+           rosterDiv: ovRosterDiv,
            trend: trend, flagged: flagged, ts: adminState.dashRaceTs || 0 };
 }
 
@@ -29739,7 +29754,7 @@ function ovExtraHtml(en, d) {
   rates.sort(function (a, b) { return b.pct - a.pct || b.people - a.people; });
   h += '<div class="q-card ov-card"><div class="ov-ct">' + escapeHtml(t('ov_dept_rate')) + '</div>';
   if (!rates.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
-  for (i = 0; i < Math.min(6, rates.length); i++) {
+  for (i = 0; i < Math.min(8, rates.length); i++) {
     var r = rates[i];
     h += ovBarHtml(deptDisplayName(r.div), r.pct + '%', 100,
       "raceOverviewOpenDrawer('people', '" + jsKey(r.div) + "')", r.people + '/' + r.roster);
@@ -29808,7 +29823,9 @@ function ovDrawerHtml(en, d) {
       var f = [];
       for (i = 0; i < rows.length; i++) {
         var sn = (d.recMap[rows[i].key] || {}).snap || {};
-        if (String(sn.div || '') === ov.arg) f.push(rows[i]);
+        var empN = normEmpNo(dashEmpNoOf(sn, rows[i].key));
+        var rowDiv = (d.rosterDiv && d.rosterDiv[empN]) || String(sn.div || '');
+        if (rowDiv === ov.arg) f.push(rows[i]);
       }
       rows = f;
     }
