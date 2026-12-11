@@ -118,7 +118,7 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .weak-chip { font-size:12px; padding:4px 10px; border:1px solid var(--border); border-radius:999px; background:var(--card-bg); color:var(--text); cursor:pointer; white-space:nowrap; }
 .weak-chip:active { transform:scale(0.96); }
 .weak-chip b { font-weight:600; margin-left:2px; }
-.menu-btn .last-exam { font-size:11px; color:var(--text-light); margin-top:4px; }
+.menu-btn .last-exam { font-size:11px; color:var(--text-light); margin-top:8px; padding-top:6px; border-top:1px dashed var(--border); }
 
 .q-card { background:var(--card-bg); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
 /* 限时答题赛成绩单底板：狮子皇冠底纹（左上竖立狮头取景 / 透明度 .12 / normal 叠色）。图片内嵌，失败时仅留原丽思蓝底。 */
@@ -5965,7 +5965,7 @@ var I18N = {
   practice_order_rand: {cn:'随机', en:'Random'},
   practice_random_note: {cn:'不记顺序进度', en:'No sequence progress'},
   menu_practice_random: {cn:'随机练习', en:'Random practice'},
-  weak_board_label: {cn:'我的薄弱板块', en:'My weak modules'},
+  weak_board_label: {cn:'我错得多的（点一下切换）：', en:'My weak areas (tap to switch):'},
   bank_pick_dept: {cn:'按部门', en:'By Department'},
   bank_pick_race: {cn:'按答题题库', en:'By Speed Quiz Bank'},
   mock_count_title: {cn:'模拟考试题数', en:'Mock exam questions'},
@@ -5977,6 +5977,7 @@ var I18N = {
   mock_card_tip: {cn:'点卡片开始练习；用 − / + 调整题数', en:'Tap to start; use − / + to change the count'},
   mock_card_count: {cn:'每次 {n} 题 · 共 {m} 题', en:'{n} questions · {m} in bank'},
   mock_last_score: {cn:'上次 {s} 分 · 正确率 {a}%', en:'Last {s} pts · {a}% correct'},
+  rv_hub_cta_due: {cn:'看今日 {n} 题 · 约 {m} 分钟', en:'Do {n} due · ~{m} min'},
   mock_reset: {cn:'恢复默认 {n} 题', en:'Reset to {n} questions'},
   section_all: {cn:'全部', en:'All'},
   menu_practice: {cn:'顺序练习', en:'Practice'},
@@ -11997,9 +11998,43 @@ function myWeakRaceSectionsOf(limit) {
   });
   return out.slice(0, limit || 3);
 }
+// 统一出口：薄弱分类跟随当前选题维度，和下方「当前章节 / 当前板块」选择器用同一套分类，
+// 不再用赛事维度去混部门模式。按部门=按错题所属章节；按答题题库=按赛事板块。只读本机，零云请求。
+function myWeakSectionsOf(limit) {
+  if (bankPickIsRace(state.currentBank || 'manual')) return myWeakRaceSectionsOf(limit);
+  var counts = {}, rows = [];
+  try { rows = wrongRowsAll({ bank: 'manual' }); } catch (e) { return []; }
+  for (var i = 0; i < rows.length; i++) {
+    var q = findByIdAllBanks(rows[i].qid);
+    if (!q || !q.section) continue;
+    counts[q.section] = (counts[q.section] || 0) + 1;
+  }
+  var order = {}, out = [];
+  var secs = getManualSections();
+  for (var s = 0; s < secs.length; s++) order[secs[s].name] = s;
+  for (var k in counts) {
+    if (Object.prototype.hasOwnProperty.call(counts, k)) out.push({ key: k, count: counts[k] });
+  }
+  out.sort(function (a, b) {
+    if (b.count !== a.count) return b.count - a.count;
+    return (order[a.key] === undefined ? 99 : order[a.key]) - (order[b.key] === undefined ? 99 : order[b.key]);
+  });
+  return out.slice(0, limit || 3);
+}
+// 薄弱分类显示名：赛事维度带板块图标，部门维度显示章节名（英文优先 section_en）。
+function myWeakLabelOf(row) {
+  if (bankPickIsRace(state.currentBank || 'manual')) return raceSecIcon(row.key) + ' ' + raceSecName(row.key);
+  var secs = getManualSections();
+  for (var i = 0; i < secs.length; i++) {
+    if (secs[i].name === row.key && state.lang === 'en' && secs[i].en) return secs[i].en;
+  }
+  return row.key;
+}
+// 点薄弱分类：只切「当前选题维度」下的选项，不改变按部门 / 按答题题库的选择。
 function goWeakSection(key) {
-  state.bankPickBy = 'race';
-  state.currentRaceSec = key || 'all';
+  key = key || 'all';
+  if (bankPickIsRace(state.currentBank || 'manual')) state.currentRaceSec = key;
+  else state.currentSection = key;
   state.secSelOpen = false;
   render();
 }
@@ -23500,13 +23535,13 @@ function renderBank(bank) {
     html += '<div class="chip '+(!bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'section\')">🏨 '+t('bank_pick_dept')+'</div>';
     html += '<div class="chip '+(bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'race\')">⏱ '+t('bank_pick_race')+'</div>';
     html += '</div>';
-    // 2026-12-11：本机错题自动归到赛事板块，点一下直接切到该板块备赛（零云读取）
-    var weakSecs = myWeakRaceSectionsOf(3);
+    // 2026-12-11：本机错题归到「当前选题维度」，点一下切到下方同维度的选项（零云读取）
+    var weakSecs = myWeakSectionsOf(3);
     if (weakSecs.length) {
       html += '<div class="weak-strip"><span class="weak-label">'+escapeHtml(t('weak_board_label'))+'</span>';
       for (var wi = 0; wi < weakSecs.length; wi++) {
         var ws = weakSecs[wi];
-        html += '<span class="weak-chip" onclick="goWeakSection(\''+ws.key+'\')">'+raceSecIcon(ws.key)+' '+escapeHtml(raceSecName(ws.key))+' <b>'+ws.count+'</b> ›</span>';
+        html += '<span class="weak-chip" onclick="goWeakSection(\''+escapeHtml(ws.key)+'\')">'+escapeHtml(myWeakLabelOf(ws))+' <b>'+ws.count+'</b> ›</span>';
       }
       html += '</div>';
     }
@@ -23599,13 +23634,13 @@ function renderBank(bank) {
     html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')" title="'+escapeHtml(t('mock_card_tip'))+'">'
       + '<span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div>'
       + '<div class="count" id="bankMockCount">'+escapeHtml(t('mock_card_count').replace('{n}', mockN).replace('{m}', mockPool))+'</div>'
-      + lastExamLine
       + '<span class="mock-stepper" onclick="event.stopPropagation()">'
         + '<span class="ms-b'+(mockN<=1?' off':'')+'" id="bankMockMinus" onclick="bankMockStep(\''+bank+'\',-1)">−</span>'
         + '<span class="ms-n" id="bankMockNum">'+mockN+'</span>'
         + '<span class="ms-b'+(mockN>=mockPool?' off':'')+'" id="bankMockPlus" onclick="bankMockStep(\''+bank+'\',1)">+</span>'
         + '<span class="ms-r" id="bankMockReset" title="'+escapeHtml(t('mock_reset').replace('{n}', mockDef))+'" style="display:'+(mockN===mockDef?'none':'inline-flex')+'" onclick="bankMockReset(\''+bank+'\')">↺</span>'
-      + '</span></button>';
+      + '</span>'
+      + lastExamLine + '</button>';
   } else {
     var examBtnLabel = (bank === 'day21' || bank === 'tsos') ? t('exam_all').replace('{n}', getBankQuestions(bank, 'all').length) : t('randomN').replace('{n}', bankExamCount(bank));
     html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div>'+lastExamLine+'</button>';
@@ -25020,10 +25055,13 @@ function reviewHubCardHtml() {
   html += '<div style="display:flex;align-items:center;gap:14px;padding:14px;">';
   html += reviewRingHtml(m, 68, t('rv_hub_mastery_short'));
   html += '<div style="flex:1;min-width:0;">';
+  var hubCta = dueN > 0
+    ? escapeHtml(t('rv_hub_cta_due').replace('{n}', String(dueN)).replace('{m}', String(Math.max(1, Math.ceil(dueN / 3)))))
+    : t('rv_hub_browse');
   html += '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">'
     + '<div style="font-size:15px;font-weight:800;color:#1a1a1a;">📕 ' + t('rv_hub_title') + '</div>'
     + '<div style="font-size:11.5px;font-weight:600;color:#5a6473;white-space:nowrap;background:#EDF2F9;padding:3px 9px;border-radius:999px;">'
-    + t('rv_hub_browse') + ' ›</div></div>';
+    + hubCta + ' ›</div></div>';
   html += '<div style="font-size:12.5px;color:#5a6473;margin-top:6px;line-height:1.5;">'
     + (left > 0 ? escapeHtml(t('rv_hub_sub').replace('{g}', String(grad)).replace('{n}', String(left)))
                 : escapeHtml(t('rv_hub_empty'))) + '</div>';
