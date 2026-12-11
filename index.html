@@ -113,11 +113,6 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .order-switch { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 4px; }
 .order-switch .order-label { font-size:12px; color:var(--text-light); }
 .order-switch .chip { font-size:12px; padding:4px 12px; }
-.weak-strip { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:2px 0 12px; }
-.weak-strip .weak-label { font-size:12px; color:var(--text-light); }
-.weak-chip { font-size:12px; padding:4px 10px; border:1px solid var(--border); border-radius:999px; background:var(--card-bg); color:var(--text); cursor:pointer; white-space:nowrap; }
-.weak-chip:active { transform:scale(0.96); }
-.weak-chip b { font-weight:600; margin-left:2px; }
 .menu-btn .last-exam { font-size:11px; color:var(--text-light); margin-top:8px; padding-top:6px; border-top:1px dashed var(--border); }
 
 .q-card { background:var(--card-bg); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
@@ -5965,7 +5960,6 @@ var I18N = {
   practice_order_rand: {cn:'随机', en:'Random'},
   practice_random_note: {cn:'不记顺序进度', en:'No sequence progress'},
   menu_practice_random: {cn:'随机练习', en:'Random practice'},
-  weak_board_label: {cn:'我错得多的（点一下切换）：', en:'My weak areas (tap to switch):'},
   bank_pick_dept: {cn:'按部门', en:'By Department'},
   bank_pick_race: {cn:'按答题题库', en:'By Speed Quiz Bank'},
   mock_count_title: {cn:'模拟考试题数', en:'Mock exam questions'},
@@ -11970,72 +11964,6 @@ function bankPracticeProgressOf(bank, total) {
 function setPracticeOrder(mode) {
   if (mode !== 'sequence' && mode !== 'random') return;
   state.practiceOrder = mode;
-  render();
-}
-// 「我的薄弱板块」小条：只读本机错题，按赛事同源章节映射归到板块，不产生任何云请求。
-function myWeakRaceSectionsOf(limit) {
-  var counts = {}, rows = [];
-  try { rows = wrongRowsAll({ bank: 'manual' }); } catch (e) { return []; }
-  for (var i = 0; i < rows.length; i++) {
-    var q = findByIdAllBanks(rows[i].qid);
-    if (!q || !q.section) continue;
-    for (var k in RACE_SECTION_SOURCE) {
-      if (!Object.prototype.hasOwnProperty.call(RACE_SECTION_SOURCE, k)) continue;
-      if (RACE_SECTION_SOURCE[k].indexOf(q.section) >= 0) {
-        counts[k] = (counts[k] || 0) + 1;
-        break;
-      }
-    }
-  }
-  var order = {}, out = [];
-  for (var s = 0; s < RACE_SECTIONS.length; s++) order[RACE_SECTIONS[s].key] = s;
-  for (var k2 in counts) {
-    if (Object.prototype.hasOwnProperty.call(counts, k2)) out.push({ key: k2, count: counts[k2] });
-  }
-  out.sort(function (a, b) {
-    if (b.count !== a.count) return b.count - a.count;
-    return (order[a.key] === undefined ? 99 : order[a.key]) - (order[b.key] === undefined ? 99 : order[b.key]);
-  });
-  return out.slice(0, limit || 3);
-}
-// 统一出口：薄弱分类跟随当前选题维度，和下方「当前章节 / 当前板块」选择器用同一套分类，
-// 不再用赛事维度去混部门模式。按部门=按错题所属章节；按答题题库=按赛事板块。只读本机，零云请求。
-function myWeakSectionsOf(limit) {
-  if (bankPickIsRace(state.currentBank || 'manual')) return myWeakRaceSectionsOf(limit);
-  var counts = {}, rows = [];
-  try { rows = wrongRowsAll({ bank: 'manual' }); } catch (e) { return []; }
-  for (var i = 0; i < rows.length; i++) {
-    var q = findByIdAllBanks(rows[i].qid);
-    if (!q || !q.section) continue;
-    counts[q.section] = (counts[q.section] || 0) + 1;
-  }
-  var order = {}, out = [];
-  var secs = getManualSections();
-  for (var s = 0; s < secs.length; s++) order[secs[s].name] = s;
-  for (var k in counts) {
-    if (Object.prototype.hasOwnProperty.call(counts, k)) out.push({ key: k, count: counts[k] });
-  }
-  out.sort(function (a, b) {
-    if (b.count !== a.count) return b.count - a.count;
-    return (order[a.key] === undefined ? 99 : order[a.key]) - (order[b.key] === undefined ? 99 : order[b.key]);
-  });
-  return out.slice(0, limit || 3);
-}
-// 薄弱分类显示名：赛事维度带板块图标，部门维度显示章节名（英文优先 section_en）。
-function myWeakLabelOf(row) {
-  if (bankPickIsRace(state.currentBank || 'manual')) return raceSecIcon(row.key) + ' ' + raceSecName(row.key);
-  var secs = getManualSections();
-  for (var i = 0; i < secs.length; i++) {
-    if (secs[i].name === row.key && state.lang === 'en' && secs[i].en) return secs[i].en;
-  }
-  return row.key;
-}
-// 点薄弱分类：只切「当前选题维度」下的选项，不改变按部门 / 按答题题库的选择。
-function goWeakSection(key) {
-  key = key || 'all';
-  if (bankPickIsRace(state.currentBank || 'manual')) state.currentRaceSec = key;
-  else state.currentSection = key;
-  state.secSelOpen = false;
   render();
 }
 // 模拟考试卡「上次成绩」：优先匹配当前选题口径；旧记录只在本板块口径为 manual 时兜底。
@@ -23535,16 +23463,6 @@ function renderBank(bank) {
     html += '<div class="chip '+(!bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'section\')">🏨 '+t('bank_pick_dept')+'</div>';
     html += '<div class="chip '+(bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'race\')">⏱ '+t('bank_pick_race')+'</div>';
     html += '</div>';
-    // 2026-12-11：本机错题归到「当前选题维度」，点一下切到下方同维度的选项（零云读取）
-    var weakSecs = myWeakSectionsOf(3);
-    if (weakSecs.length) {
-      html += '<div class="weak-strip"><span class="weak-label">'+escapeHtml(t('weak_board_label'))+'</span>';
-      for (var wi = 0; wi < weakSecs.length; wi++) {
-        var ws = weakSecs[wi];
-        html += '<span class="weak-chip" onclick="goWeakSection(\''+escapeHtml(ws.key)+'\')">'+escapeHtml(myWeakLabelOf(ws))+' <b>'+ws.count+'</b> ›</span>';
-      }
-      html += '</div>';
-    }
     html += '<div class="order-switch"><span class="order-label">'+escapeHtml(t('practice_order_label'))+'</span>';
     html += '<div class="chip '+(state.practiceOrder==='sequence'?'active':'')+'" onclick="setPracticeOrder(\'sequence\')">'+escapeHtml(t('practice_order_seq'))+'</div>';
     html += '<div class="chip '+(state.practiceOrder==='random'?'active':'')+'" onclick="setPracticeOrder(\'random\')">'+escapeHtml(t('practice_order_rand'))+'</div>';
