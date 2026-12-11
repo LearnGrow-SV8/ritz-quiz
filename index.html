@@ -22636,17 +22636,21 @@ function trainerPanelHtml(en, d) {
     + '<table style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px;white-space:nowrap;">'
     + '<thead>';
   // 分组带（竖色块）：只用品牌色 #C7DDF3 深浅 + 黑白灰；分组名不可排序。
-  var gJoin = 'rgba(199,221,243,.55)', gHi = 'rgba(199,221,243,.30)', gDept = 'rgba(199,221,243,.55)', gCo = 'rgba(199,221,243,.30)';
+  // 不透明实色：rgba 半透明会让下方滚动的数据从表头透出（2026-12-11 修）
+  var gJoin = '#E4EFF8', gHi = '#F0F6FC', gDept = '#E4EFF8', gCo = '#F0F6FC';
   var bandHd = 'position:sticky;top:0;z-index:4;text-align:center;padding:5px 6px;font-size:11px;font-weight:600;color:#000;border-bottom:1px solid rgba(0,0,0,.10);';
+  var bandRowHd = bandHd + 'height:25px;box-sizing:border-box;'; // 第一行固定25px，与列名行 top:25px 无缝衔接
   var groups = en
     ? [[en ? 'Participation' : '', 4, gJoin], ['Highlights', 3, gHi], ['Dept award', 2, gDept], ['Contribution', 2, gCo]]
     : [['参与组', 4, gJoin], ['高亮组', 3, gHi], ['部门奖组', 2, gDept], ['共建组', 2, gCo]];
   h += '<tr>'
     + '<th rowspan="2" style="' + bandHd + 'background:#C7DDF3;text-align:left;left:0;z-index:6;">' + escapeHtml(en ? 'Unit' : '计分单位') + '</th>';
   for (var gi = 0; gi < groups.length; gi++) {
-    h += '<th colspan="' + groups[gi][1] + '" style="' + bandHd + 'background:' + groups[gi][2] + ';">' + escapeHtml(groups[gi][0]) + '</th>';
+    h += '<th colspan="' + groups[gi][1] + '" style="' + bandRowHd + 'background:' + groups[gi][2] + ';">' + escapeHtml(groups[gi][0]) + '</th>';
   }
-  h += '<th rowspan="2" style="' + bandHd + 'background:#C7DDF3;z-index:6;">' + escapeHtml(en ? 'Total' : '合计') + '</th>'
+  // 合计列可点排序（回到默认口径）；right:0 横向滚动时与数据列对齐；z-index 高于数据行 sticky 列。
+  var totalCur = trainerSort.key === 'total' ? ' <span style="color:#000;">' + (trainerSort.desc ? '▼' : '▲') + '</span>' : '';
+  h += '<th rowspan="2" onclick="trainerPanelSortBy(\'total\')" title="Click to sort / 点击排序" style="' + bandHd + 'background:#C7DDF3;right:0;z-index:6;cursor:pointer;user-select:none;">' + escapeHtml(en ? 'Total' : '合计') + totalCur + '</th>'
     + '</tr>';
   // 列名行：每列可点击排序，当前列显示 ▼/▲。
   var cols = en
