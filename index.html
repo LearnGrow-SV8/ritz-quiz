@@ -8738,6 +8738,10 @@ function trainerUnitExcludedOf(row) {
 }
 function trainerUnitLabel(k) {
   if (!k) return '';
+  // 2026-12-11 用户定稿：Engineering / Finance 培训师统计只写大部门，不写二级部门
+  // （工程部全集含工程部办公室+运营，财务部全集含办公室+会计部+采购部，统一一个大部门）。
+  if (k === 'ENG|Operations') return 'Engineering \u00b7 工程部';
+  if (k === 'Finance|Finance') return 'Finance \u00b7 财务部';
   var p = String(k).split('|');
   return p[0] + ' · ' + p[1];
 }
@@ -16220,7 +16224,30 @@ function raceDeptRankUnitOf(raw, race) {
     var sub = String(snap.dept || snap.deptEn || '').trim();
     return /员工餐厅|EDR|Employee Dining/i.test(sub) ? RACE_DEPT_HR_EDR : RACE_DEPT_HR_OFFICE;
   }
-  return raceDeptUnitOfRow(raw, race);
+  // 2026-12-11：分子过排行榜归并出口（运营→工程部、会计部/采购部→财务部、
+  // 预订部/宴会销售部/公关部→市场销售部、厨房办公室→厨房部办公室等），与分母同源。
+  return raceBoardRankUnitOf(raceDeptUnitOfRow(raw, race));
+}
+// ===== 部门排行榜「人数统计」归并（2026-12-11 用户定稿）=====
+// 🔴 排行榜口径 ≠ 培训师口径：部门榜人数统计把若干大部门合并/办公室独立成单位，
+//    而培训师表现仍按 trainerUnitOf 的细分单位统计。两套刻意不同，勿混用。
+//   - Engineering 全集（工程部办公室+运营）= 工程部（26）
+//   - Finance 全集（财务部办公室+会计部+采购部）= 财务部（21）
+//   - S&M 全集（预订部+宴会销售部+公关部+销售）= 市场销售部（26）
+//   - Culinary/F&B/Rooms 的 Administration = 厨房部办公室 / 餐饮部办公室 / 房务部办公室（参与榜、不计培训师）
+//   - Executive Office = 行政办公室（参与榜、不计培训师）
+// 归并只改「单位名」，不改数据；分子（成绩）与分母（在册人数）都过这一层，保证同源。
+var RACE_BOARD_UNIT_MERGE = {
+  '运营': '工程部', '工程部办公室': '工程部',
+  '会计部': '财务部', '采购部': '财务部', '财务部办公室': '财务部',
+  '预订部': '市场销售部', '宴会销售部': '市场销售部', '公关部': '市场销售部', '销售部': '市场销售部',
+  '厨房办公室': '厨房部办公室', '厨房部': '厨房部办公室',
+  '餐饮部': '餐饮部办公室'
+};
+function raceBoardRankUnitOf(unitCn) {
+  var s = String(unitCn == null ? '' : unitCn).trim();
+  if (!s) return '';
+  return RACE_BOARD_UNIT_MERGE[s] || s;
 }
 // ===== 名册 Section 归类：与培训师计分 trainerUnitOf 同源（2026-12-10 用户定稿）=====
 // 名册的 Section 列用的是培训师计分口径写法：Western Kitchen 下的 Garde Manger /
@@ -16342,6 +16369,9 @@ function raceDeptSizeMapFrom(list) {
       if (!cn) continue;
       unit = raceDeptUnitOf(cn, '');
     }
+    // 2026-12-11：分母同样过排行榜归并出口（与分子 raceDeptRankUnitOf 同源），
+    // 把运营/会计部/采购部/预订部/宴会销售部/公关部/厨房办公室/餐饮部并入大部门或办公室单位。
+    unit = raceBoardRankUnitOf(unit);
     if (unit) out[unit] = (out[unit] || 0) + 1;
   }
   return out;
