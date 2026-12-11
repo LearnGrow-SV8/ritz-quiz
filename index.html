@@ -2409,11 +2409,38 @@ function refreshRosterPolled(timeoutMs) {
   });
 }
 
+// ===== 2026-12-11 egress 止血（第三批·2）：黑名单 probe =====
+// 原来每台设备每 90s 整包读 channels.blacklist，改先看 ver；没变就跳过。
+// 基准只认「成功读到 payload 的 ver」，探针失败 / 无基准一律走原链路。
+var BLACKLIST_APPLIED_VER_KEY = 'blacklistAppliedVer';
+var sbBlacklistRowVer = 0;
+function blacklistAppliedVer() {
+  var v = 0;
+  try { v = parseInt(localStorage.getItem(BLACKLIST_APPLIED_VER_KEY) || '0', 10) || 0; } catch (e) {}
+  return v;
+}
+function markBlacklistAppliedVer() {
+  var applied = blacklistAppliedVer();
+  if (sbBlacklistRowVer > applied) {
+    try { localStorage.setItem(BLACKLIST_APPLIED_VER_KEY, String(sbBlacklistRowVer)); } catch (e) {}
+  }
+}
+function refreshBlacklistPolled(timeoutMs) {
+  var applied = blacklistAppliedVer();
+  if (!(applied > 0)) return refreshBlacklist(timeoutMs); // 首次安装：先拿整包建基准
+  return sbChannelHeadVer('blacklist', timeoutMs || 8000).then(function(headVer) {
+    if (!headVer || headVer > applied) return refreshBlacklist(timeoutMs);
+    return false; // 没变 → 整包跳过；探针观测值不写回基准
+  }, function() {
+    return refreshBlacklist(timeoutMs); // 探针失败：绝不缓存「无更新」
+  });
+}
+
 // ===== 2026-12-10 egress 止血（三）：远程强制更新开关 =====
 // 静态站没有服务端推送，老标签页只能靠用户手动强刷。这里借 admin_state 同班车
 // 下发一个 clientRelease：发现与内置版本不一致就自动重载一次（带本地去重，绝不循环）。
 // 发布新版本时：改 APP_RELEASE → 用 __bump_client_release.py 写云端 clientRelease。
-var APP_RELEASE = '20261210e';
+var APP_RELEASE = '20261211a';
 var APP_RELEASE_HANDLED_KEY = 'appReleaseHandled';
 var sbLastRosterFetchOk = false;
 function remoteReleaseCheck(data) {
@@ -4563,7 +4590,7 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     // admin can still pull a report for an exam the student submitted a day
     // ago (ntfy only retains 12 h).
     try { keepAliveStudentEvents(); } catch (e2) {}
-    try { refreshBlacklist(); } catch (e2) {}
+    try { refreshBlacklistPolled(); } catch (e2) {}
     // 有效工号名单：拉到最新名单后，若本机已登录账号的工号已不在名单内（离职），
     // 立即退出登录。名单为空 / 拉不到时不动作（fail-open）。
     try {
@@ -8128,9 +8155,13 @@ function applyBlacklistMessage(best) {
 // Fetch the latest blacklist and cache it if newer.
 // Stage 8: Supabase `channels.blacklist` first; the ntfy topic stays as the
 // fallback (and is the only channel pre-Stage-8 devices can read).
-function refreshBlacklist() {
-  return sbGetChannelJson('blacklist').then(function(j) {
-    if (j && j.success && j.data) return applyBlacklistMessage(j.data);
+function refreshBlacklist(timeoutMs) {
+  return sbGetChannelJson('blacklist', timeoutMs).then(function(j) {
+    if (j && j.success && j.data) {
+      sbBlacklistRowVer = parseInt(j.ver, 10) || 0;
+      markBlacklistAppliedVer(); // 只有整包读成功才推进基准
+      return applyBlacklistMessage(j.data);
+    }
     return refreshBlacklistViaNtfy();
   }).catch(function() { return refreshBlacklistViaNtfy(); });
 }
@@ -17032,6 +17063,34 @@ function raceNewcomerOf(raw, nowTs, days) {
   if (!isFinite(days) || days < 1) days = raceNewcomerDaysOf();
   return diff >= 0 && diff < days;
 }
+// 2026-12-11 egress 止血（第三批·1）：榜单增量水位落本机。
+// 原来水位只存在 state 里，刷新 / 重开页面就回到 since=0 → 每次全量 2.88MB。
+// 这里只缓存短 TTL 快照：超时、手动重载、缓存写不进去都照旧走全量/增量，绝不因本机缓存少人。
+var RACE_BOARD_CACHE_KEY = 'raceBoardCacheV1';
+var RACE_BOARD_CACHE_TTL_MS = 10 * 60 * 1000;
+function loadRaceBoardCache() {
+  var c = lsJsonSafe(RACE_BOARD_CACHE_KEY, null).v;
+  if (!c || !Array.isArray(c.rows) || !(c.rawTs > 0) || !(c.savedAt > 0)) return false;
+  var age = Date.now() - c.savedAt;
+  if (age < 0 || age > RACE_BOARD_CACHE_TTL_MS) {
+    try { localStorage.removeItem(RACE_BOARD_CACHE_KEY); } catch (e) {}
+    return false;
+  }
+  state.raceBoardRaw = c.rows;
+  state.raceBoardRawTs = c.rawTs;
+  state.raceBoard = raceBoardRosterFilter(c.rows);
+  state.raceBoardTs = c.savedAt;
+  state.raceBoardState = 'ready';
+  return true;
+}
+function saveRaceBoardCache() {
+  if (!(state.raceBoardRawTs > 0) || !Array.isArray(state.raceBoardRaw)) return;
+  try {
+    localStorage.setItem(RACE_BOARD_CACHE_KEY, JSON.stringify({
+      rows: state.raceBoardRaw, rawTs: state.raceBoardRawTs, savedAt: Date.now()
+    }));
+  } catch (e) {} // 配额满 / 隐私模式：静默跳过，下次仍走原链路
+}
 // quiet = 静默自愈：失败时不改状态位、不显示"正在载入"，成功才落数据，
 // 这样"看不到排行榜"的错误提示不会被一次失败的重试冲掉。
 function raceFetchBoard(force, quiet) {
@@ -17039,6 +17098,9 @@ function raceFetchBoard(force, quiet) {
     if (!quiet) state.raceBoardState = 'off';
     return Promise.resolve([]);
   }
+  // 刷新/重开页面先把 10 分钟内的本机快照接上，下面仍按 60s 缓存与增量水位走。
+  // force（手动「重新载入排行榜」）完全绕过本机缓存。
+  if (!force && !state.raceBoardRaw && loadRaceBoardCache()) { /* 命中后照常走下方节流 */ }
   // 名单新鲜度：60 s 内直接用内存缓存（原为 15 s）。排行榜不要求秒级新鲜，
   // 而全量快照单次约 2.88 MB，缩短缓存等于把流量乘以倍数。手动「重新加载」仍走 force。
   if (!force && state.raceBoardState === 'ready' && Date.now() - (state.raceBoardTs || 0) < 60000) {
@@ -17076,6 +17138,7 @@ function raceFetchBoard(force, quiet) {
     }
     state.raceBoardRaw = records;
     state.raceBoardRawTs = maxTs;
+    saveRaceBoardCache(); // 成功拉到数据才刷新本机水位；配额满也不影响榜单
     // 在 supabased/黑名单过滤之后再过一道「在职员工」过滤：从有效工号清除的
     // 账号、名单外的工号都不再上榜（2026-11-02）。四张榜都从 state.raceBoard
     // 取数，在这里过滤一次全部生效。
