@@ -29528,7 +29528,8 @@ function raceOverviewData() {
     return dv[k];
   }
   var ovRosterDiv = {};
-  var ovRosterRows = (adminState.nameRoster && adminState.nameRoster.rows) || {};
+  // 名册唯一出口是 loadNameRoster()（localStorage 缓存 empNameRoster），adminState 里没有 nameRoster 字段。
+  var ovRosterRows = loadNameRoster().rows || {};
   for (var ovK in ovRosterRows) {
     if (!Object.prototype.hasOwnProperty.call(ovRosterRows, ovK)) continue;
     var ovR = ovRosterRows[ovK];
