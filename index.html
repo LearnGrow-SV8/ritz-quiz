@@ -109,6 +109,16 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .chip { background:var(--card-bg); border:1px solid var(--border); padding:6px 14px; border-radius:20px; font-size:13px; cursor:pointer; transition:all 0.15s; color:var(--text); }
 .chip.active { background:var(--primary); color:#fff; border-color:var(--primary); }
 .chip:active { transform:scale(0.95); }
+/* 题库页小切换与薄弱板块条（2026-12-11）：只复用现有边框/文字变量，不引入新颜色 */
+.order-switch { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 4px; }
+.order-switch .order-label { font-size:12px; color:var(--text-light); }
+.order-switch .chip { font-size:12px; padding:4px 12px; }
+.weak-strip { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:2px 0 12px; }
+.weak-strip .weak-label { font-size:12px; color:var(--text-light); }
+.weak-chip { font-size:12px; padding:4px 10px; border:1px solid var(--border); border-radius:999px; background:var(--card-bg); color:var(--text); cursor:pointer; white-space:nowrap; }
+.weak-chip:active { transform:scale(0.96); }
+.weak-chip b { font-weight:600; margin-left:2px; }
+.menu-btn .last-exam { font-size:11px; color:var(--text-light); margin-top:4px; }
 
 .q-card { background:var(--card-bg); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
 /* 限时答题赛成绩单底板：狮子皇冠底纹（左上竖立狮头取景 / 透明度 .12 / normal 叠色）。图片内嵌，失败时仅留原丽思蓝底。 */
@@ -5522,6 +5532,9 @@ const state = {
   currentSection: 'all',
   // 产品知识题库选题方式：section 按部门 | race 按答题题库（2026-12-09）
   bankPickBy: 'section',
+  // 练习顺序（2026-12-11）：sequence 顺序练习（记进度）/ random 随机练习（不写顺序进度）
+  practiceOrder: 'sequence',
+  currentPracticeOrder: 'sequence', // 本轮答题页实际采用的顺序，提交进度时判断
   currentRaceSec: 'all',   // 按答题题库时选中的赛事板块 key
   bankMockCounts: {},      // 按答题题库模拟题数记忆：每个赛事板块单独记（2026-12-09）
   currentPaper: 'all', // 'all' | 'kitchen' — selected exam paper version for day21/tsos
@@ -5947,6 +5960,12 @@ var I18N = {
   stat_wrong: {cn:'错题数', en:'Wrong'},
   section_filter: {cn:'按部门选择题库', en:'Select by Department'},
   bank_pick_by: {cn:'选择题库方式', en:'Select bank by'},
+  practice_order_label: {cn:'练习顺序', en:'Practice order'},
+  practice_order_seq: {cn:'顺序', en:'Sequential'},
+  practice_order_rand: {cn:'随机', en:'Random'},
+  practice_random_note: {cn:'不记顺序进度', en:'No sequence progress'},
+  menu_practice_random: {cn:'随机练习', en:'Random practice'},
+  weak_board_label: {cn:'我的薄弱板块', en:'My weak modules'},
   bank_pick_dept: {cn:'按部门', en:'By Department'},
   bank_pick_race: {cn:'按答题题库', en:'By Speed Quiz Bank'},
   mock_count_title: {cn:'模拟考试题数', en:'Mock exam questions'},
@@ -5957,6 +5976,7 @@ var I18N = {
   mock_count_cancel: {cn:'取消', en:'Cancel'},
   mock_card_tip: {cn:'点卡片开始练习；用 − / + 调整题数', en:'Tap to start; use − / + to change the count'},
   mock_card_count: {cn:'每次 {n} 题 · 共 {m} 题', en:'{n} questions · {m} in bank'},
+  mock_last_score: {cn:'上次 {s} 分 · 正确率 {a}%', en:'Last {s} pts · {a}% correct'},
   mock_reset: {cn:'恢复默认 {n} 题', en:'Reset to {n} questions'},
   section_all: {cn:'全部', en:'All'},
   menu_practice: {cn:'顺序练习', en:'Practice'},
@@ -6214,7 +6234,7 @@ var I18N = {
   race_admin_trainer_keep: {cn:'保持待核对', en:'Keep unmapped'},
   race_admin_trainer_no_score: {cn:'不计分', en:'Not scored'},
   race_admin_trainer_scope: {cn:'统计范围：分母为名册中该计分单位人数（含未注册），分子按工号回名册查归属单位。', en:'Scope: denominator = headcount per unit in the roster (including unregistered); numerator = employees mapped back by ID.'},
-  race_admin_trainer_contrib_hint: {cn:'按计分单位登记当月贡献：优化建议每条 1 分（封顶 1 分），题库更新每 5 题 1 分（封顶 1 分）。保存后随管理端配置发布。', en:'Log this month\'s contribution per unit: 1 point per adopted suggestion (max 1), 1 point per 5 approved questions (max 1).'},
+  race_admin_trainer_contrib_hint: {cn:'按计分单位登记当月贡献：优化建议每条 1 分（封顶 1 分），题库更新每 1 题 0.2 分（封顶 1 分）。保存后随管理端配置发布。', en:'Log this month\'s contribution per unit: 1 point per adopted suggestion (max 1), 0.2 point per approved question (max 1).'},
   race_admin_part_score: {cn:'参与计分（实时计入）', en:'Participation scoring (real-time)'},
   race_admin_part_score_hint: {cn:'开启后参与率与有效参与率按 U/P/SP/K 四档各计 0/0.5/1/1.5 分，合计封顶 3 分；关闭则不计分。', en:'When on, participation and effective-participation rates score 0/0.5/1/1.5 by U/P/SP/K tiers, capped at 3; when off, no points.'},
   race_admin_title_ph: {cn:'如：十月限时答题赛', en:'e.g. October Speed Quiz'},
@@ -11944,6 +11964,61 @@ function bankPracticeProgressOf(bank, total) {
   if (t0 && done > t0) done = t0;
   return { sk: sk, done: done, total: t0, complete: !!(t0 > 0 && done >= t0) };
 }
+// ===== 题库页三个小改动（2026-12-11）=====
+// 顺序 / 随机练习切换：随机只洗本轮题序，不写顺序练习进度，避免把 X/Y 跳乱。
+function setPracticeOrder(mode) {
+  if (mode !== 'sequence' && mode !== 'random') return;
+  state.practiceOrder = mode;
+  render();
+}
+// 「我的薄弱板块」小条：只读本机错题，按赛事同源章节映射归到板块，不产生任何云请求。
+function myWeakRaceSectionsOf(limit) {
+  var counts = {}, rows = [];
+  try { rows = wrongRowsAll({ bank: 'manual' }); } catch (e) { return []; }
+  for (var i = 0; i < rows.length; i++) {
+    var q = findByIdAllBanks(rows[i].qid);
+    if (!q || !q.section) continue;
+    for (var k in RACE_SECTION_SOURCE) {
+      if (!Object.prototype.hasOwnProperty.call(RACE_SECTION_SOURCE, k)) continue;
+      if (RACE_SECTION_SOURCE[k].indexOf(q.section) >= 0) {
+        counts[k] = (counts[k] || 0) + 1;
+        break;
+      }
+    }
+  }
+  var order = {}, out = [];
+  for (var s = 0; s < RACE_SECTIONS.length; s++) order[RACE_SECTIONS[s].key] = s;
+  for (var k2 in counts) {
+    if (Object.prototype.hasOwnProperty.call(counts, k2)) out.push({ key: k2, count: counts[k2] });
+  }
+  out.sort(function (a, b) {
+    if (b.count !== a.count) return b.count - a.count;
+    return (order[a.key] === undefined ? 99 : order[a.key]) - (order[b.key] === undefined ? 99 : order[b.key]);
+  });
+  return out.slice(0, limit || 3);
+}
+function goWeakSection(key) {
+  state.bankPickBy = 'race';
+  state.currentRaceSec = key || 'all';
+  state.secSelOpen = false;
+  render();
+}
+// 模拟考试卡「上次成绩」：优先匹配当前选题口径；旧记录只在本板块口径为 manual 时兜底。
+function lastMockScoreOf(bank) {
+  var b = bank || state.currentBank || 'manual';
+  var target = bankPracticeSkey(b);
+  var hist = loadExamHistory();
+  for (var i = 0; i < hist.length; i++) {
+    var e = hist[i];
+    if (!e || e.mode === 'formal') continue;
+    if (e.scope && e.scope !== target) continue;
+    if (!e.scope && target !== bankStateKey(b)) continue;
+    if (e.paper && e.paper !== bankStateKey(b)) continue;
+    return e;
+  }
+  return null;
+}
+
 // 模拟考试抽题数：自设优先；否则答题题库沿用管理端全局默认，部门沿用该部门配置
 function bankExamCount(bank, customCount) {
   var pool = bankPracticeQuestions(bank);
@@ -22079,7 +22154,8 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
     var sJoin = trainerPartTier(joinRate, 'join', partOn);
     var sEff = trainerPartTier(effRate, 'eff', partOn);
     var sSug = Math.min((c.sug || 0) * cfg.sugPer, cfg.sugCap);
-    var sQ = Math.min(Math.floor((c.q || 0) / cfg.qPer), cfg.qCap);
+    // 题库分（2026-12-11 用户定稿）：按题线性计分，1 题 = 1/5 = 0.2 分，不再向下取整；封顶仍 qCap=1 分。
+    var sQ = Math.min((c.q || 0) * (cfg.sugPer / cfg.qPer), cfg.qCap);
     out.push({
       unit: u3, roster: total, joined: jN, eligible: eN, highlight: hN, highlightUnique: huN,
       deptTier: tier, deptPerAll: dm.perAll || 0, deptNext: dept.nextOf[u3] || null,
@@ -22154,7 +22230,7 @@ function trainerHelpUndo(key) {
   }, function () { return false; });
 }
 // 把采纳明细叠加到手工台账，得到计分用的有效台账（不改手工值，撤回自动回落）。
-// 沿用现有封顶：建议每 1 条 1 分封顶 1（sugCap）、题库每 5 题 1 分封顶 1（qCap）。
+// 沿用现有封顶：建议每 1 条 1 分封顶 1（sugCap）、题库每 1 题 0.2 分封顶 1（qCap）。
 function trainerContribEffective() {
   var base = trainerContribLoad(), out = {}, k;
   for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) {
@@ -22228,7 +22304,7 @@ function adminTrainerScoreExport() {
       'Dept award cuts: the greater of an absolute floor and a share of this round P90 anchor, recomputed every round with an absolute minimum, so rising performance never makes everyone top out.',
       'Dept award eligibility: at least 3 participants and average accuracy >= award threshold. Roster headcount as denominator rewards mobilising the whole team.',
       'Excellence: 0.2 per highlight, capped at 2. Participation: U/P/SP/K tiers, capped at 3, real-time.',
-      'Contribution: 1 per adopted suggestion (cap 1) + 1 per 5 approved questions (cap 1). Grand total capped at 10.'
+      'Contribution: 1 per adopted suggestion (cap 1) + 0.2 per approved question (cap 1). Grand total capped at 10.'
     ] : [
       '分母：名册中该计分单位人数（含未注册的全员）。',
       '参与人数：本届有最佳成绩的学员；达标人数：参与奖达标者。',
@@ -22237,7 +22313,7 @@ function adminTrainerScoreExport() {
       '部门奖切点：各档取「绝对保底切点」与「当期 P90 锚点 × 比例」的较大值；锚点每期自动重算并设绝对下限，整体水平上涨不会全员顶格。',
       '部门奖资格：至少 3 人参与且平均正确率达线；分母用名册全员，奖励动员全员、稀释少数尖子刷分。',
       '优秀分：0.2 分/人次，封顶 2 分；参与分：U/P/SP/K 四档，封顶 3 分，实时计入。',
-      '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 5 题 1 分（封顶 1 分）；总分封顶 10 分。'
+      '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 1 题 0.2 分（封顶 1 分）；总分封顶 10 分。'
     ];
     for (var n = 0; n < notes.length; n++) line([Q(notes[n])]);
     trainerCsvDownload(lines.join('\r\n') + '\r\n', 'trainer-score-' + c.id + '.csv');
@@ -22497,13 +22573,48 @@ function trainerDetailToggle(i) {
   el.style.display = (el.style.display === 'none') ? '' : 'none';
 }
 // 面板 HTML：只读渲染；录入与下载通过独立 id 的容器挂载，避免与赛事设置页的 trainerContribBox 冲突。
+// 计分表排序（2026-12-11）：默认按合计降序；点列表头切换升/降，同分按单位名。
+// 排序只作用于展示数组，编辑态输入框 id 用 trainerUnitKeys 固定下标，不受影响。
+var trainerSort = { key: 'total', desc: true };
+var TRAINER_SORT_COLS = {
+  unit: 'unit', roster: 'roster', joined: 'joined', eligible: 'eligible',
+  highlight: 'highlight', highlightUnique: 'highlightUnique', deptPerAll: 'deptPerAll',
+  sExcellent: 'sExcellent', sDept: 'sDept', sPart: 'sPart',
+  sSug: 'sSug', sQ: 'sQ', total: 'total'
+};
+function trainerPanelSortBy(key) {
+  if (!Object.prototype.hasOwnProperty.call(TRAINER_SORT_COLS, key)) return;
+  if (trainerSort.key === key) trainerSort.desc = !trainerSort.desc;
+  else { trainerSort.key = key; trainerSort.desc = true; }
+  trainerPanelReRender();
+}
+function trainerPanelSortRows(rows) {
+  var k = TRAINER_SORT_COLS[trainerSort.key] || 'total', dir = trainerSort.desc ? -1 : 1;
+  rows.sort(function (a, b) {
+    var av = a[k], bv = b[k];
+    if (typeof av === 'string' || typeof bv === 'string') {
+      var c = String(av || '').localeCompare(String(bv || ''));
+      return c ? c * dir : 0;
+    }
+    av = Number(av) || 0; bv = Number(bv) || 0;
+    return av === bv ? 0 : (av < bv ? -1 : 1) * dir;
+  });
+  return rows;
+}
+// 表头单元格（第二行列名行）：列名 + 当前排序箭头，点击排序。top:25px 让开第一行分组带。
+function trainerTh(key, label, bg) {
+  var click = key ? ' onclick="trainerPanelSortBy(\'' + key + '\')" title="Click to sort / 点击排序"' : '';
+  var cur = (key && trainerSort.key === key) ? ' <span style="color:#000;">' + (trainerSort.desc ? '▼' : '▲') + '</span>' : '';
+  return '<th style="position:sticky;top:25px;z-index:3;background:' + (bg || '#fff') + ';'
+    + 'text-align:center;padding:6px 6px;border-bottom:1px solid var(--a-line2);font-size:11px;'
+    + (key ? 'cursor:pointer;user-select:none;' : '') + '"' + click + '>' + escapeHtml(label) + cur + '</th>';
+}
 function trainerPanelHtml(en, d) {
   var c = raceConfOf() || {};
   var nr = loadNameRoster().rows || {};
   var partOn = !!c.partScoreOn;
   var res = trainerPanelScore(adminState.dashRaceMap, d.okRecs, nr, c.id || '', trainerContribEffective(), partOn);
-  var rows = res.rows.slice(), unknown = res.unknown || [];
-  rows.sort(function (a, b) { return b.total - a.total || (a.unit < b.unit ? -1 : 1); });
+  var rows = trainerPanelSortRows(res.rows.slice()), unknown = res.unknown || [];
   // 原地编辑：输入框 id 用 trainerUnitKeys 的固定下标，避免表格按总分排序后与台账单位错配。
   var manualContrib = trainerContribLoad(), tkeys = trainerUnitKeys(), keyIdx = {};
   for (var ki0 = 0; ki0 < tkeys.length; ki0++) keyIdx[tkeys[ki0]] = ki0;
@@ -22521,21 +22632,49 @@ function trainerPanelHtml(en, d) {
     + '<div id="ovTrainerRulesBox" style="display:' + (trainerPanelRulesOn ? 'block' : 'none') + ';margin-bottom:10px;padding:10px 12px;border:1px solid var(--a-line2);border-radius:8px;background:var(--a-bg2);font-size:11px;line-height:1.7;color:#444;">'
     + trainerScoreRulesHtml(en, res, partOn) + '</div>'
     + (trainerPanelEditOn ? '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:8px;">' + escapeHtml(t('race_admin_trainer_edit_hint')) + '</div>' : '')
-    + '<div style="overflow-x:auto;overscroll-behavior:contain;">'
-    + '<table style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap;">'
-    + '<thead><tr>';
+    + '<div class="trainer-score-scroll" style="overflow:auto;overscroll-behavior:contain;max-height:calc(100vh - 420px);min-height:180px;">'
+    + '<table style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px;white-space:nowrap;">'
+    + '<thead>';
+  // 分组带（竖色块）：只用品牌色 #C7DDF3 深浅 + 黑白灰；分组名不可排序。
+  var gJoin = 'rgba(199,221,243,.55)', gHi = 'rgba(199,221,243,.30)', gDept = 'rgba(199,221,243,.55)', gCo = 'rgba(199,221,243,.30)';
+  var bandHd = 'position:sticky;top:0;z-index:4;text-align:center;padding:5px 6px;font-size:11px;font-weight:600;color:#000;border-bottom:1px solid rgba(0,0,0,.10);';
+  var groups = en
+    ? [[en ? 'Participation' : '', 4, gJoin], ['Highlights', 3, gHi], ['Dept award', 2, gDept], ['Contribution', 2, gCo]]
+    : [['参与组', 4, gJoin], ['高亮组', 3, gHi], ['部门奖组', 2, gDept], ['共建组', 2, gCo]];
+  h += '<tr>'
+    + '<th rowspan="2" style="' + bandHd + 'background:#C7DDF3;text-align:left;left:0;z-index:6;">' + escapeHtml(en ? 'Unit' : '计分单位') + '</th>';
+  for (var gi = 0; gi < groups.length; gi++) {
+    h += '<th colspan="' + groups[gi][1] + '" style="' + bandHd + 'background:' + groups[gi][2] + ';">' + escapeHtml(groups[gi][0]) + '</th>';
+  }
+  h += '<th rowspan="2" style="' + bandHd + 'background:#C7DDF3;z-index:6;">' + escapeHtml(en ? 'Total' : '合计') + '</th>'
+    + '</tr>';
+  // 列名行：每列可点击排序，当前列显示 ▼/▲。
   var cols = en
-    ? ['Unit', 'Roster', 'Joined', 'Eligible', 'Hi·times', 'Hi·uniq', 'Per head', 'Excell', 'Dept pts', 'Part', trainerPanelEditOn ? 'Suggestions' : 'Suggest', trainerPanelEditOn ? 'Questions' : 'Bank', 'Total']
-    : ['计分单位', '全员', '参与', '达标', '高亮人次', '高亮去重', '人均题数', '优秀分', '部门奖分', '参与分', trainerPanelEditOn ? '建议条数' : '建议分', trainerPanelEditOn ? '题库题数' : '题库分', '合计'];
-  for (var ci = 0; ci < cols.length; ci++) {
-    h += '<th style="text-align:' + (ci === 0 ? 'left' : 'center') + ';padding:5px 6px;border-bottom:1px solid var(--a-line2);font-size:11px;">' + escapeHtml(cols[ci]) + '</th>';
+    ? [['Roster','roster'],['Joined','joined'],['Eligible','eligible'],['Part', 'sPart'], ['Hi·times','highlight'],['Hi·uniq','highlightUnique'],['Excell','sExcellent'], ['Per head','deptPerAll'],['Dept pts','sDept'], ['Suggest','sSug'],['Bank','sQ']]
+    : [['全员','roster'],['参与','joined'],['达标','eligible'],['参与分','sPart'], ['高亮人次','highlight'],['高亮去重','highlightUnique'],['优秀分','sExcellent'], ['人均题数','deptPerAll'],['部门奖分','sDept'], [trainerPanelEditOn ? '建议条数' : '建议分','sSug'],[trainerPanelEditOn ? '题库题数' : '题库分','sQ']];
+  if (trainerPanelEditOn) {
+    cols[9][0] = en ? 'Suggestions' : '建议条数';
+    cols[10][0] = en ? 'Questions' : '题库题数';
+  }
+  h += '<tr>';
+  var ci = 0;
+  function groupBg(i) { return i < 4 ? gJoin : (i < 7 ? gHi : (i < 9 ? gDept : gCo)); }
+  for (ci = 0; ci < cols.length; ci++) {
+    h += trainerTh(cols[ci][1], cols[ci][0], '', groupBg(ci));
   }
   h += '</tr></thead><tbody>';
   function n2(v) { return Math.round((v || 0) * 100) / 100; }
+  // 单元格：组底色 + 得分列加粗。ci 与上面 cols 一一对应。
+  function gBg(ci) { return ci < 4 ? gJoin : (ci < 7 ? gHi : (ci < 9 ? gDept : gCo)); }
+  function cCell(ci, val, bold, title) {
+    var st = 'text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);background:' + gBg(ci) + ';';
+    if (bold) st += 'font-weight:700;';
+    if (title) st += 'cursor:help;';
+    return '<td style="' + st + '"' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' + val + '</td>';
+  }
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
     var ki = Object.prototype.hasOwnProperty.call(keyIdx, r.unit) ? keyIdx[r.unit] : -1;
-    var bg = r.total > 0 ? 'background:rgba(199,221,243,.35);' : '';
     var dn = r.deptNext || {}, tip = '';
     if ((dn.joined || 0) < 3) {
       tip = en ? 'At least 3 participants required' : '至少 3 人参与才开始计分';
@@ -22545,25 +22684,25 @@ function trainerPanelHtml(en, d) {
     } else {
       tip = en ? 'Top tier reached' : '已达最高档';
     }
-    h += '<tr style="' + bg + '">'
-      + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);">'
+    h += '<tr>'
+      + '<td style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--a-line2);background:#fff;position:sticky;left:0;z-index:2;">'
       + '<span onclick="trainerDetailToggle(' + i + ')" title="' + escapeHtml(en ? 'Click to view members' : '点击展开人员明细') + '" style="cursor:pointer;">▸ '
       + escapeHtml(trainerUnitLabel(r.unit)) + '</span></td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.roster + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.joined + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.eligible + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.highlight + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + r.highlightUnique + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + (Math.round((r.deptPerAll || 0) * 10) / 10) + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sExcellent) + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);cursor:help;" title="' + escapeHtml(tip) + '">' + n2(r.sDept) + '</td>'
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sPart) + '</td>'
+      + cCell(0, r.roster, false)
+      + cCell(1, r.joined, false)
+      + cCell(2, r.eligible, false)
+      + cCell(3, n2(r.sPart), true)
+      + cCell(4, r.highlight, false)
+      + cCell(5, r.highlightUnique, false)
+      + cCell(6, n2(r.sExcellent), true)
+      + cCell(7, Math.round((r.deptPerAll || 0) * 10) / 10, false)
+      + cCell(8, n2(r.sDept), true, tip)
       + (trainerPanelEditOn && ki >= 0
-        ? '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);"><input id="ovTcSug_' + ki + '" type="number" min="0" max="9" value="' + ((manualContrib[r.unit] || {}).sug || 0) + '" style="width:54px;padding:2px 4px;border:1px solid var(--a-line2);border-radius:4px;text-align:center;font-size:12px;"><div style="font-size:10px;color:#888;">' + n2(r.sSug) + (en ? ' pt' : ' 分') + '</div></td>'
-          + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);"><input id="ovTcQ_' + ki + '" type="number" min="0" max="999" value="' + ((manualContrib[r.unit] || {}).q || 0) + '" style="width:54px;padding:2px 4px;border:1px solid var(--a-line2);border-radius:4px;text-align:center;font-size:12px;"><div style="font-size:10px;color:#888;">' + n2(r.sQ) + (en ? ' pt' : ' 分') + '</div></td>'
-        : '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sSug) + '</td>'
-          + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);">' + n2(r.sQ) + '</td>')
-      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);font-weight:700;">' + n2(r.total) + '</td>'
+        ? cCell(9, '<input id="ovTcSug_' + ki + '" type="number" min="0" max="9" value="' + ((manualContrib[r.unit] || {}).sug || 0) + '" style="width:54px;padding:2px 4px;border:1px solid var(--a-line2);border-radius:4px;text-align:center;font-size:12px;"><div style="font-size:10px;color:#888;">' + n2(r.sSug) + (en ? ' pt' : ' 分') + '</div>', true)
+          + cCell(10, '<input id="ovTcQ_' + ki + '" type="number" min="0" max="999" value="' + ((manualContrib[r.unit] || {}).q || 0) + '" style="width:54px;padding:2px 4px;border:1px solid var(--a-line2);border-radius:4px;text-align:center;font-size:12px;"><div style="font-size:10px;color:#888;">' + n2(r.sQ) + (en ? ' pt' : ' 分') + '</div>', true)
+        : cCell(9, n2(r.sSug), true)
+          + cCell(10, n2(r.sQ), true))
+      + '<td style="text-align:center;padding:4px 6px;border-bottom:1px solid var(--a-line2);background:#C7DDF3;font-weight:700;position:sticky;right:0;z-index:2;">' + n2(r.total) + '</td>'
       + '</tr>'
       + '<tr id="ovTrainerDetail_' + i + '" style="display:none;"><td colspan="13" style="padding:0;border-bottom:1px solid var(--a-line2);">'
       + trainerMemberDetailHtml(r.members, en) + '</td></tr>';
@@ -22603,7 +22742,7 @@ function trainerScoreRulesHtml(en, res, partOn) {
     'This round anchor P90 = ' + anchor + ' correct/head; tier cuts = ' + cuts + ' correct/head. The anchor is recomputed every round, so rising performance never tops everyone out.',
     'Dept award eligibility: at least 3 participants and average accuracy >= award threshold.',
     'Participation: participation and effective-participation rates score 0 / 0.5 / 1 / 1.5 by U/P/SP/K tiers, capped at 3. Currently ' + (partOn ? 'on (real-time)' : 'off') + '.',
-    'Contribution: 1 per adopted suggestion (cap 1) + 1 per 5 approved questions (cap 1). Adopted reports and suggestions are credited automatically; manual entries can be logged in the table.',
+    'Contribution: 1 per adopted suggestion (cap 1) + 0.2 per approved question (cap 1). Adopted reports and suggestions are credited automatically; manual entries can be logged in the table.',
     'Grand total capped at 10.'
   ] : [
     '统计范围：分母为名册中该计分单位人数（含未注册），分子按工号回名册查归属单位。',
@@ -22612,7 +22751,7 @@ function trainerScoreRulesHtml(en, res, partOn) {
     '本届锚点 P90 = ' + anchor + ' 题/人，五档切点 = ' + cuts + ' 题/人。锚点每期自动重算，整体水平上涨不会全员顶格。',
     '部门奖资格：至少 3 人参与且平均正确率达线。',
     '参与分：参与率与有效参与率按 U / P / SP / K 四档各计 0 / 0.5 / 1 / 1.5 分，封顶 3 分；当前' + (partOn ? '已开启，实时计入' : '未开启') + '。',
-    '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 5 题 1 分（封顶 1 分）。报错/建议被管理端采纳后自动计入，也可在表格里手工登记条数。',
+    '共建分：建议采纳每条 1 分（封顶 1 分）+ 题库更新每 1 题 0.2 分（封顶 1 分）。报错/建议被管理端采纳后自动计入，也可在表格里手工登记条数。',
     '总分封顶 10 分。'
   ];
   var h = '';
@@ -23357,6 +23496,20 @@ function renderBank(bank) {
     html += '<div class="chip '+(!bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'section\')">🏨 '+t('bank_pick_dept')+'</div>';
     html += '<div class="chip '+(bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'race\')">⏱ '+t('bank_pick_race')+'</div>';
     html += '</div>';
+    // 2026-12-11：本机错题自动归到赛事板块，点一下直接切到该板块备赛（零云读取）
+    var weakSecs = myWeakRaceSectionsOf(3);
+    if (weakSecs.length) {
+      html += '<div class="weak-strip"><span class="weak-label">'+escapeHtml(t('weak_board_label'))+'</span>';
+      for (var wi = 0; wi < weakSecs.length; wi++) {
+        var ws = weakSecs[wi];
+        html += '<span class="weak-chip" onclick="goWeakSection(\''+ws.key+'\')">'+raceSecIcon(ws.key)+' '+escapeHtml(raceSecName(ws.key))+' <b>'+ws.count+'</b> ›</span>';
+      }
+      html += '</div>';
+    }
+    html += '<div class="order-switch"><span class="order-label">'+escapeHtml(t('practice_order_label'))+'</span>';
+    html += '<div class="chip '+(state.practiceOrder==='sequence'?'active':'')+'" onclick="setPracticeOrder(\'sequence\')">'+escapeHtml(t('practice_order_seq'))+'</div>';
+    html += '<div class="chip '+(state.practiceOrder==='random'?'active':'')+'" onclick="setPracticeOrder(\'random\')">'+escapeHtml(t('practice_order_rand'))+'</div>';
+    html += '</div>';
     if (bankPickIsRace(bank)) {
       // 按答题题库：赛事同一套板块（含全题库），题数含填空（备赛练习口径）
       var rcur = state.currentRaceSec || 'all';
@@ -23422,8 +23575,18 @@ function renderBank(bank) {
   html += '<div class="search-results" id="searchResults">'+(kwVal ? searchResultsHtml(kwVal, bank, false) : '')+'</div>';
   html += '</div>';
 
+  var lastExam = lastMockScoreOf(bank);
+  var lastExamLine = lastExam
+    ? '<div class="last-exam">'+escapeHtml(t('mock_last_score')
+        .replace('{s}', String(typeof lastExam.scoreAbs === 'number' ? lastExam.scoreAbs : (lastExam.score || 0)))
+        .replace('{a}', String(lastExam.score || 0)))+'</div>'
+    : '';
   html += '<div class="menu-grid" id="bankMenuGrid" style="'+(kwVal?'display:none':'')+'">';
-  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+t('practice_done')+' '+pg.done+'/'+pg.total+(pg.complete?' · ✓'+t('practice_round_done'):'')+'</div></button>';
+  var practiceLabel = state.practiceOrder === 'random' ? t('menu_practice_random') : t('menu_practice');
+  var practiceCount = state.practiceOrder === 'random'
+    ? t('practice_random_note')
+    : t('practice_done')+' '+pg.done+'/'+pg.total+(pg.complete?' · ✓'+t('practice_round_done'):'');
+  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+practiceLabel+'</div><div class="count">'+practiceCount+'</div></button>';
   if (bankPickIsRace(bank)) {
     // 按答题题库：题数直接写在卡片上，− / + 就近调整，点卡片本体即开考（2026-12-09）
     var mockN = bankMockCountOf(bank);
@@ -23432,6 +23595,7 @@ function renderBank(bank) {
     html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')" title="'+escapeHtml(t('mock_card_tip'))+'">'
       + '<span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div>'
       + '<div class="count" id="bankMockCount">'+escapeHtml(t('mock_card_count').replace('{n}', mockN).replace('{m}', mockPool))+'</div>'
+      + lastExamLine
       + '<span class="mock-stepper" onclick="event.stopPropagation()">'
         + '<span class="ms-b'+(mockN<=1?' off':'')+'" id="bankMockMinus" onclick="bankMockStep(\''+bank+'\',-1)">−</span>'
         + '<span class="ms-n" id="bankMockNum">'+mockN+'</span>'
@@ -23440,7 +23604,7 @@ function renderBank(bank) {
       + '</span></button>';
   } else {
     var examBtnLabel = (bank === 'day21' || bank === 'tsos') ? t('exam_all').replace('{n}', getBankQuestions(bank, 'all').length) : t('randomN').replace('{n}', bankExamCount(bank));
-    html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div></button>';
+    html += '<button class="menu-btn" onclick="onBankExamClick(\''+bank+'\')"><span class="icon">📝</span><div class="label">'+t('menu_exam')+'</div><div class="count">'+examBtnLabel+'</div>'+lastExamLine+'</button>';
   }
   // 2026-11-05 改：统一进「错题本汇总页」。旧的按试卷分列表页（wrongList）既不带
   // 掌握阶，也看不到别的试卷的错题，员工从不同入口进去看到的东西不一样，容易以为
@@ -26006,6 +26170,7 @@ function renderExamResult() {
       ppq: grading.ppq, ppBlank: grading.ppBlank, passAt: grading.pass,
       scoreAbs: scoreAbs, full: fullScore, passed: passed,
       scoreOnly: examScoreOnlyMode(),   // 产品知识模拟考试只报分数，回放页沿用同一口径
+      scope: bankPracticeSkey(),        // 本场选题口径，供题库卡「上次成绩」精确匹配（2026-12-11）
       ptsByQ: ptsByQ,
       earnedByQ: earnedByQ,
       reason: state.examEndReason || '',
@@ -26744,23 +26909,26 @@ function startPractice(bank) {
   state.currentMode = 'practice';
   state.paperSession = null;
   state.recGuards = {};
+  // 2026-12-11：本轮顺序只在这里定死，提交进度时按它决定写不写 X/Y。
+  state.currentPracticeOrder = state.practiceOrder === 'random' ? 'random' : 'sequence';
+  var isRandom = state.currentPracticeOrder === 'random';
   var rawQuestions = bankPracticeQuestions(bank);
   if (rawQuestions.length === 0) { alert(t('no_questions')); return; }
 
   var sk = bankPracticeSkey(bank);
-  var progress = state.practiceProgress[sk] || 0;
+  var progress = isRandom ? 0 : (state.practiceProgress[sk] || 0);
   // 2026-12-09：所有筛选项（含按部门选具体部门）都记进度、续练、满一轮归零。
-  // 进度已按筛选项分桶，互不干扰；整卷（21 天 / 三步骤）currentSection 恒为 all，行为不变。
-  if (progress >= rawQuestions.length) {
+  // 随机模式不碰顺序进度，也不做「到期题前置」——本轮就是整池洗牌。
+  if (!isRandom && progress >= rawQuestions.length) {
     state.practiceProgress[sk] = 0;
     progress = 0;
     saveState();
   }
-  // 新开一轮：到期错题先出现（本板块内，不跨章节）。中途续练保持原顺序。
-  if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
+  if (isRandom) rawQuestions = shuffleArray(rawQuestions.slice());
+  else if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
 
   state.questions = prepareQuestions(rawQuestions);
-  state.currentIndex = (progress > 0)
+  state.currentIndex = (!isRandom && progress > 0)
     ? Math.min(progress, state.questions.length - 1) : 0;
   state.selectedAnswers = {};
   state.showAnswer = false;
@@ -27127,7 +27295,8 @@ function submitAnswer() {
   else if (state.currentMode === 'practice') studyBump('practice');
   
   // 2026-12-09：所有筛选口径的顺序练习都记进度（含按部门选具体部门）
-  if (state.currentMode === 'practice') {
+  // 2026-12-11：随机练习不写 X/Y，否则洗牌后的下标会把顺序进度跳乱。
+  if (state.currentMode === 'practice' && state.currentPracticeOrder !== 'random') {
     var sk = bankPracticeSkey();
     state.practiceProgress[sk] = Math.max(
       state.practiceProgress[sk] || 0,
