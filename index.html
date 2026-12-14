@@ -5703,6 +5703,10 @@ var adminState = {
   ovBoardTab: 'person',// person / dept
   ovDrawer: null,      // {kind:'people'|'log'|'emp'|'dept', arg}
   vchShow: 'all',      // 核销台清单筛选：all / todo / done
+  vchDept: 'all',      // 核销台部门筛选：'all' 或部门榜分组键（2026-12-14 新增）
+  vchSel: {},          // 核销台多选：{工号: true}，只核销当前可见且未核销的人
+  vchBatchBusy: false, // 批量核销进行中（按钮置灰，串行写云端，绝不并发）
+  vchBatchMsg: '',     // 批量核销进度 / 结果提示
   bank: null,
   section: 'all',
   search: '',
@@ -6341,6 +6345,19 @@ var I18N = {
   race_vch_nomatch: {cn:'没有找到这个工号，请核对后重试', en:'No employee ID matches — please check and retry'},
   race_vch_redeem: {cn:'核销', en:'Redeem'},
   race_vch_ok: {cn:'已核销，可以发奖了', en:'Redeemed — hand over the gift'},
+  // 部门筛选 + 批量核销（2026-12-14：参与奖改由部门经理统一领回）
+  race_vch_dept: {cn:'部门筛选', en:'Department'},
+  race_vch_dept_all: {cn:'全部部门', en:'All departments'},
+  race_vch_dept_scope: {cn:'部门按排行榜分组口径统计', en:'Departments follow the leaderboard grouping'},
+  race_vch_dept_count: {cn:'当前筛选 {n} 人 · 待兑换 {a}', en:'{n} shown · {a} to redeem'},
+  race_vch_sel_all: {cn:'全选待兑换', en:'Select all pending'},
+  race_vch_sel_none: {cn:'取消勾选', en:'Clear selection'},
+  race_vch_sel_n: {cn:'已勾选 {n} 张', en:'{n} selected'},
+  race_vch_batch: {cn:'批量核销', en:'Batch redeem'},
+  race_vch_batch_none: {cn:'请先勾选待兑换的券', en:'Select at least one pending voucher first'},
+  race_vch_batch_confirm: {cn:'确认一次性核销选中的 {n} 张兑换券？核销后不可重复兑奖。', en:'Redeem {n} selected vouchers at once? Each voucher can only be used once.'},
+  race_vch_batch_busy: {cn:'正在核销 {i}/{n}，请勿关闭页面…', en:'Redeeming {i}/{n} — please keep this page open…'},
+  race_vch_batch_done: {cn:'批量完成：新核销 {ok} 张 · 原本已核销 {dup} 张 · 待联网确认 {q} 张', en:'Batch done: {ok} redeemed · {dup} already used · {q} pending sync'},
 
   // ===== 答题赛总览（管理端实时看板）=====
   ov_title: {cn:'答题赛总览', en:'Quiz Race Overview'},
@@ -20887,6 +20904,11 @@ function vchSetRefreshBusy(on) {
 function adminVoucherLoad(force) {
   var c = raceConfOf();
   if (!c || !c.id) { adminState.vchState = 'fail'; return; }
+  // 换届 = 换名单：旧的勾选和部门选项一律作废，防止把上一届的勾选带进新一届
+  if (adminState.vchRid && adminState.vchRid !== c.id) {
+    adminState.vchSel = {}; adminState.vchDept = 'all';
+    adminState.vchBatchBusy = false; adminState.vchBatchMsg = '';
+  }
   if (!force && adminState.vchState === 'ready' && adminState.vchRid === c.id && adminState.vchLoadKind === (adminState.vchKind || 'part')) {
     vchFlushPending().then(function (n) {
       if (!n) return;
@@ -20924,6 +20946,7 @@ function adminVoucherLoad(force) {
         out.push({
           emp: normEmpNo(rw.emp), cn: rw.cn || '', en: rw.en || '',
           dept: deptDisplayName(raceDeptPersonLabel(rw.div, rw.dept)),
+          vchDept: vchDeptGroupOf({ snap: { div: rw.div, dept: rw.dept, emp: rw.emp } }, null, rw.div, rw.dept),
           correct: rw.correct || 0, boards: rw.boards || [],
           code: raceRankVoucherCodeOf(rw.emp, rid),
           rec: raceAwardRecByKind(rid, rw.emp, 'rank'),
@@ -20954,6 +20977,7 @@ function adminVoucherLoad(force) {
         cn: String(sn.cn || r.cn || ''),
         en: String(sn.en || r.en || ''),
         dept: deptDisplayName(raceDeptPersonLabel(r.div, r.dept)),
+        vchDept: vchDeptGroupOf(r.raw, null, r.div, r.dept),
         correct: _vq.correct,
         days: _vq.days,
         byDays: _vq.byDays,
@@ -21143,13 +21167,173 @@ function adminVoucherByCode() {
   adminState.vchMsgBad = true;
   adminVoucherPaint();
 }
+// ===== 部门筛选 + 批量核销（2026-12-14：参与奖改由部门经理统一领回）=====
+// 部门分组唯一出口 = 部门榜分组 raceDeptBoardRankUnitOf（名册完整时含工程/财务/市场销售
+// 归并、HR 拆分）；名册缺失 / 老测试夹具退回名单里显示的部门，保证首次安装也能筛。
+function vchDeptGroupOf(raw, race, divCn, deptCn) {
+  var g = '';
+  try {
+    if (typeof raceDeptBoardRankUnitOf === 'function') {
+      g = String(raceDeptBoardRankUnitOf(raw || null, race || null) || '').trim();
+    }
+  } catch (e) {}
+  if (g) return g;
+  var s = String(deptCn || divCn || '').trim();
+  var parts = s.split(/\s*\u00b7\s*/);
+  return (parts.length > 1 ? parts[parts.length - 1] : s).trim();
+}
+function vchDeptKeyOf(r) {
+  if (!r) return '';
+  var k = String(r.vchDept || '').trim();
+  if (k) return k;
+  return vchDeptGroupOf(null, null, r.div, r.dept);
+}
+function vchDeptOptions() {
+  var rows = adminState.vchRows || [], seen = {}, out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var k = vchDeptKeyOf(rows[i]);
+    if (!k || seen[k]) continue;
+    seen[k] = 1; out.push(k);
+  }
+  out.sort(function (a, b) { return String(a).localeCompare(String(b), 'zh-Hans-CN'); });
+  return out;
+}
+// 当前可见 = 搜索词 ∩ 部门 ∩ 待兑换/已核销；批量核销只认这里的人，绝不小心核到筛选外的券
+function vchVisibleRows() {
+  var list = vchMatchRows(adminState.vchQuery).list;
+  var dep = String(adminState.vchDept || 'all');
+  if (dep !== 'all') {
+    var by = [];
+    for (var i = 0; i < list.length; i++) if (vchDeptKeyOf(list[i]) === dep) by.push(list[i]);
+    list = by;
+  }
+  var vshow = adminState.vchShow || 'all';
+  if (vshow !== 'all') {
+    var fl = [];
+    for (var j = 0; j < list.length; j++) {
+      var done = !!(list[j].rec || list[j].pendingSync);
+      if ((vshow === 'done') === done) fl.push(list[j]);
+    }
+    list = fl;
+  }
+  return list;
+}
+function adminVoucherSetDept(v) {
+  adminState.vchDept = String(v == null ? 'all' : v) || 'all';
+  try { adminVoucherPaint(); } catch (e) {}
+}
+function adminVoucherToggleSel(emp, on) {
+  emp = normEmpNo(emp);
+  if (!emp) return;
+  if (on) adminState.vchSel[emp] = true;
+  else delete adminState.vchSel[emp];
+  try { adminVoucherPaint(); } catch (e) {}
+}
+function adminVoucherSelectAll(on) {
+  var rows = vchVisibleRows();
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i], emp = normEmpNo(r.emp);
+    if (!emp || r.rec || r.pendingSync) continue;
+    if (on) adminState.vchSel[emp] = true;
+    else delete adminState.vchSel[emp];
+  }
+  try { adminVoucherPaint(); } catch (e) {}
+}
+function vchSelectedCount() {
+  var n = 0, sel = adminState.vchSel || {};
+  for (var k in sel) if (Object.prototype.hasOwnProperty.call(sel, k) && sel[k]) n++;
+  return n;
+}
+function adminVoucherBatchBarHtml() {
+  var n = vchSelectedCount(), busy = !!adminState.vchBatchBusy;
+  var vis = vchVisibleRows(), todo = 0;
+  for (var i = 0; i < vis.length; i++) if (!vis[i].rec && !vis[i].pendingSync) todo++;
+  var h = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 2px;">';
+  h += '<span id="vchSelCount" style="font-size:11.5px;color:#888;">'
+    + escapeHtml(t('race_vch_sel_n').replace('{n}', String(n))) + '</span>';
+  h += '<button class="action-btn secondary" style="padding:5px 9px;font-size:11.5px;" onclick="adminVoucherSelectAll(true)">'
+    + t('race_vch_sel_all') + '</button>';
+  h += '<button class="action-btn secondary" style="padding:5px 9px;font-size:11.5px;" onclick="adminVoucherSelectAll(false)">'
+    + t('race_vch_sel_none') + '</button>';
+  h += '<button class="action-btn primary" style="padding:5px 11px;font-size:11.5px;"'
+    + ((n && !busy && todo) ? '' : ' disabled') + ' onclick="adminVoucherBatchRedeem()">🎟 '
+    + t('race_vch_batch') + '</button>';
+  h += '</div>';
+  if (adminState.vchBatchMsg) {
+    h += '<div style="font-size:11.5px;color:#8a6d00;line-height:1.5;">' + escapeHtml(adminState.vchBatchMsg) + '</div>';
+  }
+  return h;
+}
+function adminVoucherBatchRedeem() {
+  var c = raceConfOf();
+  if (!c || !c.id) { adminToast(t('race_no_conf')); return; }
+  if (adminState.vchBatchBusy) return;
+  var rows = vchVisibleRows(), emps = [], seen = {};
+  for (var i = 0; i < rows.length; i++) {
+    var emp = normEmpNo(rows[i].emp);
+    if (!emp || !adminState.vchSel[emp] || rows[i].rec || rows[i].pendingSync || seen[emp]) continue;
+    seen[emp] = 1; emps.push(emp);
+  }
+  if (!emps.length) { adminToast(t('race_vch_batch_none'), false); return; }
+  if (!confirm(t('race_vch_batch_confirm').replace('{n}', String(emps.length)))) return;
+  var rid = c.id, kind = (adminState.vchKind === 'rank') ? 'rank' : 'part';
+  var total = emps.length, done = 0, dup = 0, queued = 0;
+  var keepY = vchScrollState();
+  adminState.vchBatchBusy = true;
+  adminState.vchBatchMsg = t('race_vch_batch_busy').replace('{i}', '0').replace('{n}', String(total));
+  adminVoucherPaint();
+  function finish() {
+    adminState.vchBatchBusy = false;
+    adminState.vchBatchMsg = t('race_vch_batch_done')
+      .replace('{ok}', String(done)).replace('{dup}', String(dup)).replace('{q}', String(queued));
+    adminState.vchMsg = adminState.vchBatchMsg;
+    adminState.vchMsgBad = queued > 0;
+    adminVoucherRefreshRows();
+    adminVoucherPaint();
+    vchRestoreScroll(keepY);
+    return Promise.resolve({ ok: done, dup: dup, queued: queued });
+  }
+  function step(i) {
+    if (i >= total) return finish();
+    var emp = emps[i], key = raceAwardKeyOf(emp, kind), backoff = [0, 1200, 3000];
+    function attempt(k) {
+      // 与单张核销同一出口：读整行 → 只改一格 → 写回；串行执行，绝不并发写同一行
+      return adminVoucherRedeemOne(rid, key, 'admin').then(function (res) {
+        if (res && res.dup) dup++; else done++;
+        vchMarkLocal(rid, key, (res && res.rec) || null);
+        delete adminState.vchSel[emp];
+        adminState.vchBatchMsg = t('race_vch_batch_busy').replace('{i}', String(i + 1)).replace('{n}', String(total));
+        adminVoucherRefreshRows(); adminVoucherPaint();
+        return step(i + 1);
+      }, function () {
+        if (k + 1 < backoff.length) {
+          return new Promise(function (ok) { setTimeout(ok, backoff[k + 1]); }).then(function () { return attempt(k + 1); });
+        }
+        // 三次不通：先入队再继续，联网后 vchFlushPending 幂等补写
+        enqueueVch(rid, key); queued++;
+        delete adminState.vchSel[emp];
+        adminState.vchBatchMsg = t('race_vch_batch_busy').replace('{i}', String(i + 1)).replace('{n}', String(total));
+        adminVoucherRefreshRows(); adminVoucherPaint();
+        return step(i + 1);
+      });
+    }
+    return attempt(0);
+  }
+  return step(0);
+}
 // 🔴 核销页的输入框绝不能整页重绘（2026-11-17 现场反馈）：
 // <input> 一被销毁重建，手机输入法就重置回拼音键盘，输一个数字弹一次拼音，
 // 大批量核销时极慢。所以搜索 / 核销只重画下面两个容器，输入框元素始终不动。
 function adminVoucherSearchInput(v) {
   adminState.vchQuery = String(v == null ? '' : v);
   var l = document.getElementById('vchListWrap');
-  if (l) vchKeepScroll(function () { l.innerHTML = adminVoucherListHtml(); });
+  if (l) vchKeepScroll(function () {
+    l.innerHTML = adminVoucherListHtml();
+    var b = document.getElementById('vchBatchBar');
+    if (b) b.innerHTML = adminVoucherBatchBarHtml();
+    var dc = document.getElementById('vchDeptCount');
+    if (dc) dc.innerHTML = adminVoucherDeptCountHtml();
+  });
   else { try { render(); } catch (e) {} }
 }
 // 核销框只负责核销：不筛下方名单、不改搜索框（2026-11-17 现场反馈第二次）。
@@ -21255,6 +21439,11 @@ function adminVoucherCountHtml() {
   return escapeHtml(t('race_vch_count')
     .replace('{n}', String(rows.length)).replace('{a}', String(un)).replace('{b}', String(rows.length - un)));
 }
+function adminVoucherDeptCountHtml() {
+  var vis = vchVisibleRows(), todo = 0;
+  for (var i = 0; i < vis.length; i++) if (!vis[i].rec && !vis[i].pendingSync) todo++;
+  return escapeHtml(t('race_vch_dept_count').replace('{n}', String(vis.length)).replace('{a}', String(todo)));
+}
 function adminVoucherListHtml() {
   var en = state.lang === 'en';
   var rows = adminState.vchRows || [];
@@ -21269,27 +21458,26 @@ function adminVoucherListHtml() {
   } else if (!rows.length) {
     html += '<div style="padding:14px;text-align:center;color:#888;font-size:13px;">' + escapeHtml(t('race_vch_none_list')) + '</div>';
   } else {
-    // 复用与核销框一致的匹配打分（工号后几位优先），保证「搜到的」和「输工号核销的」是同一套规则
-    var list = vchMatchRows(adminState.vchQuery).list;
-    var vshow = adminState.vchShow || 'all';
-    if (vshow !== 'all') {
-      var fl = [];
-      for (var fi = 0; fi < list.length; fi++) {
-        var fdone = !!(list[fi].rec || list[fi].pendingSync);
-        if ((vshow === 'done') === fdone) fl.push(list[fi]);
-      }
-      list = fl;
-    }
+    // 部门筛选 / 待办筛选 / 搜索统一走 vchVisibleRows，批量核销也只认这一份视线内的名单
+    var list = vchVisibleRows();
     for (var i = 0; i < list.length; i++) {
       var r = list[i];
       var done = !!(r.rec || r.pendingSync);
       html += '<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;margin-bottom:6px;'
         + 'border:1px solid ' + (done ? '#e2e6ea' : '#f0d9a8') + ';border-radius:10px;background:' + (done ? '#fafbfc' : '#fffdf5') + ';">';
+      html += '<input type="checkbox" ' + (done ? 'disabled ' : '')
+        + ((adminState.vchSel && adminState.vchSel[r.emp]) ? 'checked ' : '')
+        + 'onchange="adminVoucherToggleSel(\'' + jsKey(r.emp) + '\',this.checked)"'
+        + ' style="flex:0 0 auto;width:16px;height:16px;accent-color:#000;cursor:pointer;"'
+        + ' aria-label="' + escapeHtml(r.emp) + '">';
       html += '<div style="flex:1;min-width:0;">';
       html += '<div style="font-size:13.5px;font-weight:600;color:#000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
         + escapeHtml(en ? (r.en || r.cn || r.emp) : (r.cn || r.en || r.emp))
         + ' <span style="font-family:monospace;font-size:12px;color:#888;font-weight:400;">' + escapeHtml(r.emp) + '</span></div>';
-      html += '<div style="font-size:11.5px;color:#888;margin-top:1px;">' + escapeHtml(r.dept || '—')
+      // 部门按排行榜分组键显示，与筛选下拉一一对应，经理不用猜"这个人算哪个部门"
+      var dkey = vchDeptKeyOf(r);
+      html += '<div style="font-size:11.5px;color:#888;margin-top:1px;">'
+        + escapeHtml(dkey ? deptDisplayName(dkey) : (r.dept || '—'))
         + ' · ' + (en ? 'correct ' : '答对 ') + r.correct + '</div>';
       html += '<div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#8a6d00;margin-top:1px;'
         + (done ? 'text-decoration:line-through;color:#b0b8bf;' : '') + '">' + escapeHtml(r.code) + '</div>';
@@ -21327,6 +21515,10 @@ function adminVoucherPaint() {
     if (m) m.innerHTML = adminVoucherMsgHtml();
     if (h) h.innerHTML = adminVoucherHitHtml();
     if (n) n.innerHTML = adminVoucherCountHtml();
+    var b = document.getElementById('vchBatchBar');
+    if (b) b.innerHTML = adminVoucherBatchBarHtml();
+    var dc = document.getElementById('vchDeptCount');
+    if (dc) dc.innerHTML = adminVoucherDeptCountHtml();
     l.innerHTML = adminVoucherListHtml();
   });
 }
@@ -21578,6 +21770,9 @@ function adminVoucherSwitchKind(kind) {
   adminState.vchKind = kind;
   adminState.vchState = ''; adminState.vchRows = []; adminState.vchCode = ''; adminState.vchLast = '';
   adminState.vchMsg = ''; adminState.vchQuery = '';
+  // 切换奖项类型 = 换了一份名单：部门选项与勾选都作废，避免把参与奖的勾选带到个人奖
+  adminState.vchDept = 'all'; adminState.vchSel = {};
+  adminState.vchBatchBusy = false; adminState.vchBatchMsg = '';
   adminVoucherLoad(true);
 }
 function renderAdminVouchers() {
@@ -21652,6 +21847,24 @@ function renderAdminVouchers() {
     + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"'
     + ' oninput="adminVoucherSearchInput(this.value)"'
     + ' style="width:100%;padding:8px 10px;border:1px solid #d8dee4;border-radius:8px;font-size:13px;margin-bottom:8px;">';
+  // 部门筛选 + 批量核销（2026-12-14）：下拉元素本身不参与局部重绘，避免打断操作员
+  html += '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">';
+  html += '<label for="vchDeptSel" style="font-size:11.5px;color:#888;">' + t('race_vch_dept') + '</label>';
+  html += '<select id="vchDeptSel" onchange="adminVoucherSetDept(this.value)" style="padding:6px 8px;'
+    + 'border:1px solid #d8dee4;border-radius:8px;font-size:12px;max-width:190px;">';
+  html += '<option value="all"' + (adminState.vchDept === 'all' ? ' selected' : '') + '>'
+    + t('race_vch_dept_all') + '</option>';
+  var vdOpts = vchDeptOptions();
+  for (var vdi = 0; vdi < vdOpts.length; vdi++) {
+    var vdk = vdOpts[vdi];
+    html += '<option value="' + escapeHtml(vdk) + '"' + (adminState.vchDept === vdk ? ' selected' : '') + '>'
+      + escapeHtml(deptDisplayName(vdk)) + '</option>';
+  }
+  html += '</select>';
+  html += '<span id="vchDeptCount" style="font-size:11px;color:#888;">' + adminVoucherDeptCountHtml() + '</span>';
+  html += '</div>';
+  html += '<div style="font-size:11px;color:#9aa4b0;margin-bottom:2px;">' + escapeHtml(t('race_vch_dept_scope')) + '</div>';
+  html += '<div id="vchBatchBar">' + adminVoucherBatchBarHtml() + '</div>';
   // 🔴 名单框高度同样钉死（2026-11-17 现场第三次反馈）：
   // 搜索/刷新会让行数在 0 和 500 之间跳，框高随行数变 → 文档高度变 → 页面上下弹。
   // 固定 420px、内部滚动后，筛多筛少只影响框内滚动条，外部布局纹丝不动。
