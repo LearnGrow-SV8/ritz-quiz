@@ -6498,7 +6498,7 @@ var I18N = {
   badge_admin_rule_newbie: {cn:'首周打卡 N 天（终身一次）', en:'N days in first week (one-off)'},
   // 2026-12-14 两枚新彩蛋
   badge_admin_rule_morning: {cn:'早起鸟（6:00–8:00 打卡 N 次，每期一枚）', en:'Early bird (N check-ins 6–8 AM, per round)'},
-  badge_admin_rule_crosssec: {cn:'博览群英（单期答过 N 个板块，每期一枚）', en:'Well-rounded (N sections in one round, per round)'},
+  badge_admin_rule_crosssec: {cn:'博览群英（单期 N 个板块各答对 6 题以上，每期一枚）', en:'Well-rounded (6+ correct in each of N sections, per round)'},
   // 竞速闯关 / 学习沉淀 / 限定主题（2026-11-04）
   badge_admin_rule_dept_top: {cn:'板块速答榜当期前 N 名（赛季结束后结算）', en:'Top N on a module board (settled after the round ends)'},
   badge_admin_rule_all_top: {cn:'全题库速答榜当期前 N 名（每期一枚）', en:'Top N on the all-question board this round'},
@@ -6681,7 +6681,7 @@ var I18N = {
   rv_cal_redo_all_done: {cn:'本组错题已全部巩固完成，可随时再练。', en:'All mistakes in this run are cleared \u2014 practice again anytime.'},
   race_cal_makeup_note: {cn:'✍ 这一天是补签（通过产品知识挑战补回）。', en:'✍ Restored via a make-up product-knowledge quiz.'},
   race_cal_makeup_day: {cn:'补签', en:'Make-up'},
-  race_badge_mine_hint: {cn:'连续打卡徽章每一期都能重新拿一次，跨期没断的话会接着累计；累计型徽章终身只拿一次。名字旁边带 ×N 表示你在 N 个周期里都拿到了这枚。点「设为展示徽章」可以挑选一枚挂在排行榜你的名字旁（不选则默认展示最近获得的一枚）。', en:'Streak badges can be earned again in every round \u2014 an unbroken streak keeps counting across rounds. All-time badges are earned once only. \u00d7N means you earned that badge in N different rounds. Tap "Show on leaderboard" to pin one badge next to your name on the leaderboard (defaults to your most recently earned one).'},
+  race_badge_mine_hint: {cn:'获得的徽章永久保留在这里。连续打卡徽章每一期都能重新拿一次，跨期没断的话会接着累计；累计型徽章终身只拿一次。名字旁边带 ×N 表示你在 N 个周期里都拿到了这枚。点「设为展示徽章」挑一枚挂在排行榜你的名字旁，选了会一直展示、不被新徽章顶掉（不选则默认最近获得的一枚）。', en:'Earned badges stay with you forever. Streak badges can be earned again in every round \u2014 an unbroken streak keeps counting across rounds. All-time badges are earned once only. \u00d7N means you earned that badge in N different rounds. Tap "Show on leaderboard" to pin one badge next to your name \u2014 your pick stays put even if you earn newer badges (otherwise your most recent one shows).'},
   race_badge_set_show: {cn:'设为展示徽章', en:'Show on leaderboard'},
   race_badge_showing: {cn:'展示中 · 点击取消', en:'Shown \u2014 tap to unpin'},
   badge_admin_title: {cn:'徽章设置', en:'Badge settings'},
@@ -13164,6 +13164,8 @@ var BADGE_RULE_PERFECT = 'perfect';
 var BADGE_RULE_FAST = 'fast';
 // 闪电快手的第二道门槛（2026-11-05 运营定稿：至少答对 8 题才算，避免蒙对 5 题就秒过）
 var BADGE_FAST_MIN_ANS = 8;
+// 博览群英的第二道门槛（2026-12-14 用户定稿：每个板块都要答对 6 题以上，光留下足迹不算）
+var BADGE_CROSSSEC_MIN_CORRECT = 6;
 var BADGE_RULE_NEWBIE = 'newbie';
 var BADGE_RULE_DEPT_TOP = 'dept_top';
 var BADGE_RULE_ALL_TOP = 'all_top';
@@ -13176,7 +13178,8 @@ var BADGE_RULE_THEME = 'theme';
 var BADGE_RULE_ACC = 'acc';
 // 2026-12-14 两枚新彩蛋：
 //   morning  早起鸟 —— 北京时间 6:00–8:00 打卡满 N 次（同届累计，按流水 ts 判断）
-//   crosssec 博览群英 —— 单期内在 N 个不同板块都有答题记录（按流水 sec 去重）
+//   crosssec 博览群英 —— 单期内在 N 个不同板块各答对 BADGE_CROSSSEC_MIN_CORRECT 题以上
+//             （按流水 sec 累计答对数 c，2026-12-14 用户加码：去过不算、要真学进去）
 var BADGE_RULE_MORNING = 'morning';
 var BADGE_RULE_CROSSSEC = 'crosssec';
 var BADGE_SPECIAL_RULES = [BADGE_RULE_NIGHT, BADGE_RULE_WEEKEND, BADGE_RULE_PERFECT, BADGE_RULE_FAST, BADGE_RULE_NEWBIE,
@@ -13261,7 +13264,11 @@ var BADGE_DESC_TEXT = {
   bd_t30:     { cn: '全平台历史累计打卡满 30 天，步步积累', en: '30 check-in days all-time — step by step' },
   bd_t60:     { cn: '全平台历史累计打卡满 60 天，勤学不止', en: '60 check-in days all-time — never stop learning' },
   bd_t100:    { cn: '全平台历史累计打卡满 100 天，长期坚持的学习者', en: '100 check-in days all-time — the long runner' },
-  bd_gen_master: { cn: '本届榜单名列前茅的优异者', en: 'Among the best on this round\'s leaderboard' },
+  bd_gen_master: { cn: '本届品牌与酒店知识榜名列前茅的优异者', en: 'Among the best on this round\'s Brand & Hotel Knowledge board' },
+  bd_rooms_master: { cn: '本届房务部榜名列前茅的优异者', en: 'Among the best on this round\'s Rooms board' },
+  bd_fb_master: { cn: '本届餐饮部榜名列前茅的优异者', en: 'Among the best on this round\'s F&B board' },
+  bd_cul_master: { cn: '本届厨房部榜名列前茅的优异者', en: 'Among the best on this round\'s Culinary board' },
+  bd_all_master: { cn: '本届全题库榜名列前茅的优异者', en: 'Among the best on this round\'s All-Bank board' },
   bd_wrong:   { cn: '累计完成 50 道错题重做，主动攻克知识薄弱点', en: '50 wrong answers redone — you fix what you miss' },
   bd_fav:     { cn: '累计收藏 20 道题目，收纳重点知识考题', en: '20 questions saved — your own key-point shelf' },
   bd_prac:    { cn: '练习模式累计完成 100 道练习，温故巩固知识', en: '100 practice answers — review makes it stick' },
@@ -13277,7 +13284,7 @@ var BADGE_DESC_TEXT = {
   bd_acc40:   { cn: '单场连续答对 40 题不出错，炉火纯青', en: '40 correct in a row in one run — consummate skill' },
   bd_perf20:  { cn: '单场限时竞速答对 20 题以上，满分达人的实力见证', en: '20+ correct in one race run — a true marksman' },
   bd_morning: { cn: '北京时间 6:00–8:00 打卡满 3 次（同届累计），早起学习好习惯', en: '3 check-ins between 6 AM and 8 AM (same round) — early bird' },
-  bd_crosssec:{ cn: '单期内在 4 个不同板块都留下答题记录，博览群英', en: 'Answer in 4 different sections within one round — well-rounded' },
+  bd_crosssec:{ cn: '单期内在 4 个不同板块各答对 6 题以上，博览群英', en: '6+ correct answers in each of 4 sections within one round — well-rounded' },
   bd_theme1:  { cn: '✨ 月度限定 · 当期打卡满 8 天且累计答对 50 题', en: '\u2728 Monthly limited \u00b7 8 check-ins + 50 correct answers this round' },
   // 12 月场第二期：品牌文化探索狮（brand & hotel knowledge）
   bd_theme2:  { cn: '✨ 月度限定 · 品牌与酒店知识打卡 8 天、答对 50 题', en: '\u2728 Monthly limited \u00b7 8 check-ins + 50 correct answers in Brand & Hotel Knowledge' }
@@ -13286,9 +13293,9 @@ var BADGE_DESC_TEXT = {
 // 硬规则：全站徽章图标必须唯一，不做"一图多章"。
 // 新增徽章前：先按语义在本表检索 → 若已有图标更贴合新徽章，不要直接复用，
 // 先告诉用户"图标重复"，并给出旧徽章可替换的候选，等确认后再改（详见项目记忆）。
-// 当前占用（30 枚，逐枚权威定义见 badgeDefaultCatalog().list 的 icon 字段）：
+// 当前占用（34 枚，逐枚权威定义见 badgeDefaultCatalog().list 的 icon 字段）：
 //   打卡系 ✨ 🔥 🌋 🏅 🏆 · 📅 🌟 🗓️ · 🌿 🌳 👑
-//   竞速系 ⭐
+//   竞速系 ⭐ 🛏 🍽 🍳 🏛（五张发奖榜各一枚）
 //   学习系 🔍 🔖 📖
 //   彩蛋系 🌱 🦉 ⚔️ 💯 ⚡ · 🌅 🧭
 //   精准系 🎯 🏹 💎 · 🤺 🥇
@@ -13304,7 +13311,7 @@ function badgeDefaultCatalog() {
   var WG = BADGE_RULE_WRONG, FV = BADGE_RULE_FAV, PR = BADGE_RULE_PRACTICE, TH = BADGE_RULE_THEME;
   var AC = BADGE_RULE_ACC, MORNING = BADGE_RULE_MORNING, CROSSSEC = BADGE_RULE_CROSSSEC;
   var cat = {
-    ver: 10,
+    ver: 11,
     list: [
       badgeDef('bd_s3', S, 3, '星火初燃', 'First Spark', '✨', 1, '#ffd27f', '#ff9a3c'),
       badgeDef('bd_s5', S, 5, '灼灼微光', 'Steady Glow', '🔥', 2, '#ffc46b', '#ff7a00'),
@@ -13321,6 +13328,12 @@ function badgeDefaultCatalog() {
       // 测试场人少、上榜≈参与，徽章含金量不足。改为一枚「品牌与酒店知识大师」，绑 general 榜，
       // 且必须管理端确认个人奖名单后才发（见 raceAwardRankBadges），与名单口径严格一致。
       badgeDef('bd_gen_master', DT, 10, '品牌与酒店知识大师', 'Brand & Hotel Knowledge Master', '⭐', 5, '#c7ddf3', '#3f74ad', '', 0, 'general'),
+      // 2026-12-14 补齐五张发奖榜：房务/餐饮/厨房挂 dept_top+sec，全题库挂 all_top（'all' 不算 badgeSecValid）。
+      // 规则与榜单高亮同源（V3 最佳归属榜 boards=[winBoard]），名单经管理端核对发布后才发。
+      badgeDef('bd_rooms_master', DT, 10, '房务部大师', 'Rooms Master', '🛏', 5, '#c7ddf3', '#3f74ad', '', 0, 'rooms'),
+      badgeDef('bd_fb_master', DT, 10, '餐饮部大师', 'F&B Master', '🍽', 5, '#c7ddf3', '#3f74ad', '', 0, 'fb'),
+      badgeDef('bd_cul_master', DT, 10, '厨房部大师', 'Culinary Master', '🍳', 5, '#c7ddf3', '#3f74ad', '', 0, 'culinary'),
+      badgeDef('bd_all_master', AT, 10, '全题库大师', 'All-Bank Master', '🏛', 5, '#c7ddf3', '#3f74ad', '', 0, ''),
       badgeDef('bd_wrong', WG, 50, '错题猎手', 'Mistake Hunter', '🔍', 3, '#d7c4f5', '#6b46c1'),
       badgeDef('bd_fav', FV, 20, '考点收藏家', 'Key Point Collector', '🔖', 3, '#ffe9a8', '#c08a00'),
       badgeDef('bd_prac', PR, 100, '温故知新', 'Review Master', '📖', 3, '#bfe3ff', '#1a5c96'),
@@ -13560,6 +13573,26 @@ function badgePatchAdd20261214(list) {
   }
   return added;
 }
+// 2026-12-14 竞速四榜徽章按 id 注入：独立一批（不与上面五枚共用 touched，否则已含五枚的目录会跳过）。
+// 尊重管理员删除：只要目录里还留着四枚中的任意一枚，就认定补丁已生效，不再补；四枚全删才重新注入。
+var BADGE_SPEED4_IDS = ['bd_rooms_master', 'bd_fb_master', 'bd_cul_master', 'bd_all_master'];
+function badgePatchSpeed4(list) {
+  var have = {}, touched = false, i;
+  for (i = 0; i < list.length; i++) {
+    if (!list[i]) continue;
+    have[list[i].id] = 1;
+    if (BADGE_SPEED4_IDS.indexOf(list[i].id) >= 0) touched = true;
+  }
+  if (touched) return false;
+  var defs = badgeDefaultCatalog().list, added = false;
+  for (i = 0; i < defs.length; i++) {
+    var d = defs[i];
+    if (BADGE_SPEED4_IDS.indexOf(d.id) < 0 || have[d.id]) continue;
+    list.push(Object.assign({}, d));
+    added = true;
+  }
+  return added;
+}
 // 夜猫子门槛 1 次 → 3 次（2026-11-13）：与管理端发布无关，按值打补丁 —— 已发布的云端目录、
 // 各设备本地缓存里的旧目录（bd_night n=1）读到内存时统一升到 3，口径全站一致。
 function badgePatchNightN(list) {
@@ -13662,6 +13695,8 @@ function raceBadgeCatalog() {
   badgePatchAddAcc(list);
   // 2026-12-14 五枚新徽章：按 id 幂等补齐（时间戳版本目录也能拿到）
   badgePatchAdd20261214(list);
+  // 2026-12-14 竞速四榜徽章：独立批次按 id 补齐
+  badgePatchSpeed4(list);
   // 已下线的 id 一律剔掉：云端目录若还是旧版（管理员没重发布 / 旧缓存），界面也不会再画出来
   badgeDropRetired(list);
   // 图标去重（按值补丁，幂等）：旧缓存 / 云端旧目录里的重复图标读到内存时统一改掉
@@ -14041,27 +14076,38 @@ function raceComputeAwards(rec) {
       }
     }
   }
-  // 博览群英（2026-12-14）：单期内出现过的不同板块数 ≥ N（按流水 sec 去重，'all' 不计）。
-  // 达标日记在该届首次集齐第 N 个板块那条流水那天；历史流水被裁剪的老学员可能少算，属已知可接受误差。
+  // 博览群英（2026-12-14 定稿）：单期内在 N 个不同板块**各答对 ≥6 题**（'all' 不计）。
+  // 去过不算、要真学进去：按届+板块累计答对数 c，某板块累计满 6 题才计入一个"达标板块"。
+  // 达成日 = 第 N 个达标板块累计到 6 题那条流水那天；历史流水被裁剪的老学员可能少算，属已知可接受误差。
   var crossDefs = [];
   for (k = 0; k < defs.length; k++) if (defs[k].rule === BADGE_RULE_CROSSSEC) crossDefs.push(defs[k]);
   if (crossDefs.length && log.length) {
-    var secSetByRid = {}, secOrderByRid = {};
+    var secCorrByRid = {}, secDoneDayByRid = {};
     for (i = 0; i < log.length; i++) {
       var ce = log[i];
       if (!ce || !badgeSecValid(ce.sec)) continue;   // 'all'/空 不算一个板块
       var cRid = ce.id || (raceDayKeyBj(ce.ts || Date.now()).slice(0, 7));
-      if (!secSetByRid[cRid]) { secSetByRid[cRid] = {}; secOrderByRid[cRid] = []; }
-      if (!secSetByRid[cRid][ce.sec]) {
-        secSetByRid[cRid][ce.sec] = 1;
-        secOrderByRid[cRid].push(raceDayKeyBj(ce.ts || Date.now()));
+      if (!secCorrByRid[cRid]) { secCorrByRid[cRid] = {}; secDoneDayByRid[cRid] = {}; }
+      var prevCorr = secCorrByRid[cRid][ce.sec] || 0;
+      var nowCorr = prevCorr + Math.max(0, ce.c || 0);
+      secCorrByRid[cRid][ce.sec] = nowCorr;
+      // 恰好本条把该板块从"不足 6"抬到"≥6"：记达标日，只记一次（达成那天的荣誉）
+      if (prevCorr < BADGE_CROSSSEC_MIN_CORRECT && nowCorr >= BADGE_CROSSSEC_MIN_CORRECT) {
+        secDoneDayByRid[cRid][ce.sec] = raceDayKeyBj(ce.ts || Date.now());
       }
-      var secCount = secOrderByRid[cRid].length;
+      var secCount = Object.keys(secDoneDayByRid[cRid]).length;
+      if (!secCount) continue;
+      // 达标日取"第 N 个达标板块"那天（按达标日排序，非首次出现）
+      var doneDays = [];
+      for (var sdd in secDoneDayByRid[cRid]) {
+        if (Object.prototype.hasOwnProperty.call(secDoneDayByRid[cRid], sdd)) doneDays.push(secDoneDayByRid[cRid][sdd]);
+      }
+      doneDays.sort();
       for (k = 0; k < crossDefs.length; k++) {
         d = crossDefs[k];
         if (secCount < d.n) continue;
         if (!out[cRid]) out[cRid] = {};
-        if (!out[cRid][d.id]) out[cRid][d.id] = secOrderByRid[cRid][d.n - 1];
+        if (!out[cRid][d.id]) out[cRid][d.id] = doneDays[d.n - 1];
       }
     }
   }
@@ -14456,35 +14502,25 @@ function raceTopBadgeOf(list) {
   }
   return best;
 }
-// 排行榜展示哪一枚：默认就是「最近获得的一枚」（新获得优先）。
-// 学员在「我的徽章」里自选的 showBadge（随快照同步到云端，别人看榜单行用同一份记录）
-// 只在它**仍是最近获得**时才压过默认：一旦后面拿到了日期更新的徽章，就让位给新获得的，
-// 否则展示位会永远定格在自选那枚上（学员徽章不会动）。同一天并列拿到多枚时仍尊重自选——
-// 都是当天的新徽章，学员挑哪枚展示都算「新获得」，不该被同日另一枚顶掉。
-// 选的徽章已经拿不到了 / 没选 → 退回「最近获得的一枚」。
-// 限定月度主题徽章在**发放那一刻**自动写入 showBadge（见 raceAwardBadges）——发放即最新，
-// 自然被展示；之后有新徽章时同样按上面的规则让位。
+// 排行榜展示哪一枚：默认「最近获得的一枚」，但学员在「我的徽章」里自选的 showBadge 长期生效。
+// 2026-12-14 用户定稿：所有徽章获得后永久留在「我的徽章」，学员自由选择挂哪枚——
+//   一旦明确选了某枚，就一直展示它，即使后来拿到更新/更高等级的徽章也不顶掉（往期主题同样如此）。
+//   只有本人再次点「取消展示」（showBadge 清空）或那枚徽章已从名下消失，才退回最近获得的一枚。
+// showBadge 随快照同步到云端，别人在榜单行看到的也是这枚自选徽章。
 function raceDisplayBadgeOf(rec, list) {
   list = list || [];
   var top = raceTopBadgeOf(list);                  // 最近获得的一枚（同日并列取等级高）
   var want = rec && rec.showBadge;
   if (want) {
-    var wantItem = null;
     for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === want) { wantItem = list[i]; break; }
+      if (list[i] && list[i].id === want) return list[i];  // 自选的有效 → 长期展示，不被新徽章顶掉
     }
-    // 往期主题徽章是永久荣誉（2026-12-08 用户定稿）：一旦明确设为展示就长期保留，
-    // 不被后来拿到的徽章顶掉；与竞速榜「往期」荣誉的自动让位规则分开。
-    if (wantItem && raceBadgeIsPastTheme(wantItem.def)) return wantItem;
-    // 自选的仍是最近获得（它的达成日 >= 最近获得那枚）→ 尊重自选；
-    // 否则（后面拿到了更新的徽章）→ 让位给新获得的那枚。
-    if (wantItem && top && String(wantItem.date) >= String(top.date)) return wantItem;
   }
-  return top;
+  return top;                                      // 没选 / 选的已不在名下 → 最近获得的一枚
 }
 // 学员在「我的徽章」集锦里点「设为展示」：点当前展示的那枚等于取消（回到默认的最近获得一枚）。
-// 判定用「实际展示的那枚」而不是裸 rec.showBadge —— 拿到更新徽章后展示位已让位给新徽章，
-// 这时打勾也在新徽章上，点它应当是取消，而不能错误地把旧的自选 id 写回去。
+// 判定用「实际展示的那枚」而不是裸 rec.showBadge —— 自选长期生效，打勾恒等于实际展示位，
+// 点已打勾的那枚就是取消，逻辑自洽。
 function raceSetShowBadge(id) {
   var rec = raceLocalRecord() || {};
   var disp = raceDisplayBadgeOf(rec, raceBadgeListOf(rec, ''));
@@ -14529,7 +14565,7 @@ function raceBadgeDesc(b, lang) {
     if (rule === BADGE_RULE_FAST) return 'Avg \u2264 ' + n + ' sec per question';
     if (rule === BADGE_RULE_ACC) return n + ' correct answers in a row in one run (no misses)';
     if (rule === BADGE_RULE_MORNING) return n + ' check-ins between 6 AM and 8 AM (same round)';
-    if (rule === BADGE_RULE_CROSSSEC) return 'Answer in ' + n + ' different sections within one round';
+    if (rule === BADGE_RULE_CROSSSEC) return BADGE_CROSSSEC_MIN_CORRECT + '+ correct answers in each of ' + n + ' sections within one round';
     if (rule === BADGE_RULE_NEWBIE) return n + ' days in your first week';
     if (rule === BADGE_RULE_DEPT_TOP) return 'Among the best on this round\'s leaderboard';
     if (rule === BADGE_RULE_ALL_TOP) return 'Among the best on this round\'s leaderboard';
@@ -14553,7 +14589,7 @@ function raceBadgeDesc(b, lang) {
   if (rule === BADGE_RULE_FAST) return '单期平均每题不超过 ' + n + ' 秒（至少答对 ' + BADGE_FAST_MIN_ANS + ' 题）';
   if (rule === BADGE_RULE_ACC) return '单场连续答对 ' + n + ' 题不出错（未作答不计）';
   if (rule === BADGE_RULE_MORNING) return '北京时间 6:00–8:00 打卡满 ' + n + ' 次（同届累计）';
-  if (rule === BADGE_RULE_CROSSSEC) return '单期内在 ' + n + ' 个不同板块都有答题记录';
+  if (rule === BADGE_RULE_CROSSSEC) return '单期内在 ' + n + ' 个不同板块各答对 ' + BADGE_CROSSSEC_MIN_CORRECT + ' 题以上';
   if (rule === BADGE_RULE_NEWBIE) return '首次打卡 7 天内打卡满 ' + n + ' 天';
   if (rule === BADGE_RULE_DEPT_TOP) return '本届榜单名列前茅的优异者';
   if (rule === BADGE_RULE_ALL_TOP) return '本届榜单名列前茅的优异者';
@@ -14573,8 +14609,8 @@ function raceBadgeDesc(b, lang) {
 }
 // 竞速榜徽章（板块榜 / 全题库榜）是"赛季结算"的荣誉：拿到手那一刻，那一届已经结束了。
 // 所以本期没进前十、榜上却还挂着它，不是数据错 —— 统一标成「往期」，让围观的人一看就懂。
-// 已停发的往期主题徽章（2026-12-08）：唯一出口。与「赛季结算的竞速榜往期荣誉」分开，
-// 后者仍走「新获得优先」的展示规则，不受这里的保留豁免影响。
+// 已停发的往期主题徽章（2026-12-08）：唯一出口。与「赛季结算的竞速榜往期荣誉」分开；
+// 现在所有自选徽章都长期展示（2026-12-14 定稿），此函数只保留作「往期」标记用途。
 function raceBadgeIsPastTheme(def) {
   return !!def && def.rule === BADGE_RULE_THEME && def.on === false;
 }
@@ -14652,14 +14688,17 @@ function raceBadgeProgressOf(rec, def) {
     return { cur: Math.min(cntM, def.n), max: def.n };
   }
   if (def.rule === BADGE_RULE_CROSSSEC) {
-    var lgC = Array.isArray(rec && rec.log) ? rec.log : [], secSet = {}, curRidC = (raceConfOf() || {}).id || '', qc;
+    // 与判定同口径：本届每个板块累计答对 ≥6 题才算一个，看得见"差哪几个板块"
+    var lgC = Array.isArray(rec && rec.log) ? rec.log : [], secCorr = {}, curRidC = (raceConfOf() || {}).id || '', qc;
     for (qc = 0; qc < lgC.length; qc++) {
       var leC = lgC[qc];
       if (!leC || !badgeSecValid(leC.sec)) continue;
       if (curRidC && (leC.id || '') !== curRidC) continue;
-      secSet[leC.sec] = 1;
+      secCorr[leC.sec] = (secCorr[leC.sec] || 0) + Math.max(0, leC.c || 0);
     }
-    return { cur: Math.min(Object.keys(secSet).length, def.n), max: def.n };
+    var doneSec = 0;
+    for (var skc in secCorr) if (secCorr[skc] >= BADGE_CROSSSEC_MIN_CORRECT) doneSec++;
+    return { cur: Math.min(doneSec, def.n), max: def.n };
   }
   // 学习沉淀：真实进度（练习答题数 / 错题重做数 / 收藏数），看得见才追得动
   if (def.rule === BADGE_RULE_WRONG || def.rule === BADGE_RULE_FAV || def.rule === BADGE_RULE_PRACTICE) {
@@ -18019,7 +18058,7 @@ function raceBadgeProgText(def, prg, en) {
   if (r === BADGE_RULE_ACC) return cur + '/' + max + (en ? ' in a row' : ' 连对');
   if (r === BADGE_RULE_NIGHT) return cur + '/' + max + (en ? ' runs' : ' 次');
   if (r === BADGE_RULE_MORNING) return cur + '/' + max + (en ? ' runs' : ' 次');
-  if (r === BADGE_RULE_CROSSSEC) return cur + '/' + max + (en ? ' sections' : ' 板块');
+  if (r === BADGE_RULE_CROSSSEC) return cur + '/' + max + (en ? ' sections (6+ each)' : ' 板块（各6题）');
   if (r === BADGE_RULE_THEME) {
     // 双条件一起报：打卡 x/N 天 · 答对 y/M 题（没有第二道门槛就只报天数）
     var dTxt = (prg.dCur || 0) + '/' + (prg.dMax || max) + (en ? 'd' : ' 天');
@@ -20247,7 +20286,7 @@ function adminBadgeRuleText(b, en) {
   if (b.rule === BADGE_RULE_PERFECT) return en ? (b.n + '+ correct in a race run') : ('单场竞速答对 ' + b.n + ' 题');
   if (b.rule === BADGE_RULE_ACC) return en ? (b.n + ' in a row') : ('连续答对 ' + b.n + ' 题');
   if (b.rule === BADGE_RULE_MORNING) return en ? (b.n + ' early check-ins') : ('6–8 点打卡 ' + b.n + ' 次');
-  if (b.rule === BADGE_RULE_CROSSSEC) return en ? (b.n + ' sections') : ('跨 ' + b.n + ' 个板块');
+  if (b.rule === BADGE_RULE_CROSSSEC) return en ? (b.n + ' sections, 6+ each') : ('跨 ' + b.n + ' 个板块各6题');
   if (b.rule === BADGE_RULE_FAST) return en ? ('\u2264' + b.n + 's/q') : ('每题\u2264' + b.n + ' 秒');
   if (b.rule === BADGE_RULE_NEWBIE) return en ? ('first week ' + b.n + 'd') : ('首周 ' + b.n + ' 天');
   if (b.rule === BADGE_RULE_DEPT_TOP) {
@@ -23507,8 +23546,7 @@ function renderMyBadges() {
   for (pi = 0; pi < past.length; pi++) pastIds[past[pi].id] = 1;
   var mine = [], allMine = raceBadgeMineSorted(counts);
   for (pi = 0; pi < allMine.length; pi++) if (!pastIds[allMine[pi].id]) mine.push(allMine[pi]);
-  // 榜单实际挂哪枚就打勾哪枚：和 raceDisplayBadgeOf 同口径（新获得优先，自选只在仍是最新时生效）。
-  // 不能直接读 rec.showBadge —— 自选旧徽章后拿到新徽章时，榜单展示的是新那枚，打勾要跟着走。
+  // 榜单实际挂哪枚就打勾哪枚：和 raceDisplayBadgeOf 同口径（自选长期生效，打勾即展示位）。
   var shownBadge = raceDisplayBadgeOf(rec, raceBadgeListOf(rec, ''));
   var shownBadgeId = shownBadge && shownBadge.id;
   var html = renderAppHeader({ title: '🏅 ' + t('race_badge_mine') });
@@ -23533,7 +23571,7 @@ function renderMyBadges() {
     var cell = raceBadgeChipHtml(d, !!got, got ? got.last : '', raceBadgeProgText(d, pr, en), got ? got.count : 0, wide);
     // 拿到的徽章可以设为「排行榜展示徽章」：别人在榜单上看到的就是这枚；
     // 再点一次取消，回到默认的最近获得一枚。
-    // 打勾看实际展示（shownBadgeId）而不是 rec.showBadge：拿到更新的徽章后展示位会自动让位。
+    // 打勾看实际展示（shownBadgeId）：自选长期生效，展示位就是打勾这枚。
     if (got) {
       var isShown = shownBadgeId === d.id;
       cell += '<div onclick="raceSetShowBadge(\'' + d.id + '\')" style="margin-top:5px;text-align:center;font-size:11px;font-weight:600;'
