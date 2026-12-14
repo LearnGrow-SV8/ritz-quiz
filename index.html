@@ -15481,7 +15481,10 @@ function deptEnOf(cn) {
 function deptDisplayName(name) {
   var s = String(name || '');
   if (!s) return '';
-  return (state.lang === 'en') ? deptEnOf(s) : s;
+  // HR 拆分单位的英文名跟部门榜一致（HR Office / EDR），不显示目录里的 HR Administration。
+  var ov = (typeof RACE_DEPT_EN_OVERRIDE !== 'undefined' && RACE_DEPT_EN_OVERRIDE) ? RACE_DEPT_EN_OVERRIDE[s] : '';
+  if (state.lang === 'en') return ov || deptEnOf(s);
+  return s;
 }
 // 部门排名行的部门名：英文界面照旧只显示英文；中文界面「英文名 · 中文名」。
 // 只用于部门榜展示，分组 / 比较 / 导出仍用原始中文值；查不到英文的原样返回，不重复两遍。
@@ -16091,14 +16094,14 @@ function raceBoardRowsFrom(list, scope, secFilter, rid) {
       var b = raceBestEntryOf(it.race, secFilter);
       if (!b) continue;
       var blB = raceBadgeListOf(it.race, '');
-      rows.push({ key: it.key, name: it.name, dept: raceDeptUnitOfRow(raw, it.race), div: raceDeptOfRow(raw, it.race), section: b.section || secFilter || 'all', correct: b.correct, answered: b.answered || 0, acc: b.acc, ts: b.ts, raw: raw, badges: blB, show: raceDisplayBadgeOf(it.race, blB), av: it.av, en: it.en, cn: it.cn, frame: it.frame, tier: raceTierStateOf(it.race).tier });
+      rows.push({ key: it.key, name: it.name, dept: raceDeptBoardRankUnitOf(raw, it.race), div: raceDeptOfRow(raw, it.race), section: b.section || secFilter || 'all', correct: b.correct, answered: b.answered || 0, acc: b.acc, ts: b.ts, raw: raw, badges: blB, show: raceDisplayBadgeOf(it.race, blB), av: it.av, en: it.en, cn: it.cn, frame: it.frame, tier: raceTierStateOf(it.race).tier });
     } else {
       // 总榜 = 本届（可带板块筛选）。带筛选时取**该板块**的最佳成绩，
       // 所以某人做过 A/B/C 三个板块，就会分别出现在三张板块榜上。
       var e = raceRoundEntryOf(it.race, rid, secFilter);
       if (!e) continue;
       var blR = raceBadgeListOf(it.race, '');
-      rows.push({ key: it.key, name: it.name, dept: raceDeptUnitOfRow(raw, it.race), div: raceDeptOfRow(raw, it.race), section: e.section || 'all', correct: e.correct, answered: e.answered, acc: e.acc, ts: e.ts, raw: raw, badges: blR, show: raceDisplayBadgeOf(it.race, blR), av: it.av, en: it.en, cn: it.cn, frame: it.frame, tier: raceTierStateOf(it.race).tier });
+      rows.push({ key: it.key, name: it.name, dept: raceDeptBoardRankUnitOf(raw, it.race), div: raceDeptOfRow(raw, it.race), section: e.section || 'all', correct: e.correct, answered: e.answered, acc: e.acc, ts: e.ts, raw: raw, badges: blR, show: raceDisplayBadgeOf(it.race, blR), av: it.av, en: it.en, cn: it.cn, frame: it.frame, tier: raceTierStateOf(it.race).tier });
     }
   }
   rows.sort(function (a, b) {
@@ -16207,6 +16210,7 @@ function raceDeptPersonLabel(divCn, unitCn) {
 function raceBoardDeptLabel(divCn, unitCn) {
   var div = String(divCn || '').trim();
   var unit = String(unitCn || '').trim();
+  if (unit === RACE_DEPT_HR_OFFICE || unit === RACE_DEPT_HR_EDR) return unit;
   if (unit && RACE_DEPT_SPLIT.indexOf(div) >= 0) return unit;
   return raceDeptPersonLabel(div, unit);
 }
@@ -16534,7 +16538,7 @@ function raceDaysRowsFrom(list, scope, rid) {
     rows.push({
       key: String((raw && (raw.akey || raw.key || raw.phone)) || ''),
       name: raceRowNameOf(raw, race),
-      dept: raceDeptUnitOfRow(raw, race),
+      dept: raceDeptBoardRankUnitOf(raw, race),
       div: raceDeptOfRow(raw, race),
       days: days,
       runs: raceDaysRuns(race, filter),
@@ -16883,7 +16887,7 @@ function racePartQualifyFrom(list, rid, ac) {
     rows.push({
       key: String((raw && (raw.akey || raw.key || raw.phone)) || ''),
       name: raceRowNameOf(raw, race),
-      dept: raceDeptUnitOfRow(raw, race),
+      dept: raceDeptBoardRankUnitOf(raw, race),
       div: raceDeptOfRow(raw, race),
       runs: runs, days: q.days, correct: q.correct,
       ok: q.ok, byDays: q.byDays, raw: raw
@@ -16969,7 +16973,7 @@ function raceMoverRowsFrom(list, rid) {
     rows.push({
       key: String((raw && (raw.akey || raw.key || raw.phone)) || ''),
       name: raceRowNameOf(raw, race),
-      dept: raceDeptUnitOfRow(raw, race),
+      dept: raceDeptBoardRankUnitOf(raw, race),
       div: raceDeptOfRow(raw, race),
       // 头像三件套：跟分数榜 / 打卡天数榜同源（缺了就会显示工号数字）
       av: _avM.av, cn: _avM.cn, en: _avM.en, frame: _avM.frame,
