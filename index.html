@@ -16287,6 +16287,13 @@ function raceBoardRankUnitOf(unitCn) {
   if (!s) return '';
   return RACE_BOARD_UNIT_MERGE[s] || s;
 }
+// 部门榜（成绩 / 打卡天数）唯一分组出口（2026-12-14 用户定稿）：
+// 完整名册下与部门排名 raceDeptRankUnitOf 完全同源（工程 / 财务 / 市场销售合并、
+// 办公室独立、HR 拆分）；名册缺失 / 测试夹具退回旧单位，保证首次安装与老测试不变。
+// 🔴 任何部门榜分组与下钻都必须走这里，绝不各写一套映射。
+function raceDeptBoardRankUnitOf(raw, race) {
+  return raceDeptAvgModeOn() ? raceDeptRankUnitOf(raw, race) : raceDeptUnitOfRow(raw, race);
+}
 // ===== 名册 Section 归类：与培训师计分 trainerUnitOf 同源（2026-12-10 用户定稿）=====
 // 名册的 Section 列用的是培训师计分口径写法：Western Kitchen 下的 Garde Manger /
 // Butcher 归「宴会厨房」、Pastry 归「饼房」；部门目录 DEPARTMENTS 里没有这些英文名，
@@ -16434,7 +16441,7 @@ function raceDeptAggRowsFrom(list, secFilter, rid, lvOf) {
     var e = raceRoundEntryOf(race, rid, secFilter || '');
     if (!e) continue;
     // 分子（成绩）与分母（在册人数）共用同一排名单位出口，绝不各写一套映射。
-    var dept = avgMode ? raceDeptRankUnitOf(raw, race) : raceDeptUnitOfRow(raw, race);
+    var dept = raceDeptBoardRankUnitOf(raw, race);
     if (avgMode && !dept) continue; // 培训师口径明确不计分 / 待核对：不进部门榜
     var row = map[dept];
     if (!row) { row = map[dept] = { dept: dept, n: 0, correct: 0, answered: 0, acc: 0, weighted: 0, lvN: 0, size: 0, avg: 0, avgRaw: 0 }; order.push(dept); }
@@ -16564,7 +16571,9 @@ function raceDeptDaysRowsFrom(list, rid, mode) {
     if (!race) continue;
     var d = raceDaysCount(race, rid || '');
     if (!d) continue;
-    var dept = raceDeptUnitOfRow(raw, race);
+    // 与部门成绩榜同源：完整名册下走排行榜归并出口，不再单独列出旧单位。
+    var dept = raceDeptBoardRankUnitOf(raw, race);
+    if (!dept) continue; // 培训师口径明确不计分 / 待核对：不进部门榜（与成绩榜一致）
     var row = map[dept];
     if (!row) { row = map[dept] = { dept: dept, n: 0, days: 0, runs: 0, avg: 0 }; order.push(dept); }
     row.n++;
@@ -16605,10 +16614,9 @@ function raceDeptDetailRows(dept, isDays) {
   var sec = isDays ? '' : (state.raceBoardSec || '');
   var out = [];
   var list = state.raceBoard || [];
-  // 分数部门榜在新口径下按排名单位（HR 拆分）分组，明细必须用同一出口过滤，
-  // 否则点「人力资源部办公室 / 员工餐厅」会弹出空列表或张冠李戴。
-  // 打卡天数部门榜未改口径，仍按旧单位分组。
-  var unitOf = (raceDeptAvgModeOn() && !isDays) ? raceDeptRankUnitOf : raceDeptUnitOfRow;
+  // 两张部门榜（成绩 / 打卡天数）共用同一个分组出口，明细必须用同一出口过滤，
+  // 否则点「人力资源部办公室 / 厨房部办公室」会弹出空列表或张冠李戴。
+  var unitOf = raceDeptBoardRankUnitOf;
   for (var i = 0; i < list.length; i++) {
     var raw = list[i];
     var race = raceRecordOf(raw);
@@ -18751,7 +18759,7 @@ function raceBoardScopeHint(tab) {
   return s;
 }
 // 部门榜每行下方的灰字：唯一出口，方便回归锁住「不展示在册人数」。
-// 部门总人数只作为人均分的分母参与计算，不再逐部门展示；旧口径与打卡天数榜保持原样。
+// 部门总人数只作为人均分的分母参与计算，不再逐部门展示；打卡天数榜的灰字另有口径。
 function raceDeptSubText(dr, isDays, avgMode) {
   var en = state.lang === 'en';
   if (isDays) {
