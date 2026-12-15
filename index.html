@@ -5707,6 +5707,7 @@ var adminState = {
   vchSel: {},          // 核销台多选：{工号: true}，只核销当前可见且未核销的人
   vchBatchBusy: false, // 批量核销进行中（按钮置灰，串行写云端，绝不并发）
   vchBatchMsg: '',     // 批量核销进度 / 结果提示
+  vchUndoBusy: '',     // 正在撤销的核销键（工号 / 工号R），防连点
   bank: null,
   section: 'all',
   search: '',
@@ -6374,6 +6375,17 @@ var I18N = {
   race_vch_batch_confirm: {cn:'确认一次性核销选中的 {n} 张兑换券？核销后不可重复兑奖。', en:'Redeem {n} selected vouchers at once? Each voucher can only be used once.'},
   race_vch_batch_busy: {cn:'正在核销 {i}/{n}，请勿关闭页面…', en:'Redeeming {i}/{n} — please keep this page open…'},
   race_vch_batch_done: {cn:'批量完成：新核销 {ok} 张 · 原本已核销 {dup} 张 · 待联网确认 {q} 张', en:'Batch done: {ok} redeemed · {dup} already used · {q} pending sync'},
+  // 撤销核销 + 筛选导出（2026-12-15）
+  race_vch_undo: {cn:'撤销核销', en:'Undo'},
+  race_vch_undo_confirm: {cn:'确认撤销 {n} 的核销？撤销后券恢复待兑换，请先确认奖品尚未发出。', en:'Undo the redemption for {n}? The voucher becomes active again — make sure the gift has not been handed out.'},
+  race_vch_undo_ok: {cn:'已撤销核销，券恢复待兑换', en:'Redemption undone — voucher is active again'},
+  race_vch_undo_queued: {cn:'网络不稳，撤销已记账，联网后自动确认（先按未核销处理）', en:'Network is unstable — undo recorded locally and will sync automatically (treat as unused for now)'},
+  race_vch_undo_wait: {cn:'待联网撤销', en:'Undo pending sync'},
+  race_vch_export: {cn:'导出名单', en:'Export list'},
+  race_vch_export_none: {cn:'当前筛选没有可导出的名单', en:'Nothing to export for the current filters'},
+  race_vch_export_status: {cn:'状态', en:'Status'},
+  race_vch_export_time: {cn:'核销时间', en:'Redeemed at'},
+  race_vch_export_signed: {cn:'经理签收', en:'Manager sign-off'},
 
   // ===== 答题赛总览（管理端实时看板）=====
   ov_title: {cn:'答题赛总览', en:'Quiz Race Overview'},
@@ -20975,6 +20987,29 @@ function vchPendingRemove(rid, emp) {
   for (var i = 0; i < l.length; i++) if (!(l[i] && l[i].rid === rid && l[i].emp === emp)) out.push(l[i]);
   saveVchPending(out);
 }
+// 撤销也要离线可记账：单独一条队列，绝不与「补写核销」混在一起（否则顺序错了会反复覆盖）。
+var VCH_UNDO_PENDING_KEY = 'voucherUndoPending';
+function loadVchUndoPending() {
+  try { var v = JSON.parse(localStorage.getItem(VCH_UNDO_PENDING_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function saveVchUndoPending(l) { try { localStorage.setItem(VCH_UNDO_PENDING_KEY, JSON.stringify(l || [])); } catch (e) {} }
+function vchUndoPendingOf(rid, emp) {
+  var l = loadVchUndoPending();
+  for (var i = 0; i < l.length; i++) if (l[i] && l[i].rid === rid && l[i].emp === emp) return l[i];
+  return null;
+}
+function enqueueVchUndo(rid, emp) {
+  var l = loadVchUndoPending();
+  for (var i = 0; i < l.length; i++) if (l[i] && l[i].rid === rid && l[i].emp === emp) return;
+  l.push({ rid: rid, emp: emp, at: Date.now() });
+  saveVchUndoPending(l);
+}
+function vchUndoPendingRemove(rid, emp) {
+  var l = loadVchUndoPending(), out = [];
+  for (var i = 0; i < l.length; i++) if (!(l[i] && l[i].rid === rid && l[i].emp === emp)) out.push(l[i]);
+  saveVchUndoPending(out);
+}
 // 本机核销记录即时合并：管理员核销完，自己这台的名单与学员端缓存立刻变"已核销"，
 // 不用等下一次云端拉取（现场发奖最怕"点了没反应"）。
 function vchMarkLocal(rid, emp, rec) {
@@ -20982,6 +21017,14 @@ function vchMarkLocal(rid, emp, rec) {
   aw[rid] = aw[rid] || {};
   aw[rid][emp] = rec || { at: Date.now(), by: 'admin' };
   applyRaceAwards(aw);
+}
+// 撤销：只删自己这一格，其他届 / 其他人的核销记录一字不动
+function vchUnmarkLocal(rid, emp) {
+  var aw = loadRaceAwards();
+  if (!aw[rid] || !Object.prototype.hasOwnProperty.call(aw[rid], emp)) return false;
+  delete aw[rid][emp];
+  applyRaceAwards(aw);
+  return true;
 }
 // 核销记录的真实键：个人奖在工号后加 'R'，与参与奖分开存，互不覆盖。
 function raceAwardKeyOf(emp, kind) { return (kind === 'rank') ? (String(emp || '') + 'R') : String(emp || ''); }
@@ -21017,8 +21060,53 @@ function adminVoucherRedeemOne(rid, emp, by, kind) {
     });
   });
 }
-// 断网队列补写：一次拦一张，成功就出队。永远不并发写同一行。
-function vchFlushPending() {
+// 云端撤销一次：读整行 → 深拷贝 awards → 只删 aw[rid][key] 这一格 → 写回。
+// 幂等：云端本来就没有记录也返回 ok（existed=false），绝不覆盖其他届 / 其他人的格子。
+function adminVoucherUndoOne(rid, key) {
+  return sbGetChannelJson(ROSTER_CHANNEL).then(function (j) {
+    if (!(j && j.success)) throw new Error('admin_state unreadable');
+    var base = (j.data && typeof j.data === 'object') ? j.data : {};
+    var aw = {};
+    if (base.awards && typeof base.awards === 'object') {
+      for (var r in base.awards) {
+        if (!Object.prototype.hasOwnProperty.call(base.awards, r)) continue;
+        aw[r] = {};
+        var src = base.awards[r] || {};
+        for (var e in src) if (Object.prototype.hasOwnProperty.call(src, e)) aw[r][e] = src[e];
+      }
+    }
+    aw[rid] = aw[rid] || {};
+    var existed = !!(aw[rid][key] && aw[rid][key].at);
+    if (!existed) return { ok: true, existed: false };
+    delete aw[rid][key];
+    var out = {};
+    for (var k in base) out[k] = base[k];
+    out.awards = aw;
+    if (!out.t) out.t = 'roster';
+    return sbSaveChannel(ROSTER_CHANNEL, out).then(function () {
+      return { ok: true, existed: true };
+    });
+  });
+}
+// 断网队列补写：先补撤销，再补核销；两条队列串行，绝不并发写同一行。
+function vchFlushUndoPending() {
+  var l = loadVchUndoPending();
+  if (!l.length) return Promise.resolve(0);
+  var done = 0;
+  function step(i) {
+    if (i >= l.length) return Promise.resolve(done);
+    var it = l[i];
+    if (!it || !it.rid || !it.emp) return step(i + 1);
+    return adminVoucherUndoOne(it.rid, it.emp).then(function () {
+      vchUndoPendingRemove(it.rid, it.emp);
+      vchUnmarkLocal(it.rid, it.emp);
+      done++;
+      return step(i + 1);
+    }, function () { return Promise.resolve(done); });   // 还是不通 → 留在队列里
+  }
+  return step(0);
+}
+function vchFlushRedeemPending() {
   var l = loadVchPending();
   if (!l.length) return Promise.resolve(0);
   var done = 0;
@@ -21034,6 +21122,11 @@ function vchFlushPending() {
     }, function () { return Promise.resolve(done); });   // 还是不通 → 留在队列里
   }
   return step(0);
+}
+function vchFlushPending() {
+  return vchFlushUndoPending().then(function (un) {
+    return vchFlushRedeemPending().then(function (rn) { return un + rn; });
+  });
 }
 // 拉本届达标名单：与排行榜 / 导出同一个入口（raceBoardRowsFrom），
 // 所以"榜上是 30 分、核销页是 20 分"这种对不上永远不会发生。
@@ -21147,7 +21240,8 @@ function adminVoucherLoad(force) {
           correct: rw.correct || 0, boards: rw.boards || [],
           code: raceRankVoucherCodeOf(rw.emp, rid),
           rec: raceAwardRecByKind(rid, rw.emp, 'rank'),
-          pendingSync: !!pend
+          pendingSync: !!pend,
+          undoWait: !!vchUndoPendingOf(rid, rw.emp + 'R')
         });
       }
       out.sort(function (a, b) {
@@ -21180,7 +21274,8 @@ function adminVoucherLoad(force) {
         byDays: _vq.byDays,
         code: raceVoucherCodeOf(emp, rid),
         rec: raceAwardRecOf(rid, emp),
-        pendingSync: !!pend
+        pendingSync: !!pend,
+        undoWait: !!vchUndoPendingOf(rid, emp)
       });
     }
     out.sort(function (a, b) {
@@ -21206,6 +21301,7 @@ function adminVoucherRefreshRows() {
     var key = rk ? (rows[i].emp + 'R') : rows[i].emp;
     rows[i].rec = raceAwardRecOf(adminState.vchRid, key);
     rows[i].pendingSync = !!vchPendingOf(adminState.vchRid, key);
+    rows[i].undoWait = !!vchUndoPendingOf(adminState.vchRid, key);
   }
 }
 function adminVoucherRedeem(emp, fromInput) {
@@ -21217,6 +21313,8 @@ function adminVoucherRedeem(emp, fromInput) {
   // 后续队列 / 幂等 / 本机缓存都按这个键走，参与奖与个人奖互不覆盖。
   if ((adminState.vchKind || 'part') === 'rank' && !/R$/.test(emp)) emp = emp + 'R';
   var rid = c.id;
+  // 若这张券之前排队过「撤销」，本次重新核销优先 —— 不能让旧撤销在联网后把新核销抹掉
+  vchUndoPendingRemove(rid, emp);
   adminState.vchBusy = emp;
   adminState.vchMsg = '';
   adminState.vchMsgBad = false;
@@ -21269,6 +21367,62 @@ function adminVoucherRedeem(emp, fromInput) {
       finishClear();
       adminVoucherPaint();
       vchRestoreScroll(keepY0);
+    });
+  }
+  return step(0);
+}
+// 已核销行上的「撤销核销」按钮：key 用带 R 的真实键，点击传的是工号（adminVoucherUndo 内部会再加 R）
+function vchUndoBtnHtml(emp, key) {
+  var busy = adminState.vchUndoBusy === key;
+  return '<button class="action-btn secondary" style="padding:5px 10px;font-size:11.5px;margin-top:5px;" '
+    + (busy ? 'disabled ' : '')
+    + 'onclick="adminVoucherUndo(\'' + jsKey(emp) + '\')">'
+    + (busy ? '…' : '↩ ' + escapeHtml(t('race_vch_undo'))) + '</button>';
+}
+// 撤销核销（2026-12-15）：误核销时把券恢复成待兑换。
+// 与核销同一铁律：read 整行 → 只删 aw[rid][key] 一格 → 写回；断网先记账再补写。
+function adminVoucherUndo(emp) {
+  var c = raceConfOf();
+  if (!c || !c.id) { adminToast(t('race_no_conf')); return; }
+  emp = normEmpNo(emp);
+  if (!emp || adminState.vchBusy || adminState.vchUndoBusy || adminState.vchBatchBusy) return;
+  var kind = (adminState.vchKind || 'part') === 'rank' ? 'rank' : 'part';
+  var key = raceAwardKeyOf(emp, kind), rid = c.id;
+  var rows = adminState.vchRows || [], row = null;
+  for (var i = 0; i < rows.length; i++) if (rows[i].emp === emp) { row = rows[i]; break; }
+  var en = state.lang === 'en';
+  var who = row ? (en ? (row.en || row.cn || emp) : (row.cn || row.en || emp)) : emp;
+  if (!confirm(t('race_vch_undo_confirm').replace('{n}', who + ' ' + emp))) return;
+  var keepY = vchScrollState();
+  // 撤销优先：先清掉这张券的一切待补写核销，避免联网后又被写回去
+  vchPendingRemove(rid, key);
+  vchUndoPendingRemove(rid, key);
+  adminState.vchUndoBusy = key;
+  adminState.vchMsg = ''; adminState.vchMsgBad = false;
+  adminVoucherPaint();
+  var backoff = [0, 1200, 3000];
+  function settled(ok, msg, bad) {
+    adminState.vchUndoBusy = '';
+    adminState.vchMsg = msg; adminState.vchMsgBad = !!bad;
+    adminVoucherRefreshRows();
+    adminVoucherPaint();
+    vchRestoreScroll(keepY);
+    return Promise.resolve(ok);
+  }
+  function step(i) {
+    return adminVoucherUndoOne(rid, key).then(function () {
+      vchUnmarkLocal(rid, key);
+      return settled(true, t('race_vch_undo_ok'), false);
+    }, function () {
+      if (i + 1 < backoff.length) {
+        return new Promise(function (ok) { setTimeout(ok, backoff[i + 1]); }).then(function () { return step(i + 1); });
+      }
+      vchUnmarkLocal(rid, key);
+      // 本来只是「待联网确认」：云端从没写过，清掉队列即等于撤销完成
+      if (row && row.pendingSync && !row.rec) return settled(true, t('race_vch_undo_ok'), false);
+      // 真已核销但云端不通：先记撤销账，联网自动补写，页面先按未核销处理
+      enqueueVchUndo(rid, key);
+      return settled(false, t('race_vch_undo_queued'), true);
     });
   }
   return step(0);
@@ -21395,6 +21549,8 @@ function vchDeptOptions() {
   out.sort(function (a, b) { return String(a).localeCompare(String(b), 'zh-Hans-CN'); });
   return out;
 }
+// 已核销 = 有云端记录或待补写记录，且没有「待撤销」在排队；撤销中的券按待兑换处理
+function vchRowDone(r) { return !!(r && (r.rec || r.pendingSync) && !r.undoWait); }
 // 当前可见 = 搜索词 ∩ 部门 ∩ 待兑换/已核销；批量核销只认这里的人，绝不小心核到筛选外的券
 function vchVisibleRows() {
   var list = vchMatchRows(adminState.vchQuery).list;
@@ -21408,8 +21564,7 @@ function vchVisibleRows() {
   if (vshow !== 'all') {
     var fl = [];
     for (var j = 0; j < list.length; j++) {
-      var done = !!(list[j].rec || list[j].pendingSync);
-      if ((vshow === 'done') === done) fl.push(list[j]);
+      if ((vshow === 'done') === vchRowDone(list[j])) fl.push(list[j]);
     }
     list = fl;
   }
@@ -21430,7 +21585,7 @@ function adminVoucherSelectAll(on) {
   var rows = vchVisibleRows();
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i], emp = normEmpNo(r.emp);
-    if (!emp || r.rec || r.pendingSync) continue;
+    if (!emp || vchRowDone(r)) continue;
     if (on) adminState.vchSel[emp] = true;
     else delete adminState.vchSel[emp];
   }
@@ -21444,7 +21599,7 @@ function vchSelectedCount() {
 function adminVoucherBatchBarHtml() {
   var n = vchSelectedCount(), busy = !!adminState.vchBatchBusy;
   var vis = vchVisibleRows(), todo = 0;
-  for (var i = 0; i < vis.length; i++) if (!vis[i].rec && !vis[i].pendingSync) todo++;
+  for (var i = 0; i < vis.length; i++) if (!vchRowDone(vis[i])) todo++;
   var h = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 2px;">';
   h += '<span id="vchSelCount" style="font-size:11.5px;color:#888;">'
     + escapeHtml(t('race_vch_sel_n').replace('{n}', String(n))) + '</span>';
@@ -21455,11 +21610,56 @@ function adminVoucherBatchBarHtml() {
   h += '<button class="action-btn primary" style="padding:5px 11px;font-size:11.5px;"'
     + ((n && !busy && todo) ? '' : ' disabled') + ' onclick="adminVoucherBatchRedeem()">🎟 '
     + t('race_vch_batch') + '</button>';
+  // 导出跟随当前筛选（部门 / 状态 / 搜索），经理拿到的就是自己部门那张名单
+  h += '<button class="action-btn secondary" style="padding:5px 11px;font-size:11.5px;" onclick="adminVoucherExport()">⬇️ '
+    + t('race_vch_export') + '</button>';
   h += '</div>';
   if (adminState.vchBatchMsg) {
     h += '<div style="font-size:11.5px;color:#8a6d00;line-height:1.5;">' + escapeHtml(adminState.vchBatchMsg) + '</div>';
   }
   return h;
+}
+// 导出核销名单（2026-12-15）：跟随当前筛选（搜索 ∩ 部门 ∩ 待兑换/已核销），
+// 交给部门经理带回发奖。列含部门、中英文姓名、工号、券码、状态、核销时间、经理签收（留空手写）。
+function adminVoucherExport() {
+  var rows = vchVisibleRows();
+  if (!rows.length) { adminToast(t('race_vch_export_none'), false); return; }
+  var en = state.lang === 'en';
+  var Q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
+  var lines = [], line = function (a) { lines.push(a.map(Q).join(',')); };
+  var c = raceConfOf() || {};
+  var title = raceTitleOf(c, en);
+  var kind = (adminState.vchKind === 'rank') ? t('race_vch_rank_sec') : t('race_vch_part_sec');
+  var dep = String(adminState.vchDept || 'all');
+  var depLabel = (dep === 'all') ? t('race_vch_dept_all')
+    : (typeof deptDisplayName === 'function' ? deptDisplayName(dep) : dep);
+  // 抬头：写明届次 / 奖项 / 部门筛选，经理拿到就知道这张名单的范围
+  line([Q(t('race_vch_export')) + ' - ' + Q(title)]);
+  line([Q(en ? 'Award' : '奖项'), Q(kind), Q(t('race_vch_dept')), Q(depLabel)]);
+  line([Q(t('race_vch_export_time')), Q(new Date().toLocaleString(en ? 'en-US' : 'zh-CN'))]);
+  line(['']);
+  line([Q(t('race_vch_dept')), Q(en ? 'Name (EN)' : '姓名'), Q(en ? 'Employee ID' : '工号'),
+    Q(en ? 'Voucher code' : '券码'), Q(t('race_vch_export_status')),
+    Q(t('race_vch_export_time')), Q(t('race_vch_export_signed'))]);
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var dkey = vchDeptKeyOf(r);
+    var dept = dkey ? (typeof deptDisplayName === 'function' ? deptDisplayName(dkey) : dkey) : (r.dept || '');
+    var done = vchRowDone(r);
+    var st = r.undoWait ? t('race_vch_undo_wait')
+      : done ? t('race_vch_used')
+      : (r.pendingSync ? t('race_vch_wait_sync') : t('race_vch_pending'));
+    var at = (r.rec && r.rec.at) ? fmtSyncTime(r.rec.at) : '';
+    line([Q(dept), Q(en ? (r.en || r.cn || r.emp) : (r.cn || r.en || r.emp)), Q(r.emp),
+      Q(r.code || ''), Q(st), Q(at), Q('')]);
+  }
+  var stamp = new Date();
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  var fn = (en ? 'Vouchers' : '核销名单') + '_' + title.replace(/[\\/:*?"<>|]/g, '')
+    + '_' + (dep === 'all' ? (en ? 'all' : '全部部门') : dep)
+    + '_' + stamp.getFullYear() + p2(stamp.getMonth() + 1) + p2(stamp.getDate()) + '.csv';
+  raceCsvDownload(lines.join('\r\n') + '\r\n', fn);
+  adminToast((en ? 'Exported ' : '已导出 ') + rows.length + (en ? ' rows' : ' 人'), true);
 }
 function adminVoucherBatchRedeem() {
   var c = raceConfOf();
@@ -21468,7 +21668,7 @@ function adminVoucherBatchRedeem() {
   var rows = vchVisibleRows(), emps = [], seen = {};
   for (var i = 0; i < rows.length; i++) {
     var emp = normEmpNo(rows[i].emp);
-    if (!emp || !adminState.vchSel[emp] || rows[i].rec || rows[i].pendingSync || seen[emp]) continue;
+    if (!emp || !adminState.vchSel[emp] || vchRowDone(rows[i]) || seen[emp]) continue;
     seen[emp] = 1; emps.push(emp);
   }
   if (!emps.length) { adminToast(t('race_vch_batch_none'), false); return; }
@@ -21494,6 +21694,8 @@ function adminVoucherBatchRedeem() {
     if (i >= total) return finish();
     var emp = emps[i], key = raceAwardKeyOf(emp, kind), backoff = [0, 1200, 3000];
     function attempt(k) {
+      // 重新核销优先于排队中的撤销，避免联网后旧撤销把新核销抹掉
+      vchUndoPendingRemove(rid, key);
       // 与单张核销同一出口：读整行 → 只改一格 → 写回；串行执行，绝不并发写同一行
       return adminVoucherRedeemOne(rid, key, 'admin').then(function (res) {
         if (res && res.dup) dup++; else done++;
@@ -21659,7 +21861,8 @@ function adminVoucherListHtml() {
     var list = vchVisibleRows();
     for (var i = 0; i < list.length; i++) {
       var r = list[i];
-      var done = !!(r.rec || r.pendingSync);
+      var done = vchRowDone(r), uw = !!r.undoWait;
+      var ukey = ((adminState.vchKind || 'part') === 'rank') ? (r.emp + 'R') : r.emp;
       html += '<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;margin-bottom:6px;'
         + 'border:1px solid ' + (done ? '#e2e6ea' : '#f0d9a8') + ';border-radius:10px;background:' + (done ? '#fafbfc' : '#fffdf5') + ';">';
       html += '<input type="checkbox" ' + (done ? 'disabled ' : '')
@@ -21682,10 +21885,14 @@ function adminVoucherListHtml() {
       html += '<div style="flex:0 0 auto;text-align:right;">';
       if (r.pendingSync && !r.rec) {
         html += '<div style="font-size:11px;color:#b7791f;">' + escapeHtml(t('race_vch_wait_sync')) + '</div>';
-        html += '<div style="font-size:11px;color:#999;">' + escapeHtml(fmtSyncTime(vchPendingOf(adminState.vchRid, r.emp) && vchPendingOf(adminState.vchRid, r.emp).at)) + '</div>';
+        html += '<div style="font-size:11px;color:#999;">' + escapeHtml(fmtSyncTime(vchPendingOf(adminState.vchRid, ukey) && vchPendingOf(adminState.vchRid, ukey).at)) + '</div>';
+        // 待联网确认的券也能撤销：adminVoucherUndo 会先清掉补写队列（2026-12-15）
+        html += vchUndoBtnHtml(r.emp, ukey);
       } else if (r.rec) {
         html += '<div style="font-size:11px;color:#2e7d32;font-weight:600;">✅ ' + escapeHtml(t('race_vch_used')) + '</div>';
         html += '<div style="font-size:11px;color:#999;">' + escapeHtml(fmtSyncTime(r.rec.at)) + '</div>';
+        // 撤销核销：误核销 / 重复核销时把券恢复成待兑换
+        html += vchUndoBtnHtml(r.emp, ukey);
       } else {
         html += '<button class="action-btn primary" style="padding:7px 14px;font-size:12.5px;" '
           + (adminState.vchBusy === r.emp ? 'disabled ' : '')
