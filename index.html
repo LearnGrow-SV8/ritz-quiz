@@ -6510,6 +6510,7 @@ var I18N = {
   badge_admin_rule_night: {cn:'夜猫子（22:00 后打卡，每期一枚）', en:'Night owl (check in after 10 PM, once per round)'},
   badge_admin_rule_weekend: {cn:'累计周末打卡 N 天（终身一次）', en:'N weekend days all-time (one-off)'},
   badge_admin_rule_perfect: {cn:'单次答对 N 题以上（每期一枚）', en:'N+ correct answers in one run (per round)'},
+  badge_admin_rule_perfect100: {cn:'单场答对 N 题且全部答对（满分，每期一枚）', en:'N+ correct with 100% accuracy in one run (per round)'},
   badge_admin_rule_fast: {cn:'单期平均每题不超过 N 秒（每期一枚）', en:'Avg under N sec per question (per round)'},
   badge_admin_rule_newbie: {cn:'首周打卡 N 天（终身一次）', en:'N days in first week (one-off)'},
   // 2026-12-14 两枚新彩蛋
@@ -13177,6 +13178,9 @@ var BADGE_RULE_TOTAL = 'total';
 var BADGE_RULE_NIGHT = 'night';
 var BADGE_RULE_WEEKEND = 'weekend';
 var BADGE_RULE_PERFECT = 'perfect';
+// 满分达人（2026-12-15）：单场答对≥N 题且**全部答对**（准确率 100%）。
+// 与 perfect（只管答对题数、不管有没有蒙错）分开，避免抬高「答题能手」的门槛。
+var BADGE_RULE_PERFECT100 = 'perfect100';
 var BADGE_RULE_FAST = 'fast';
 // 闪电快手的第二道门槛（2026-11-05 运营定稿：至少答对 8 题才算，避免蒙对 5 题就秒过）
 var BADGE_FAST_MIN_ANS = 8;
@@ -13198,7 +13202,7 @@ var BADGE_RULE_ACC = 'acc';
 //             （按流水 sec 累计答对数 c，2026-12-14 用户加码：去过不算、要真学进去）
 var BADGE_RULE_MORNING = 'morning';
 var BADGE_RULE_CROSSSEC = 'crosssec';
-var BADGE_SPECIAL_RULES = [BADGE_RULE_NIGHT, BADGE_RULE_WEEKEND, BADGE_RULE_PERFECT, BADGE_RULE_FAST, BADGE_RULE_NEWBIE,
+var BADGE_SPECIAL_RULES = [BADGE_RULE_NIGHT, BADGE_RULE_WEEKEND, BADGE_RULE_PERFECT, BADGE_RULE_PERFECT100, BADGE_RULE_FAST, BADGE_RULE_NEWBIE,
   BADGE_RULE_MORNING, BADGE_RULE_CROSSSEC];
 // 规则白名单（老目录里出现别的值一律退回连续型）
 var BADGE_ALL_RULES = [BADGE_RULE_STREAK, BADGE_RULE_PERIOD, BADGE_RULE_TOTAL]
@@ -13298,7 +13302,7 @@ var BADGE_DESC_TEXT = {
   bd_acc20:   { cn: '单场连续答对 20 题不出错，万无一失', en: '20 correct in a row in one run — infallible' },
   bd_acc30:   { cn: '单场连续答对 30 题不出错，游刃有余', en: '30 correct in a row in one run — effortless mastery' },
   bd_acc40:   { cn: '单场连续答对 40 题不出错，炉火纯青', en: '40 correct in a row in one run — consummate skill' },
-  bd_perf20:  { cn: '单场限时竞速答对 20 题以上，满分达人的实力见证', en: '20+ correct in one race run — a true marksman' },
+  bd_perf20:  { cn: '单场限时竞速答对 30 题以上、且全部答对（准确率 100%）', en: '30+ correct with 100% accuracy in one race run — flawless' },
   bd_morning: { cn: '北京时间 6:00–8:00 打卡满 3 次（同届累计），早起学习好习惯', en: '3 check-ins between 6 AM and 8 AM (same round) — early bird' },
   bd_crosssec:{ cn: '单期内在 4 个不同板块各答对 6 题以上，博览群英', en: '6+ correct answers in each of 4 sections within one round — well-rounded' },
   bd_theme1:  { cn: '✨ 月度限定 · 当期打卡满 8 天且累计答对 50 题', en: '\u2728 Monthly limited \u00b7 8 check-ins + 50 correct answers this round' },
@@ -13315,19 +13319,19 @@ var BADGE_DESC_TEXT = {
 //   学习系 🔍 🔖 📖
 //   彩蛋系 🌱 🦉 ⚔️ 💯 ⚡ · 🌅 🧭
 //   精准系 🎯 🏹 💎 · 🤺 🥇
-//   满分达人 ✅（彩蛋系 perfect 高阶）
+//   满分达人 ✅（彩蛋系 perfect100 高阶：单场答对≥30 且全对）
 //   限定系 ⛵ 🦁
 // ─────────────────────────────────────────────────────────────────────────
 // 预设徽章：先用一套合理的，管理端随时可改（改完发布即生效）。
 // 命名走「主题名 + 规则说明」：名号给人身份感（学习王者），副标题说清怎么拿到。
 function badgeDefaultCatalog() {
   var S = BADGE_RULE_STREAK, P = BADGE_RULE_PERIOD, T = BADGE_RULE_TOTAL;
-  var N = BADGE_RULE_NIGHT, W = BADGE_RULE_WEEKEND, PF = BADGE_RULE_PERFECT, F = BADGE_RULE_FAST, NB = BADGE_RULE_NEWBIE;
+  var N = BADGE_RULE_NIGHT, W = BADGE_RULE_WEEKEND, PF = BADGE_RULE_PERFECT, PF100 = BADGE_RULE_PERFECT100, F = BADGE_RULE_FAST, NB = BADGE_RULE_NEWBIE;
   var DT = BADGE_RULE_DEPT_TOP, AT = BADGE_RULE_ALL_TOP;
   var WG = BADGE_RULE_WRONG, FV = BADGE_RULE_FAV, PR = BADGE_RULE_PRACTICE, TH = BADGE_RULE_THEME;
   var AC = BADGE_RULE_ACC, MORNING = BADGE_RULE_MORNING, CROSSSEC = BADGE_RULE_CROSSSEC;
   var cat = {
-    ver: 11,
+    ver: 12,
     list: [
       badgeDef('bd_s3', S, 3, '星火初燃', 'First Spark', '✨', 1, '#ffd27f', '#ff9a3c'),
       badgeDef('bd_s5', S, 5, '灼灼微光', 'Steady Glow', '🔥', 2, '#ffc46b', '#ff7a00'),
@@ -13358,8 +13362,9 @@ function badgeDefaultCatalog() {
       badgeDef('bd_night', N, 3, '夜猫子', 'Night Owl', '🦉', 2, '#c5cae9', '#303f9f'),
       badgeDef('bd_wkend', W, 3, '周末战士', 'Weekend Warrior', '⚔️', 2, '#b2dfdb', '#00695c'),
       badgeDef('bd_perf', PF, 10, '答题能手', 'Run Sharpshooter', '💯', 3, '#f8bbd0', '#ad1457'),
-      // 2026-12-14 满分达人：复用答题能手规则（单场答对≥N），门槛抬到 20。图标避开 💯。
-      badgeDef('bd_perf20', PF, 20, '满分达人', 'Perfect Marksman', '✅', 4, '#f4b8cf', '#9c104b'),
+      // 2026-12-15 满分达人加码：单场答对≥30 且全部答对（perfect100，准确率 100%）。
+      // 与答题能手（perfect，只数答对题、不要求全对）分开，避免抬高那枚的门槛。图标避开 💯。
+      badgeDef('bd_perf20', PF100, 30, '满分达人', 'Perfect Marksman', '✅', 4, '#f4b8cf', '#9c104b'),
       badgeDef('bd_fast', F, 5, '闪电快手', 'Lightning Fast', '⚡', 3, '#ffe08a', '#ef6c00'),
       // 2026-12-14 两枚新彩蛋：早起鸟（时段）/ 博览群英（跨板块），各按新规则判定。
       badgeDef('bd_morning', MORNING, 3, '早起鸟', 'Early Bird', '🌅', 2, '#ffd9a8', '#b45309'),
@@ -13622,6 +13627,22 @@ function badgePatchNightN(list) {
   }
   return changed;
 }
+// 满分达人加码（2026-12-15）：线上目录里的 bd_perf20 已是 perfect/n=20，
+// 光改预设不生效（ver 是时间戳）。按值把系统旧默认升级为 perfect100/n=30，幂等。
+// 只动"仍是 perfect + n=20"的系统默认值；管理员手动改过规则或门槛的一律不碰。
+function badgePatchPerfFull(list) {
+  var changed = false;
+  for (var i = 0; i < list.length; i++) {
+    var b = list[i];
+    if (!b || b.id !== 'bd_perf20') continue;
+    if (b.rule === BADGE_RULE_PERFECT && (b.n || 0) === 20) {
+      b.rule = BADGE_RULE_PERFECT100;
+      b.n = 30;
+      changed = true;
+    }
+  }
+  return changed;
+}
 // v7 → v8（2026-11-19）：竞速徽章整体换血。
 // 用户要求把测试阶段发出去的「三枚板块题库征服者 + 全题库大师」全部收回，11 月这期也不发，
 // 改为一枚「品牌与酒店知识大师」，且只有管理端确认个人奖名单后才发。
@@ -13705,6 +13726,7 @@ function raceBadgeCatalog() {
   // 不受 ver 限制：发布过的目录 ver 是时间戳，只能按值打补丁（见 badgePatchThemeMc）
   badgePatchThemeMc(list);
   badgePatchNightN(list);
+  badgePatchPerfFull(list);
   badgePatchSplitDeptTop(list);
   badgePatchThemeDecember(list);
   // 精准作答三枚：按值注入，已在册的目录（ver=时间戳）也能拿到新系列（幂等）
@@ -14139,6 +14161,9 @@ function raceComputeAwards(rec) {
       var okHit = false;
       if (d.rule === BADGE_RULE_PERFECT) {
         okHit = (e.correct || 0) >= d.n && (e.answered || 0) > 0;
+      } else if (d.rule === BADGE_RULE_PERFECT100) {
+        // 满分达人：单场答对≥N 且全部答对（准确率 100%），有一题错/空就不算。
+        okHit = (e.correct || 0) >= d.n && (e.answered || 0) > 0 && (e.correct || 0) === (e.answered || 0);
       } else if (d.rule === BADGE_RULE_FAST) {
         okHit = (e.answered || 0) >= BADGE_FAST_MIN_ANS && typeof e.secs === 'number' && e.secs > 0
           && (e.secs / e.answered) <= d.n;
@@ -14578,6 +14603,7 @@ function raceBadgeDesc(b, lang) {
     if (rule === BADGE_RULE_NIGHT) return 'Check in ' + n + ' times between 10 PM and 5 AM (same round)';
     if (rule === BADGE_RULE_WEEKEND) return n + ' weekend days all-time';
     if (rule === BADGE_RULE_PERFECT) return n + '+ correct answers in a single race run';
+    if (rule === BADGE_RULE_PERFECT100) return n + '+ correct answers with 100% accuracy in one race run (no misses)';
     if (rule === BADGE_RULE_FAST) return 'Avg \u2264 ' + n + ' sec per question';
     if (rule === BADGE_RULE_ACC) return n + ' correct answers in a row in one run (no misses)';
     if (rule === BADGE_RULE_MORNING) return n + ' check-ins between 6 AM and 8 AM (same round)';
@@ -14602,6 +14628,7 @@ function raceBadgeDesc(b, lang) {
   if (rule === BADGE_RULE_NIGHT) return '22:00–次日 5:00 完成打卡满 ' + n + ' 次（同届累计）';
   if (rule === BADGE_RULE_WEEKEND) return '累计周末打卡 ' + n + ' 天';
   if (rule === BADGE_RULE_PERFECT) return '单场竞速答对 ' + n + ' 题以上';
+  if (rule === BADGE_RULE_PERFECT100) return '单场竞速答对 ' + n + ' 题以上且全部答对（准确率 100%）';
   if (rule === BADGE_RULE_FAST) return '单期平均每题不超过 ' + n + ' 秒（至少答对 ' + BADGE_FAST_MIN_ANS + ' 题）';
   if (rule === BADGE_RULE_ACC) return '单场连续答对 ' + n + ' 题不出错（未作答不计）';
   if (rule === BADGE_RULE_MORNING) return '北京时间 6:00–8:00 打卡满 ' + n + ' 次（同届累计）';
@@ -14670,13 +14697,18 @@ function raceBadgeProgressOf(rec, def) {
     }
     return { cur: Math.min(cntN, def.n), max: def.n };
   }
-  if (def.rule === BADGE_RULE_PERFECT) {
+  if (def.rule === BADGE_RULE_PERFECT || def.rule === BADGE_RULE_PERFECT100) {
     // 真实进度：历史上**单场**最佳答对数（2026-11-05）——旧版只报 0/1，
     // 学员"平时做对了很多题"却看不到差多少，会以为徽章坏了（Andrea 反馈）。
+    // perfect100（满分达人）只认全对场次：有错/空的场次答对数再高也不计入，
+    // 否则进度条会显示"29/30"但其实那场错了一题，误导学员（2026-12-15）。
+    var fullOnly = def.rule === BADGE_RULE_PERFECT100;
     var runsP = raceRoundEntriesOf(rec || {}), bestC = 0, rp;
     for (rp = 0; rp < runsP.length; rp++) {
       var eP = runsP[rp].entry;
-      if (eP && (eP.correct || 0) > bestC) bestC = eP.correct || 0;
+      if (!eP) continue;
+      if (fullOnly && (eP.answered || 0) > 0 && (eP.correct || 0) !== (eP.answered || 0)) continue;
+      if ((eP.correct || 0) > bestC) bestC = eP.correct || 0;
     }
     return { cur: Math.min(bestC, def.n), max: def.n };
   }
@@ -18071,6 +18103,7 @@ function raceBadgeProgText(def, prg, en) {
   if (r === BADGE_RULE_PRACTICE) return cur + '/' + max + (en ? ' q' : ' 题');
   if (r === BADGE_RULE_FAST) return (en ? '\u2264' : '≤') + max + (en ? ' s/q' : ' 秒/题');
   if (r === BADGE_RULE_PERFECT) return (en ? '\u2265' : '≥') + max + (en ? ' correct' : ' 题');
+  if (r === BADGE_RULE_PERFECT100) return (en ? '\u2265' : '≥') + max + (en ? ' correct, all right' : ' 题·全对');
   if (r === BADGE_RULE_ACC) return cur + '/' + max + (en ? ' in a row' : ' 连对');
   if (r === BADGE_RULE_NIGHT) return cur + '/' + max + (en ? ' runs' : ' 次');
   if (r === BADGE_RULE_MORNING) return cur + '/' + max + (en ? ' runs' : ' 次');
@@ -20258,6 +20291,8 @@ function badgeSuggestFromDesc(desc) {
   else if (/周末|weekend/.test(low)) rule = BADGE_RULE_WEEKEND;
   // 精准作答必须排在 perfect / streak 之前："连续答对"含"答对"和"连续"，晚判会被抢走
   else if (/连对|连续答对|连中|不出错|精准作答|in a row|consecutive correct|streak of correct|precision/.test(low)) rule = BADGE_RULE_ACC;
+  // 满分达人（全对+题数）要排在通用 perfect 之前：既点名"全对/满分"又给了题数 → 走 perfect100。
+  else if (/(全对|满分|100%|百分百|perfect score|flawless|all correct).{0,12}(\d+\s*(题|道|correct))|(\d+\s*(题|道|correct)).{0,12}(全对|满分|100%|百分百|perfect score|flawless|all correct)/.test(low)) rule = BADGE_RULE_PERFECT100;
   else if (/答对|全对|满分|完美|perfect/.test(low)) rule = BADGE_RULE_PERFECT;
   else if (/快|速度|秒|闪电|fast|speed|lightning/.test(low)) rule = BADGE_RULE_FAST;
   else if (/新手|新秀|初出|首周|rookie|newbie|first week/.test(low)) rule = BADGE_RULE_NEWBIE;
@@ -20266,7 +20301,7 @@ function badgeSuggestFromDesc(desc) {
   else if (/连续|一连|连打卡|streak|in a row|consecutive/.test(low)) rule = BADGE_RULE_STREAK;
   var m = low.match(/(\d+)\s*(天|日|day|days|题|道|秒|sec|question|questions|名)/);
   var nDef = rule === BADGE_RULE_NIGHT ? 3 : rule === BADGE_RULE_WEEKEND ? 3
-    : rule === BADGE_RULE_PERFECT ? 10 : rule === BADGE_RULE_FAST ? 5
+    : rule === BADGE_RULE_PERFECT ? 10 : rule === BADGE_RULE_PERFECT100 ? 30 : rule === BADGE_RULE_FAST ? 5
     : rule === BADGE_RULE_ACC ? 10
     : rule === BADGE_RULE_MORNING ? 3 : rule === BADGE_RULE_CROSSSEC ? 4
     : rule === BADGE_RULE_NEWBIE ? 3
@@ -20304,6 +20339,7 @@ function badgeSuggestFromDesc(desc) {
     if (rule === BADGE_RULE_NIGHT) { cn = '夜猫子'; en = 'Night Owl'; }
     else if (rule === BADGE_RULE_WEEKEND) { cn = '周末战士'; en = 'Weekend Warrior'; }
     else if (rule === BADGE_RULE_PERFECT) { cn = '答题能手'; en = 'Run Sharpshooter'; }
+    else if (rule === BADGE_RULE_PERFECT100) { cn = '满分达人'; en = 'Perfect Marksman'; }
     else if (rule === BADGE_RULE_FAST) { cn = '闪电快手'; en = 'Lightning Fast'; }
     else if (rule === BADGE_RULE_MORNING) { cn = '早起鸟'; en = 'Early Bird'; }
     else if (rule === BADGE_RULE_CROSSSEC) { cn = '博览群英'; en = 'Well-Rounded'; }
@@ -20324,7 +20360,7 @@ function badgeSuggestFromDesc(desc) {
   }
   var lv = 1;
   if (badgeIsSpecialRule(rule)) lv = rule === BADGE_RULE_PERFECT || rule === BADGE_RULE_FAST ? 3
-    : rule === BADGE_RULE_CROSSSEC ? 3 : (rule === BADGE_RULE_NEWBIE ? 1 : 2);
+    : rule === BADGE_RULE_PERFECT100 ? 4 : rule === BADGE_RULE_CROSSSEC ? 3 : (rule === BADGE_RULE_NEWBIE ? 1 : 2);
   else if (rule === BADGE_RULE_DEPT_TOP) lv = n <= 3 ? 4 : 3;
   else if (rule === BADGE_RULE_ALL_TOP) lv = n <= 3 ? 5 : 4;
   else if (rule === BADGE_RULE_WRONG || rule === BADGE_RULE_FAV || rule === BADGE_RULE_PRACTICE) lv = n >= 100 ? 4 : 3;
@@ -20404,6 +20440,7 @@ function adminBadgeRuleText(b, en) {
   if (b.rule === BADGE_RULE_NIGHT) return en ? 'night owl' : '夜猫子';
   if (b.rule === BADGE_RULE_WEEKEND) return en ? ('weekend ' + b.n + 'd') : ('周末 ' + b.n + ' 天');
   if (b.rule === BADGE_RULE_PERFECT) return en ? (b.n + '+ correct in a race run') : ('单场竞速答对 ' + b.n + ' 题');
+  if (b.rule === BADGE_RULE_PERFECT100) return en ? (b.n + '+ correct, 100% in a run') : ('单场答对 ' + b.n + ' 题且全对');
   if (b.rule === BADGE_RULE_ACC) return en ? (b.n + ' in a row') : ('连续答对 ' + b.n + ' 题');
   if (b.rule === BADGE_RULE_MORNING) return en ? (b.n + ' early check-ins') : ('6–8 点打卡 ' + b.n + ' 次');
   if (b.rule === BADGE_RULE_CROSSSEC) return en ? (b.n + ' sections, 6+ each') : ('跨 ' + b.n + ' 个板块各6题');
@@ -20501,6 +20538,7 @@ function renderAdminBadges() {
     + '<option value="night"' + (d.rule === BADGE_RULE_NIGHT ? ' selected' : '') + '>' + t('badge_admin_rule_night') + '</option>'
     + '<option value="weekend"' + (d.rule === BADGE_RULE_WEEKEND ? ' selected' : '') + '>' + t('badge_admin_rule_weekend') + '</option>'
     + '<option value="perfect"' + (d.rule === BADGE_RULE_PERFECT ? ' selected' : '') + '>' + t('badge_admin_rule_perfect') + '</option>'
+    + '<option value="perfect100"' + (d.rule === BADGE_RULE_PERFECT100 ? ' selected' : '') + '>' + t('badge_admin_rule_perfect100') + '</option>'
     + '<option value="fast"' + (d.rule === BADGE_RULE_FAST ? ' selected' : '') + '>' + t('badge_admin_rule_fast') + '</option>'
     + '<option value="newbie"' + (d.rule === BADGE_RULE_NEWBIE ? ' selected' : '') + '>' + t('badge_admin_rule_newbie') + '</option>'
     + '<option value="morning"' + (d.rule === BADGE_RULE_MORNING ? ' selected' : '') + '>' + t('badge_admin_rule_morning') + '</option>'
