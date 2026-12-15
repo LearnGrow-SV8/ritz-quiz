@@ -23028,8 +23028,8 @@ function trainerMemberDetailHtml(members, en) {
       : '统计范围：名册中归入本单位的全部人员（含未注册）；✓ = 本届有有效成绩 / 达到参与奖标准。') + '</div>'
     + '<table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap;"><thead><tr>';
   var cols = en
-    ? ['ID', 'Name', 'Department', 'Joined', 'Eligible', 'Highlighted boards', 'Correct', 'Hi·times']
-    : ['工号', '姓名', '部门', '参与', '达标', '上榜板块', '答对', '高亮次数'];
+    ? ['ID', 'Name', 'Department', 'Joined', 'Valid part.', 'Highlighted boards', 'Correct', 'Hi·times']
+    : ['工号', '姓名', '部门', '参与', '有效参与', '上榜板块', '答对', '高亮次数'];
   for (var c = 0; c < cols.length; c++) {
     h += '<th style="text-align:left;padding:4px 8px;border-bottom:1px solid var(--a-line2);font-size:10px;color:#888;">' + escapeHtml(cols[c]) + '</th>';
   }
@@ -23189,8 +23189,8 @@ function trainerPanelHtml(en, d) {
     + '</tr>';
   // 列名行：每列可点击排序，当前列显示 ▼/▲。
   var cols = en
-    ? [['Roster','roster'],['Joined','joined'],['Eligible','eligible'],['Part', 'sPart'], ['Hi·times','highlight'],['Hi·uniq','highlightUnique'],['Excell','sExcellent'], ['Per head','deptPerAll'],['Dept pts','sDept'], ['Suggest','sSug'],['Bank','sQ']]
-    : [['全员','roster'],['参与','joined'],['达标','eligible'],['参与分','sPart'], ['高亮人次','highlight'],['高亮去重','highlightUnique'],['优秀分','sExcellent'], ['人均题数','deptPerAll'],['部门奖分','sDept'], [trainerPanelEditOn ? '建议条数' : '建议分','sSug'],[trainerPanelEditOn ? '题库题数' : '题库分','sQ']];
+    ? [['Roster','roster'],['Joined','joined'],['Valid part.','eligible'],['Part', 'sPart'], ['Hi·times','highlight'],['Hi·uniq','highlightUnique'],['Excell','sExcellent'], ['Per head','deptPerAll'],['Dept pts','sDept'], ['Suggest','sSug'],['Bank','sQ']]
+    : [['全员','roster'],['参与','joined'],['有效参与','eligible'],['参与分','sPart'], ['高亮人次','highlight'],['高亮去重','highlightUnique'],['优秀分','sExcellent'], ['人均题数','deptPerAll'],['部门奖分','sDept'], [trainerPanelEditOn ? '建议条数' : '建议分','sSug'],[trainerPanelEditOn ? '题库题数' : '题库分','sQ']];
   if (trainerPanelEditOn) {
     cols[9][0] = en ? 'Suggestions' : '建议条数';
     cols[10][0] = en ? 'Questions' : '题库题数';
