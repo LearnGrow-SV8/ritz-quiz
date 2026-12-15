@@ -16539,7 +16539,7 @@ function raceBoardDeptLabel(divCn, unitCn) {
 var RACE_DEPT_HR_OFFICE = '人力资源部办公室';
 var RACE_DEPT_HR_EDR = '员工餐厅';
 // 这两个单位是排名单位，英文标签按用户指定覆盖部门目录里的写法。
-var RACE_DEPT_EN_OVERRIDE = { '人力资源部办公室': 'HR Office', '员工餐厅': 'EDR' };
+var RACE_DEPT_EN_OVERRIDE = { '人力资源部办公室': 'HR Office', '员工餐厅': 'EDR', '更衣室Locker': 'Locker' };
 // 名册完整（≥20 行带部门字段）才启用人均分口径。只有级别字段的简表、空名册、
 // 测试夹具、首次安装未下发名册都退回旧口径，部门榜仍按加权总分正常显示。
 function raceDeptAvgModeOn() {
@@ -16659,6 +16659,15 @@ function raceRosterBoardUnitOf(rr) {
   var tu = trainerUnitOf(rr);
   var unit = raceTrainerUnitBoardName(tu);
   if (unit) return { unit: unit, tu: tu };
+  // 🔴 2026-12-15 用户定稿：更衣室 Locker 三人固定展示为「更衣室Locker」，不写成「人事部」。
+  //    Locker 本就是 HR 培训师排除项（tu=''），旧兜底反查会把 dept=Personnel 命中目录二级
+  //    「人事部」。这里在反查前拦截：sub / deptEn 命中 locker 即锁死单位名。
+  //    本出口是分子（raceDeptRankUnitOf）、分母（raceDeptSizeMapFrom）、自动对齐
+  //    （rosterAlignedDeptOf 写 snap）、归属名单导出的唯一入口，改此处即全系统同源。
+  var _lockRaw = String(rr.sub || '') + ' ' + String(rr.dept || '') + ' ' + String(rr.deptEn || '') + ' ' + String(rr.subEn || '');
+  if (/locker|更衣室/i.test(_lockRaw)) {
+    return { unit: '更衣室Locker', tu: tu || '' };
+  }
   if (typeof isBrowseOnlyEmp === 'function' && isBrowseOnlyEmp(String(rr.emp || rr.key || rr.akey || ''))) return null;
   var divEn = deptEnCanon(rr.div || ''), deptEn = deptEnCanon(rr.dept || ''), subEn = deptEnCanon(rr.sub || '');
   if (!divEn && !deptEn && !subEn) return null;
