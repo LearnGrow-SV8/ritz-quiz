@@ -6160,8 +6160,12 @@ var I18N = {
   race_my_rank_gap_unit: {cn:'题', en:'qs'},
   race_my_rank_gap_unit_days: {cn:'天', en:'days'},
   race_my_rank_gap_tip: {cn:'再答对 {n} {u}就到上一名', en:'{n} more {u} to next'},
+  race_my_rank_gap_tip_dept: {cn:'再人均答对 {n} {u}就到上一名', en:'{n} more avg {u} to next'},
+  race_my_rank_gap_tip_tie: {cn:'再答对 {n} {u}就追上第 {r} 名', en:'{n} more {u} to reach #{r}'},
+  race_my_rank_gap_tip_tie_dept: {cn:'再人均答对 {n} {u}就追上第 {r} 名', en:'{n} more avg {u} to reach #{r}'},
   race_my_rank_gap_lead: {cn:'与上一名同分', en:'Tied with the rank above'},
   race_my_rank_top: {cn:'你已是第 1 名', en:'You are #1'},
+  race_my_rank_tie_top: {cn:'你的成绩已并列第 1', en:'Tied for #1'},
   race_my_rank_locate: {cn:'定位到我 ↓', en:'Find me ↓'},
   race_my_rank_none: {cn:'你还没上榜', en:'Not on this board yet'},
   race_admin_hub: {cn:'限时答题赛', en:'Speed Quiz'},
@@ -19114,20 +19118,24 @@ function raceMyRankCardHtml(rows, o) {
   if (!rows || !rows.length) return '';
   rows = rows || [];
   var isDept = !!(o && o.isDeptTab), isDays = !!(o && o.isDays), isMover = !!(o && o.isMoverTab);
-  var myIdx = -1, myVal = 0, prevVal = 0, gapUnit = t('race_my_rank_gap_unit');
-  var metricLabel = t('race_my_rank_correct');
+  var myIdx = -1, myVal = 0, gapUnit = t('race_my_rank_gap_unit');
+  var metricLabel = t('race_my_rank_correct'), avgMode = false;
+  // 取某行的比较主数字：与榜单排序逐项同源，部门/个人各走唯一出口。
+  function metricOf(row) {
+    return isDept ? myDeptMetricOf(row, isDays, avgMode) : myPersonMetricOf(row, isMover, isDays);
+  }
   if (isDept) {
     var myDept = raceMyDeptUnit();
-    var avgMode = raceDeptAvgModeOn();
+    avgMode = raceDeptAvgModeOn();
     if (!myDept) return '';
     for (var d = 0; d < rows.length; d++) {
       var dr = rows[d];
       if (dr.dept !== myDept) continue;
       myIdx = d;
-      if (isDays) { myVal = dr.value || 0; metricLabel = t('race_my_rank_days'); gapUnit = t('race_my_rank_gap_unit_days'); }
-      else if (avgMode) { myVal = dr.avg || 0; metricLabel = t('race_my_rank_avg_short'); }
-      else { myVal = dr.weighted || dr.correct || 0; metricLabel = t('race_my_rank_weighted'); }
-      prevVal = d > 0 ? myDeptMetricOf(rows[d - 1], isDays, avgMode) : 0;
+      if (isDays) { metricLabel = t('race_my_rank_days'); gapUnit = t('race_my_rank_gap_unit_days'); }
+      else if (avgMode) metricLabel = t('race_my_rank_avg_short');
+      else metricLabel = t('race_my_rank_weighted');
+      myVal = metricOf(dr);
       break;
     }
   } else {
@@ -19142,20 +19150,35 @@ function raceMyRankCardHtml(rows, o) {
       var rw = rows[i];
       if (rw.key !== myKey) continue;
       myIdx = i;
-      if (isMover) { myVal = rw.gain || 0; metricLabel = t('race_my_rank_gain'); }
-      else if (isDays) { myVal = rw.days || 0; metricLabel = t('race_my_rank_days'); gapUnit = t('race_my_rank_gap_unit_days'); }
-      else { myVal = rw.correct || 0; }
-      prevVal = i > 0 ? myPersonMetricOf(rows[i - 1], isMover, isDays) : 0;
+      if (isMover) metricLabel = t('race_my_rank_gain');
+      else if (isDays) { metricLabel = t('race_my_rank_days'); gapUnit = t('race_my_rank_gap_unit_days'); }
+      myVal = metricOf(rw);
       break;
     }
   }
   if (myIdx < 0) return '';
   var rank = myIdx + 1;
-  var gap = myIdx > 0 ? Math.max(0, Math.round((prevVal - myVal) * 100) / 100) : 0;
+  // 2026-12-15 用户定稿：同题数只是正确率不同造成的并列，不算"落后"。
+  // 往前找第一个主数字严格大于我的行，跟这个"真正领先者"算差距；跳过中间所有并列者。
+  // 若前面无人严格高于我 → 并列第 1（如两人同分、我因正确率排第 2）。
+  var targetIdx = -1, targetVal = myVal;
+  for (var j = myIdx - 1; j >= 0; j--) {
+    var v = metricOf(rows[j]);
+    if (v > myVal) { targetIdx = j; targetVal = v; break; }
+  }
+  var gap = targetIdx >= 0 ? Math.max(0, Math.round((targetVal - myVal) * 100) / 100) : 0;
   var gapLine;
   if (rank === 1) gapLine = t('race_my_rank_top');
-  else if (myIdx > 0 && gap <= 0) gapLine = t('race_my_rank_gap_lead');
-  else gapLine = escapeHtml(t('race_my_rank_gap_tip').replace('{n}', String(gap)).replace('{u}', gapUnit));
+  else if (targetIdx < 0) gapLine = t('race_my_rank_tie_top');
+  else {
+    // 紧邻上一名就是真正领先者用"到上一名"；中间隔着并列者则点名"追上第 N 名"。
+    // 部门人均榜（avgMode）统一把"答对"换成"人均答对"，与卡片"人均分"口径一致。
+    var isTie = targetIdx < myIdx - 1;
+    var tipKey = isDept && !isDays && avgMode
+      ? (isTie ? 'race_my_rank_gap_tip_tie_dept' : 'race_my_rank_gap_tip_dept')
+      : (isTie ? 'race_my_rank_gap_tip_tie' : 'race_my_rank_gap_tip');
+    gapLine = escapeHtml(t(tipKey).replace('{n}', String(gap)).replace('{u}', gapUnit).replace('{r}', String(targetIdx + 1)));
+  }
 
   var scopeTxt = (o && o.scope) || '';
   var h = '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);padding:13px 14px;margin:0 0 10px;">';
@@ -19171,7 +19194,7 @@ function raceMyRankCardHtml(rows, o) {
     + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + myVal + '</div></div>';
   h += '<div style="flex:1;background:#F4F7FB;border-radius:8px;padding:9px 4px;text-align:center;">'
     + '<div style="font-size:11px;color:#5a6473;">' + t('race_my_rank_gap') + '</div>'
-    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + (rank === 1 ? '—' : gap) + '</div></div>';
+    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + (targetIdx < 0 ? '—' : gap) + '</div></div>';
   h += '</div>';
   h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#EDF2F9;border-radius:8px;padding:8px 10px;">'
     + '<span style="font-size:11.5px;color:#44546b;line-height:1.4;">' + gapLine + '</span>'
@@ -19195,6 +19218,48 @@ function raceBoardLocateMe() {
   if (!el || typeof el.scrollIntoView !== 'function') return;
   try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   catch (e) { el.scrollIntoView(true); }
+}
+// ===== 双击页面顶部回页首（2026-12-15）=====
+// 对标 iOS「双击屏幕顶端回顶」：在排行榜页双击顶部中间热区平滑回页首。
+// 苹果 / 安卓统一走 touch 双击；桌面额外支持 dblclick。只在榜单页生效，单点不拦截。
+function raceBoardScrollTop() {
+  try { if (typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  catch (e) { try { window.scrollTo(0, 0); } catch (e2) {} }
+}
+// 顶部中间热区：屏幕上方 84px 内、横向中间 44%——避开左侧返回键与右侧语言/首页/头像。
+function raceBoardTapIsTopZone(x, y, w) {
+  if (typeof x !== 'number' || typeof y !== 'number' || isNaN(x) || isNaN(y)) return false;
+  if (y < 0 || y > 84) return false;
+  w = w || 375;
+  return x >= w * 0.28 && x <= w * 0.72;
+}
+var __boardTapLast = null;
+// 返回 true 表示本次触碰触发了回顶（供调用方 preventDefault 抑制双击缩放）。
+function raceBoardTopTap(x, y, w) {
+  if (!raceBoardTapIsTopZone(x, y, w)) { __boardTapLast = null; return false; }
+  var now = Date.now();
+  if (__boardTapLast && now - __boardTapLast.t < 320
+      && Math.abs(x - __boardTapLast.x) < 32 && Math.abs(y - __boardTapLast.y) < 32) {
+    __boardTapLast = null;
+    raceBoardScrollTop();
+    return true;
+  }
+  __boardTapLast = { t: now, x: x, y: y };
+  return false;
+}
+function bindBoardDoubleTapTop() {
+  if (typeof document === 'undefined' || !document.addEventListener) return;
+  document.addEventListener('touchend', function (e) {
+    if (!state || state.currentPage !== 'raceBoard') return;
+    var t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    var fired = raceBoardTopTap(t.clientX, t.clientY, window.innerWidth || 375);
+    if (fired && e.preventDefault) { try { e.preventDefault(); } catch (eP) {} }
+  }, { passive: false });
+  document.addEventListener('dblclick', function (e) {
+    if (!state || state.currentPage !== 'raceBoard') return;
+    if (raceBoardTapIsTopZone(e.clientX, e.clientY, window.innerWidth || 375)) raceBoardScrollTop();
+  });
 }
 
 // 排行榜顶部切换条：第一个是「全部板块总榜」，其后每个板块一张独立榜
@@ -39207,6 +39272,8 @@ try {
 // 手机侧滑返回（2026-11-12）：把"进来的那一条"标成第 0 层，之后每次切页都补一条记录。
 // 必须早于第一次 render，且晚于 routeRestoreOnBoot（恢复来的页面 navStack 是空的）。
 try { histBoot(); } catch (eHist) {}
+// 双击榜单页顶部回页首：document 级监听只绑一次，render() 重建 DOM 不受影响。
+try { bindBoardDoubleTapTop(); } catch (eDblTop) {}
 render();
 </script>
 </body>
