@@ -7272,6 +7272,10 @@ function rosterAlignedDeptOf(emp) {
   var divEn = deptEnCanon(row.div || '');
   var deptEn = deptEnCanon(row.dept || row.sub || '');
   if (!divEn && !deptEn) return null;
+  // 🔴 2026-12-15：优先按培训师表口径得到规范中文单位名（Front Office→前台 & 值班经理、
+  //    XingLi Restaurant→星丽中餐厅、Sales & Marketing→销售部），杜绝英文原文写进 snap。
+  var bo = (typeof raceRosterBoardUnitOf === 'function') ? raceRosterBoardUnitOf(row) : null;
+  var unitCn = (bo && bo.unit) ? bo.unit : '';
   var dd = (typeof DEPARTMENTS !== 'undefined' && Array.isArray(DEPARTMENTS)) ? DEPARTMENTS : [];
   var divCn = '', deptCn = '', i, j;
   for (i = 0; i < dd.length; i++) {
@@ -7281,7 +7285,10 @@ function rosterAlignedDeptOf(emp) {
       if (deptEn && deptEnNorm(subs[j].en) === deptEnNorm(deptEn)) deptCn = subs[j].cn || '';
     }
   }
-  return { div: divCn || divEn, divEn: divEn, dept: deptCn || deptEn, deptEn: deptEn };
+  // 单位名（细到二级）优先作为 dept 写入；查不到培训师单位才用目录反查或英文原文兜底。
+  var finalDept = unitCn || deptCn || deptEn;
+  if (finalDept === divCn || finalDept === divEn) finalDept = deptCn || deptEn || finalDept;
+  return { div: divCn || divEn, divEn: divEn, dept: finalDept, deptEn: deptEn };
 }
 function collectSyncSnapshot() {
   var p = state.profile || {};
@@ -16561,18 +16568,27 @@ function raceDeptHrUnitOf(emp) {
 function raceDeptRankUnitOf(raw, race) {
   var snap = (raw && raw.snap) || {};
   var div = String(snap.div || '').trim() || String((race && race.dept) || '').trim();
+  var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
+  var emp = String(snap.emp || snap.empNo || (typeof empOfKey === 'function' ? empOfKey(key) : '') || '').replace(/^e/, '');
+  // 🔴 2026-12-15 用户定稿：分子按工号查名册，走培训师表 30 单位出口，与分母完全同源。
+  //    名册有此人时部门的唯一权威是名册行，绝不读 snap 里可能被写坏的英文部门原文
+  //    （Front Office / Sales & Marketing / XingLi Restaurant 伪单位皆源于此）。
+  if (raceDeptAvgModeOn()) {
+    var rr = raceRosterRowOfEmp(emp);
+    if (rr) {
+      var bo = raceRosterBoardUnitOf(rr);
+      if (bo && bo.unit) return bo.unit;
+      return ''; // 名册有此人但部门明确不计分/待核对：不进部门榜
+    }
+  }
+  // 名册查不到（未注册 / 工号已释放 / off-roster / 测试夹具）：回退旧口径，保证不炸。
   if (raceDeptAvgModeOn() && (div === '人力资源部' || /^(HR|Human Resources)$/i.test(div))) {
-    var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
-    var emp = String(snap.emp || snap.empNo || (typeof empOfKey === 'function' ? empOfKey(key) : '') || '');
     var hr = raceDeptHrUnitOf(emp);
     if (hr === '') return '';
     if (hr) return hr;
-    // 名册里查不到此人（未注册 / 工号已释放）：按档案小部门兜底，绝不留下「人力资源部」整块
     var sub = String(snap.dept || snap.deptEn || '').trim();
     return /员工餐厅|EDR|Employee Dining/i.test(sub) ? RACE_DEPT_HR_EDR : RACE_DEPT_HR_OFFICE;
   }
-  // 2026-12-11：分子过排行榜归并出口（运营→工程部、会计部/采购部→财务部、
-  // 预订部/宴会销售部/公关部→市场销售部、厨房办公室→厨房部办公室等），与分母同源。
   return raceBoardRankUnitOf(raceDeptUnitOfRow(raw, race));
 }
 // ===== 部门排行榜「人数统计」归并（2026-12-11 用户定稿）=====
@@ -16602,6 +16618,83 @@ function raceBoardRankUnitOf(unitCn) {
 // 🔴 任何部门榜分组与下钻都必须走这里，绝不各写一套映射。
 function raceDeptBoardRankUnitOf(raw, race) {
   return raceDeptAvgModeOn() ? raceDeptRankUnitOf(raw, race) : raceDeptUnitOfRow(raw, race);
+}
+// ===== 部门榜归属统一走培训师评分表口径（2026-12-15 用户定稿）=====
+// 用户明确：排行榜的部门归属 = 培训师评分表 trainerUnitOf 的 30 个单位；
+// 培训师表不计分/待核对的部门（办公室/行政办/IT/宿舍/写法未收录）若有学员参赛，
+// 则按名册的「大部门·小部门」作为独立单位正常上榜，绝不再出现 Front Office /
+// Sales & Marketing / XingLi Restaurant 这类没反查到中文的英文原文伪单位。
+// 🔴 分子（成绩）与分母（在册人数）共用本出口，保证分子分母同源。
+// trainerUnitOf 的单位 key → 部门榜中文单位名。唯一出口，绝不各写一套。
+function raceTrainerUnitBoardName(tu) {
+  if (!tu) return '';
+  // HR 两个单位走既有常量
+  if (tu === 'HR|HR Office') return RACE_DEPT_HR_OFFICE;
+  if (tu === 'HR|EDR') return RACE_DEPT_HR_EDR;
+  // 一级大部门：工程 / 财务在培训师表本就是全集一个单位
+  if (tu === 'ENG|Operations') return '工程部';
+  if (tu === 'Finance|Finance') return '财务部';
+  // 其余：单位 key → 部门目录二级英文 → 中文；S&M|Sales 目录里二级名是 Sales
+  var subEn = RACE_TRAINER_SUB_EN[tu];
+  if (!subEn) return '';
+  var dir = (typeof deptDirNow === 'function' ? deptDirNow() : []) || [];
+  for (var i = 0; i < dir.length; i++) {
+    var ss = dir[i].subs || [];
+    for (var j = 0; j < ss.length; j++) {
+      if (deptEnNorm(ss[j].en) === deptEnNorm(subEn)) return ss[j].cn;
+    }
+  }
+  return '';
+}
+// 名册行 → 部门榜单位。返回 { unit, tu }：
+//   unit = 榜单中文单位名；tu = 培训师单位 key（''/null 表示不计分或未收录）。
+// 计分单位：走 trainerUnitOf → raceTrainerUnitBoardName。
+// 不计分/未收录但名册有部门：用大部门·小部门作为独立单位（用户要求有学员就上榜）。
+function raceRosterBoardUnitOf(rr) {
+  rr = rr || {};
+  var tu = trainerUnitOf(rr);
+  var unit = raceTrainerUnitBoardName(tu);
+  if (unit) return { unit: unit, tu: tu };
+  if (typeof isBrowseOnlyEmp === 'function' && isBrowseOnlyEmp(String(rr.emp || rr.key || rr.akey || ''))) return null;
+  var divEn = deptEnCanon(rr.div || ''), deptEn = deptEnCanon(rr.dept || ''), subEn = deptEnCanon(rr.sub || '');
+  if (!divEn && !deptEn && !subEn) return null;
+  var dir = (typeof deptDirNow === 'function' ? deptDirNow() : []) || [];
+  var divCn = '', deptCn = '', i, j;
+  // sub / dept 都可能装二级部门英文名（办公室类常写在 sub，如 Rooms Administration）。
+  // 逐个候选反查目录二级部门，命中即停，避免「房务部办公室」被误归到「房务部」。
+  // 名册里办公室有时只写 Administration（不含大部门前缀），此时才补大部门前缀别名；
+  // 绝不对所有行都追加，否则 HR 的 Locker / Dormitory 会被误命中 HR Administration。
+  // 宽松比较：去掉 & 与所有非字母数字，FB Administration 与 F&B Administration 视为同一单位。
+  function looseEn(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  var cands = [subEn, deptEn];
+  var plainAdmin = (deptEn && looseEn(deptEn) === 'administration') ||
+                   (subEn && looseEn(subEn) === 'administration');
+  if (plainAdmin && divEn) cands.unshift(looseEn(divEn) + 'administration');
+  for (i = 0; i < dir.length; i++) {
+    if (divEn && looseEn(dir[i].en) === looseEn(divEn)) divCn = dir[i].cn || '';
+    var subs = dir[i].subs || [];
+    for (var c = 0; c < cands.length && !deptCn; c++) {
+      if (!cands[c]) continue;
+      for (j = 0; j < subs.length; j++) {
+        if (looseEn(subs[j].en) === looseEn(cands[c])) { deptCn = subs[j].cn || ''; break; }
+      }
+    }
+  }
+  if (deptCn) return { unit: deptCn, tu: tu || '' };
+  if (divCn) {
+    // 培训师表明确排除（''=排除项）/ 待核对（null），且目录里查不到二级部门：
+    // 绝不回退成大部门整块（否则 Locker/Dormitory 会混进「人力资源部办公室」或整块）。
+    if (tu === '' || tu === null) return null;
+    return { unit: divCn, tu: tu || '' };
+  }
+  // 目录完全查不到（管理员手填英文）：手填部门仍作独立单位；明确排除项则跳过。
+  if (tu === '' || tu === null) return null;
+  return { unit: deptEn || subEn || divEn, tu: tu || '' };
+}
+// 工号 → 名册行（唯一出口，供分子按工号对齐名册部门）
+function raceRosterRowOfEmp(emp) {
+  var r = loadNameRoster(), rows = (r && r.rows) || {};
+  return rows[String(emp || '').replace(/^e/, '')] || null;
 }
 // ===== 名册 Section 归类：与培训师计分 trainerUnitOf 同源（2026-12-10 用户定稿）=====
 // 名册的 Section 列用的是培训师计分口径写法：Western Kitchen 下的 Garde Manger /
@@ -16636,7 +16729,8 @@ var RACE_TRAINER_SUB_EN = {
   'F&B|Xingli': 'XingLi Restaurant',
   'S&M|CCS': 'Catering',
   'S&M|Reservation': 'Reservation',
-  'S&M|Public Relations': 'Public Relations'
+  'S&M|Public Relations': 'Public Relations',
+  'S&M|Sales': 'Sales'
 };
 // 名册一行 → 部门目录英文二级部门名；仅用于常规匹配失败后的兜底，'' = 不接管。
 function raceDeptRosterSubEnOf(rr) {
@@ -16710,23 +16804,12 @@ function raceDeptSizeMapFrom(list) {
     var rr = rows[ek] || {}, emp2 = String(ek).replace(/^e/, '');
     if (isBrowseOnlyEmp(emp2)) continue;
     if (!String(rr.div || '').trim() && !String(rr.dept || '').trim() && !String(rr.sub || '').trim()) continue;
-    var unit = '', td = trainerNorm(rr.div);
-    if (td === 'hr' || td === 'humanresources') {
-      var tu = trainerUnitOf(rr);
-      if (tu === 'HR|EDR') unit = RACE_DEPT_HR_EDR;
-      else if (tu === 'HR|HR Office') unit = RACE_DEPT_HR_OFFICE;
-      else continue; // '' 明确不计分 / null 写法待核对：都不进分母（推演里未归类 0 人）
-    } else if (empUnit[emp2]) {
-      unit = empUnit[emp2];
-    } else {
-      var cn = cnUnitFromRoster(rr);
-      if (!cn) continue;
-      unit = raceDeptUnitOf(cn, '');
-    }
-    // 2026-12-11：分母同样过排行榜归并出口（与分子 raceDeptRankUnitOf 同源），
-    // 把运营/会计部/采购部/预订部/宴会销售部/公关部/厨房办公室/餐饮部并入大部门或办公室单位。
-    unit = raceBoardRankUnitOf(unit);
-    if (unit) out[unit] = (out[unit] || 0) + 1;
+    // 🔴 2026-12-15：分母统一走培训师表口径 raceRosterBoardUnitOf，与分子同源。
+    //    计分部门 → 培训师 30 单位；不计分但有部门的办公室类 → 独立单位；
+    //    明确不计分/待核对且无部门写法 → 不进分母。
+    var bo = raceRosterBoardUnitOf(rr);
+    if (!bo || !bo.unit) continue;
+    out[bo.unit] = (out[bo.unit] || 0) + 1;
   }
   return out;
 }
