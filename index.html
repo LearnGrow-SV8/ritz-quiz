@@ -6147,6 +6147,22 @@ var I18N = {
   race_board_retry: {cn:'重新载入排行榜', en:'Reload leaderboard'},
   race_board_off: {cn:'当前无法连接云端，暂时看不到排行榜', en:'Cloud unreachable — the leaderboard is unavailable right now.'},
   race_you: {cn:'（我）', en:' (you)'},
+  race_my_rank_title: {cn:'我的名次', en:'My rank'},
+  race_my_rank_scope: {cn:'当前榜单口径', en:'Current board'},
+  race_my_rank_label: {cn:'排名', en:'Rank'},
+  race_my_rank_correct: {cn:'答对题数', en:'Correct'},
+  race_my_rank_avg_short: {cn:'人均分', en:'Avg score'},
+  race_my_rank_weighted: {cn:'加权分', en:'Weighted'},
+  race_my_rank_days: {cn:'打卡天数', en:'Days'},
+  race_my_rank_gain: {cn:'进步题数', en:'Gain'},
+  race_my_rank_gap: {cn:'距上一名', en:'To next'},
+  race_my_rank_gap_unit: {cn:'题', en:'qs'},
+  race_my_rank_gap_unit_days: {cn:'天', en:'days'},
+  race_my_rank_gap_tip: {cn:'再答对 {n} {u}就到上一名', en:'{n} more {u} to next'},
+  race_my_rank_gap_lead: {cn:'与上一名同分', en:'Tied with the rank above'},
+  race_my_rank_top: {cn:'你已是第 1 名', en:'You are #1'},
+  race_my_rank_locate: {cn:'定位到我 ↓', en:'Find me ↓'},
+  race_my_rank_none: {cn:'你还没上榜', en:'Not on this board yet'},
   race_admin_hub: {cn:'限时答题赛', en:'Speed Quiz'},
   race_admin_hub_desc: {cn:'发布赛事、设置板块与时限、导出成绩', en:'Publish rounds, set module & time limit, export scores'},
   dash_hub: {cn:'数据中心', en:'Data Center'},
@@ -18897,6 +18913,97 @@ function raceToggleReviewWrongOnly() {
   state.raceReviewWrongOnly = !state.raceReviewWrongOnly;
   render();
 }
+// ===== 我的名次卡（2026-12-15）=====
+// 普通文档流，插在 tab / 板块切换条之后、榜单行之前：随页面上滑滚走，不吸顶、不占常驻空间。
+// 数据完全复用 renderRaceBoard 已算好的 rows（零新增云读取）；口径与下方榜单逐项对齐。
+// 找不到本人行（未上榜 / 浏览账号）则不显示，避免显示一个对不上的名次。
+function raceMyRankCardHtml(rows, o) {
+  if (!rows || !rows.length) return '';
+  rows = rows || [];
+  var isDept = !!(o && o.isDeptTab), isDays = !!(o && o.isDays), isMover = !!(o && o.isMoverTab);
+  var myIdx = -1, myVal = 0, prevVal = 0, gapUnit = t('race_my_rank_gap_unit');
+  var metricLabel = t('race_my_rank_correct');
+  if (isDept) {
+    var myDept = raceMyDeptUnit();
+    var avgMode = raceDeptAvgModeOn();
+    if (!myDept) return '';
+    for (var d = 0; d < rows.length; d++) {
+      var dr = rows[d];
+      if (dr.dept !== myDept) continue;
+      myIdx = d;
+      if (isDays) { myVal = dr.value || 0; metricLabel = t('race_my_rank_days'); gapUnit = t('race_my_rank_gap_unit_days'); }
+      else if (avgMode) { myVal = dr.avg || 0; metricLabel = t('race_my_rank_avg_short'); }
+      else { myVal = dr.weighted || dr.correct || 0; metricLabel = t('race_my_rank_weighted'); }
+      prevVal = d > 0 ? myDeptMetricOf(rows[d - 1], isDays, avgMode) : 0;
+      break;
+    }
+  } else {
+    var myKey = '';
+    try {
+      myKey = (typeof accountRowKeyForUser === 'function')
+        ? accountRowKeyForUser(String(state.currentUser || ''), state.profile || {})
+        : String(state.currentUser || '');
+    } catch (eK) { myKey = String(state.currentUser || ''); }
+    if (!myKey) return '';
+    for (var i = 0; i < rows.length; i++) {
+      var rw = rows[i];
+      if (rw.key !== myKey) continue;
+      myIdx = i;
+      if (isMover) { myVal = rw.gain || 0; metricLabel = t('race_my_rank_gain'); }
+      else if (isDays) { myVal = rw.days || 0; metricLabel = t('race_my_rank_days'); gapUnit = t('race_my_rank_gap_unit_days'); }
+      else { myVal = rw.correct || 0; }
+      prevVal = i > 0 ? myPersonMetricOf(rows[i - 1], isMover, isDays) : 0;
+      break;
+    }
+  }
+  if (myIdx < 0) return '';
+  var rank = myIdx + 1;
+  var gap = myIdx > 0 ? Math.max(0, Math.round((prevVal - myVal) * 100) / 100) : 0;
+  var gapLine;
+  if (rank === 1) gapLine = t('race_my_rank_top');
+  else if (myIdx > 0 && gap <= 0) gapLine = t('race_my_rank_gap_lead');
+  else gapLine = escapeHtml(t('race_my_rank_gap_tip').replace('{n}', String(gap)).replace('{u}', gapUnit));
+
+  var scopeTxt = (o && o.scope) || '';
+  var h = '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);padding:13px 14px;margin:0 0 10px;">';
+  h += '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px;">'
+    + '<span style="font-size:14px;font-weight:800;color:#000;">' + t('race_my_rank_title') + '</span>'
+    + '<span style="font-size:11px;color:#8a97a4;">' + escapeHtml(scopeTxt) + '</span></div>';
+  h += '<div style="display:flex;gap:8px;margin-bottom:10px;">';
+  h += '<div style="flex:1;background:#F4F7FB;border-radius:8px;padding:9px 4px;text-align:center;">'
+    + '<div style="font-size:11px;color:#5a6473;">' + t('race_my_rank_label') + '</div>'
+    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + rank + '</div></div>';
+  h += '<div style="flex:1;background:#F4F7FB;border-radius:8px;padding:9px 4px;text-align:center;">'
+    + '<div style="font-size:11px;color:#5a6473;">' + escapeHtml(metricLabel) + '</div>'
+    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + myVal + '</div></div>';
+  h += '<div style="flex:1;background:#F4F7FB;border-radius:8px;padding:9px 4px;text-align:center;">'
+    + '<div style="font-size:11px;color:#5a6473;">' + t('race_my_rank_gap') + '</div>'
+    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + (rank === 1 ? '—' : gap) + '</div></div>';
+  h += '</div>';
+  h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#EDF2F9;border-radius:8px;padding:8px 10px;">'
+    + '<span style="font-size:11.5px;color:#44546b;line-height:1.4;">' + gapLine + '</span>'
+    + '<button onclick="raceBoardLocateMe()" style="flex:0 0 auto;font-size:11.5px;font-weight:600;color:#000;background:#fff;border:1px solid #C7DDF3;border-radius:999px;padding:5px 11px;cursor:pointer;">' + t('race_my_rank_locate') + '</button>'
+    + '</div></div>';
+  return h;
+}
+function myDeptMetricOf(row, isDays, avgMode) {
+  if (isDays) return row.value || 0;
+  if (avgMode) return row.avg || 0;
+  return row.weighted || row.correct || 0;
+}
+function myPersonMetricOf(row, isMover, isDays) {
+  if (isMover) return row.gain || 0;
+  if (isDays) return row.days || 0;
+  return row.correct || 0;
+}
+// 「定位到我」：滚到下方榜单里本人那一行（行 div 带 id=raceBoardMeRow）。
+function raceBoardLocateMe() {
+  var el = document.getElementById('raceBoardMeRow');
+  if (!el || typeof el.scrollIntoView !== 'function') return;
+  try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  catch (e) { el.scrollIntoView(true); }
+}
+
 // 排行榜顶部切换条：第一个是「全部板块总榜」，其后每个板块一张独立榜
 function raceBoardChip(key, label, active) {
   var bg = active ? '#000' : '#fff';
@@ -19079,6 +19186,19 @@ function renderRaceBoard() {
   var hasData = Array.isArray(state.raceBoard);
   var bst = hasData ? 'ready' : (state.raceBoardState || 'loading');
   if (bst === 'ready' && state.raceBoardRetryTimer) { clearTimeout(state.raceBoardRetryTimer); state.raceBoardRetryTimer = null; }
+  // 我的名次卡：普通文档流，随页面上滑滚走，不吸顶；只在有榜单数据时出现。
+  // scope 文案跟随当前 tab + 板块，避免"卡写本届、下面却是部门榜"的错配。
+  if (bst === 'ready' && rows.length) {
+    var _scope = isMoverTab ? t('race_board_mover')
+      : isNew ? t('race_board_newcomer')
+      : isDays ? t('race_board_days')
+      : isDeptTab ? t('race_board_dept')
+      : (tab === 'best' ? t('race_board_best') : t('race_board_all'));
+    if (!isMoverTab && sec) _scope += ' · ' + (raceSecName(sec) || sec);
+    html += raceMyRankCardHtml(rows, {
+      isDeptTab: isDeptTab, isDays: isDays, isMoverTab: isMoverTab, scope: _scope
+    });
+  }
   if (hasData && state.raceBoardState === 'error') {
     html += '<div class="q-card" style="text-align:center;color:#a14a00;font-size:12px;">⚠️ ' + t('race_board_fail') + '</div>';
   }
@@ -19123,7 +19243,7 @@ function renderRaceBoard() {
       // 没配级别时 weighted === correct，展示与旧版完全一致。
       var hasW = (typeof dr.weighted === 'number') && Math.abs(dr.weighted - dr.correct) > 0.001;
       var bigNum = hasW ? dr.weighted : dr.correct;
-      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';cursor:pointer;-webkit-tap-highlight-color:transparent;" onclick="raceDeptDetailShow(\'' + encodeURIComponent(String(dr.dept || '')) + '\',\'' + (isDays ? '1' : '0') + '\',\'' + encodeURIComponent(String(dMedal)) + '\')">';
+      html += '<div' + (isMine ? ' id="raceBoardMeRow"' : '') + ' style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + (isMine ? '#000' : '#e2e6ea') + ';border-radius:10px;background:' + (isMine ? '#eef4fa' : '#fff') + ';cursor:pointer;-webkit-tap-highlight-color:transparent;" onclick="raceDeptDetailShow(\'' + encodeURIComponent(String(dr.dept || '')) + '\',\'' + (isDays ? '1' : '0') + '\',\'' + encodeURIComponent(String(dMedal)) + '\')">';
       html += '<div style="width:32px;text-align:center;font-weight:700;color:#000;">' + dMedal + '</div>';
       html += '<div style="flex:1;min-width:0;">';
       html += '<div style="font-size:14px;font-weight:600;">' + escapeHtml(deptBoardDisplayName(dr.dept) || t('race_dept_unknown'))
@@ -19182,7 +19302,7 @@ function renderRaceBoard() {
         ? 'linear-gradient(115deg,rgba(255,255,255,.55) 42%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.55) 58%),linear-gradient(115deg,#FFF9E8 0%,#F5E3B0 28%,#EBD08A 50%,#F5E3B0 72%,#FFF9E8 100%)'
         : (isMe ? '#eef4fa' : '#fff');
       var rowEdge = inAward ? (isMe ? '#000' : '#e0c98a') : (isMe ? '#000' : '#e2e6ea');
-      html += '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + rowEdge + ';border-radius:10px;background:' + rowBg + ';">';
+      html += '<div' + (isMe ? ' id="raceBoardMeRow"' : '') + ' style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + rowEdge + ';border-radius:10px;background:' + rowBg + ';">';
       // 排名不再单独占一列，改成头像左下角的小标：一行省下 32px，名字能多显示两个字。
       // 前三名用金 / 银 / 铜底 + 奖牌，第 4 名起深蓝底 + 数字。
       var rankBg = i === 0 ? 'linear-gradient(135deg,#ffd76b,#d4a017)'
