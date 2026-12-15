@@ -22977,6 +22977,53 @@ function trainerTh(key, label, bg) {
     + 'text-align:center;padding:6px 6px;border-bottom:1px solid var(--a-line2);font-size:11px;'
     + (key ? 'cursor:pointer;user-select:none;' : '') + '"' + click + '>' + escapeHtml(label) + cur + '</th>';
 }
+// 培训师计分表：表格区高度可调（2026-12-15）。用户拖手柄设定的高度存本机，渲染时读回，
+// 这样排序 / 编辑 / 保存等整页 render() 重建 innerHTML 后仍保持使用者的高度。默认拉长到接近满屏。
+var TRAINER_SCROLL_H_KEY = 'ovTrainerScrollH';
+var TRAINER_SCROLL_H_MIN = 180;
+function trainerScrollHGet() {
+  try { var v = parseInt(localStorage.getItem(TRAINER_SCROLL_H_KEY), 10); return (v >= TRAINER_SCROLL_H_MIN && isFinite(v)) ? v : 0; }
+  catch (e) { return 0; }
+}
+function trainerScrollHSet(h) {
+  try { localStorage.setItem(TRAINER_SCROLL_H_KEY, String(Math.round(h))); } catch (e) {}
+}
+function trainerScrollHReset() {
+  try { localStorage.removeItem(TRAINER_SCROLL_H_KEY); } catch (e) {}
+}
+var _trainerDrag = null;
+function trainerScrollResizeStart(ev) {
+  var box = document.querySelector('.trainer-score-scroll');
+  if (!box) return;
+  if (ev && ev.preventDefault) ev.preventDefault();
+  _trainerDrag = { startY: (ev && ev.clientY) || 0, startH: box.getBoundingClientRect().height, box: box, lastH: 0 };
+  document.addEventListener('mousemove', trainerScrollResizeMove);
+  document.addEventListener('mouseup', trainerScrollResizeEnd);
+  document.body.style.cursor = 'ns-resize';
+  document.body.style.userSelect = 'none';
+}
+function trainerScrollResizeMove(ev) {
+  if (!_trainerDrag) return;
+  var dh = (ev && ev.clientY ? ev.clientY : 0) - _trainerDrag.startY;
+  var maxH = Math.max(TRAINER_SCROLL_H_MIN, (window.innerHeight || 800) - 80);
+  var nh = Math.max(TRAINER_SCROLL_H_MIN, Math.min(maxH, _trainerDrag.startH + dh));
+  _trainerDrag.box.style.height = nh + 'px';
+  _trainerDrag.lastH = nh;
+}
+function trainerScrollResizeEnd() {
+  if (!_trainerDrag) return;
+  if (_trainerDrag.lastH) trainerScrollHSet(_trainerDrag.lastH);
+  document.removeEventListener('mousemove', trainerScrollResizeMove);
+  document.removeEventListener('mouseup', trainerScrollResizeEnd);
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
+  _trainerDrag = null;
+}
+function trainerScrollResizeReset(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  trainerScrollHReset();
+  trainerPanelReRender();
+}
 function trainerPanelHtml(en, d) {
   var c = raceConfOf() || {};
   var nr = loadNameRoster().rows || {};
@@ -23000,7 +23047,7 @@ function trainerPanelHtml(en, d) {
     + '<div id="ovTrainerRulesBox" style="display:' + (trainerPanelRulesOn ? 'block' : 'none') + ';margin-bottom:10px;padding:10px 12px;border:1px solid var(--a-line2);border-radius:8px;background:var(--a-bg2);font-size:11px;line-height:1.7;color:#444;">'
     + trainerScoreRulesHtml(en, res, partOn) + '</div>'
     + (trainerPanelEditOn ? '<div style="font-size:11px;color:#888;line-height:1.5;margin-bottom:8px;">' + escapeHtml(t('race_admin_trainer_edit_hint')) + '</div>' : '')
-    + '<div class="trainer-score-scroll" style="overflow:auto;overscroll-behavior:contain;max-height:calc(100vh - 420px);min-height:180px;">'
+    + '<div class="trainer-score-scroll" style="overflow:auto;overscroll-behavior:contain;height:' + (trainerScrollHGet() || 'calc(100vh - 210px)') + ';min-height:' + TRAINER_SCROLL_H_MIN + 'px;max-height:calc(100vh - 60px);">'
     + '<table style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px;white-space:nowrap;">'
     + '<thead>';
   // 分组带（竖色块）：只用品牌色 #C7DDF3 深浅 + 黑白灰；分组名不可排序。
@@ -23079,7 +23126,11 @@ function trainerPanelHtml(en, d) {
       + '<tr id="ovTrainerDetail_' + i + '" style="display:none;"><td colspan="13" style="padding:0;border-bottom:1px solid var(--a-line2);">'
       + trainerMemberDetailHtml(r.members, en) + '</td></tr>';
   }
-  h += '</tbody></table></div>';
+  h += '</tbody></table></div>'
+    + '<div onmousedown="trainerScrollResizeStart(event)" ondblclick="trainerScrollResizeReset(event)" '
+    + 'title="' + escapeHtml(en ? 'Drag to resize height · Double-click to reset' : '拖动调整高度 · 双击恢复默认') + '" '
+    + 'style="height:16px;cursor:ns-resize;display:flex;align-items:center;justify-content:center;user-select:none;touch-action:none;background:#fff;border-top:1px solid var(--a-line2);">'
+    + '<span style="display:block;width:42px;height:4px;border-radius:3px;background:#C7DDF3;"></span></div>';
   if (unknown.length) {
     h += '<div style="font-size:11px;color:#888;margin-top:8px;cursor:pointer;" onclick="trainerUnknownToggle()">' + (en ? 'Unmapped departments:' : '待核对部门：')
       + escapeHtml(unknown.slice(0, 8).map(function (u) { return u.dept + ' (' + u.count + '人)'; }).join(' · '))
