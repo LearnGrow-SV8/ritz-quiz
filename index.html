@@ -13134,7 +13134,7 @@ function raceLocalRecord() {
     }
   // 徽章也是后加的：结构变了 / 目录更新了就对齐一次（只补发，不会收回）
   // 顺手把已下线的徽章（老「题库征服者」）从记录里删掉，删到了就落盘，下次同步会覆盖云端那份。
-  if (racePurgeRetiredBadges(o) || racePurgeNightBadges(o)) raceSaveLocalRecord(o);
+  if (racePurgeRetiredBadges(o) || racePurgeNightBadges(o) || racePurgeRevokedPerf20(o)) raceSaveLocalRecord(o);
   raceSyncBadges(o);
   return o;
 }
@@ -14480,10 +14480,41 @@ function racePurgeNightBadges(rec) {
   }
   return n;
 }
+// 满分达人收回（2026-12-15）：规则加码为 perfect100（单场答对≥n 且**全部答对**）后，
+// 旧规则（perfect，只数答对题、不管对错）下拿到、但新规则不达标的人要收回。
+// 按值判定、不硬编码名单：扫各届最佳成绩，只要还有一场 correct≥n 且 correct===answered 就保留；
+// 否则从所有届里删掉 bd_perf20。好处：撤回前又打出全对场次的人自动保留，名单实时准确。
+// 与夜猫子回收同构：每次读记录都跑一遍，防止另一台设备的旧快照把徽章经并集合活。
+// 云端快照由一次性脚本同步删除；这里是客户端兜底，只做删除方向、不补发。
+function racePurgeRevokedPerf20(rec) {
+  if (!rec || !rec.badges || typeof rec.badges !== 'object') return 0;
+  var defs = raceBadgeDefs(false), def = null, i;
+  for (i = 0; i < defs.length; i++) if (defs[i].id === 'bd_perf20') { def = defs[i]; break; }
+  if (!def || def.rule !== BADGE_RULE_PERFECT100) return 0;   // 目录还没升级到新规则 → 不动
+  var n = def.n || 30;
+  var runs = raceRoundEntriesOf(rec), e, stillOK = false;
+  for (i = 0; i < runs.length; i++) {
+    e = runs[i].entry;
+    if (!e) continue;
+    if ((e.correct || 0) >= n && (e.answered || 0) > 0 && (e.correct || 0) === (e.answered || 0)) { stillOK = true; break; }
+  }
+  if (stillOK) return 0;
+  var removed = 0, pk, box;
+  for (pk in rec.badges) {
+    if (!Object.prototype.hasOwnProperty.call(rec.badges, pk)) continue;
+    box = rec.badges[pk];
+    if (box && typeof box === 'object' && Object.prototype.hasOwnProperty.call(box, 'bd_perf20')) {
+      delete box.bd_perf20; removed++;
+    }
+  }
+  if (removed && rec.showBadge === 'bd_perf20') rec.showBadge = '';
+  return removed;
+}
 // 每次读记录时对齐一次：老结构整体重建；目录版本变了就补发新徽章（只加不减）。
 function raceSyncBadges(rec) {
   if (!rec) return rec;
   racePurgeNightBadges(rec);
+  racePurgeRevokedPerf20(rec);
   var legacy = false, k;
   if (rec.badges && typeof rec.badges === 'object') {
     for (k in rec.badges) {
