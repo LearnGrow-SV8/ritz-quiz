@@ -7255,6 +7255,34 @@ function queueSyncEvent(evt) {
   saveSyncEvents(arr);
   scheduleSync(true);
 }
+// 名册部门权威对齐（2026-12-15）：根治「档案部门被本机旧资料反复回写」。
+// snap 的部门此前直接取本机 profile —— 学员当年注册选错部门（如 5925 Tanvir
+// 选成"餐饮部办公室"），每次同步都会把管理端改对的部门覆盖回旧值；pfFix 下发
+// 名单只有 25 条会被后续编辑挤出，挡不住回写。名册（empNameRoster）是部门权威
+// 源、且随同步下发到本机，所以上报时按工号查名册、用名册部门覆盖本机部门：
+//   · 该行有 div/dept（英文）→ 经部门目录 DEPARTMENTS 反查中文，写满中英四字段；
+//   · 名册查不到 / 部门为空 → 回退本机原值（兼容浏览账号、预留工号、管理员手填）。
+// 一次改动对全部在册学员生效，不再依赖 pfFix 名单。部门变更只需改名册即可。
+function rosterAlignedDeptOf(emp) {
+  var e = normEmpNo(emp);
+  if (!e) return null;
+  var r = loadNameRoster();
+  var row = (r && r.rows && r.rows[e]) || null;
+  if (!row) return null;
+  var divEn = deptEnCanon(row.div || '');
+  var deptEn = deptEnCanon(row.dept || row.sub || '');
+  if (!divEn && !deptEn) return null;
+  var dd = (typeof DEPARTMENTS !== 'undefined' && Array.isArray(DEPARTMENTS)) ? DEPARTMENTS : [];
+  var divCn = '', deptCn = '', i, j;
+  for (i = 0; i < dd.length; i++) {
+    if (divEn && deptEnNorm(dd[i].en) === deptEnNorm(divEn)) divCn = dd[i].cn || '';
+    var subs = dd[i].subs || [];
+    for (j = 0; j < subs.length; j++) {
+      if (deptEn && deptEnNorm(subs[j].en) === deptEnNorm(deptEn)) deptCn = subs[j].cn || '';
+    }
+  }
+  return { div: divCn || divEn, divEn: divEn, dept: deptCn || deptEn, deptEn: deptEn };
+}
 function collectSyncSnapshot() {
   var p = state.profile || {};
   var wrongCounts = {};
@@ -7265,11 +7293,17 @@ function collectSyncSnapshot() {
   for (var i = 0; i < events.length; i++) {
     if (events[i].t === 'exam') { examN++; if (!lastExam || events[i].ts > lastExam.ts) lastExam = events[i]; }
   }
+  // 名册部门权威对齐：本机部门作为回退，名册有权威值时覆盖（见 rosterAlignedDeptOf）。
+  var empNo = p.empNo || getProfileEmpNo() || '';
+  var aligned = rosterAlignedDeptOf(empNo);
+  var divCn = p.division ? p.division.cn : '', divEn = p.division ? deptEnCanon(p.division.en) : '';
+  var deptCn = p.dept ? p.dept.cn : '', deptEn = p.dept ? deptEnCanon(p.dept.en) : '';
+  if (aligned) { divCn = aligned.div; divEn = aligned.divEn; deptCn = aligned.dept; deptEn = aligned.deptEn; }
   return {
-    name: profileDisplayName(), emp: (p.empNo || getProfileEmpNo() || ''),
+    name: profileDisplayName(), emp: empNo,
     cn: (p.cnName || ''), en: (p.enName || ''),
-    div: p.division ? p.division.cn : '', divEn: p.division ? deptEnCanon(p.division.en) : '',
-    dept: p.dept ? p.dept.cn : '', deptEn: p.dept ? deptEnCanon(p.dept.en) : '',
+    div: divCn, divEn: divEn,
+    dept: deptCn, deptEn: deptEn,
     // Stage 2 added the bound phone here so the admin panel could identify a
     // student even when name/empNo changed. Stage 9 retired phones: the field
     // stays in the payload (old readers still parse it) but is now normally
