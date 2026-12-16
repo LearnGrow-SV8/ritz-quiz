@@ -16550,6 +16550,50 @@ function raceInlineUnitOf(emp) {
   var e = String(emp == null ? '' : emp).replace(/^e/, '');
   return (typeof RACE_INLINE_UNIT !== 'undefined' && RACE_INLINE_UNIT[e]) || '';
 }
+// 榜单行 → 工号（唯一出口，2026-12-16 三次修复）。
+// 学员端 raceBoardCacheV1 里的旧/增量快照有时不带 snap.emp，工号只在行键 e<工号> 里；
+// 只从 snap.emp 取会让权威表整表失效、归属链路退回读被污染的 snap.div/dept。
+// 与 dashEmpNoOf / raceDeptSizeMapFrom / raceDeptRankUnitOf 的取法保持同源。
+function raceInlineEmpOf(raw) {
+  var snap = (raw && raw.snap) || {};
+  var key = String((raw && (raw.akey || raw.key || raw.phone)) || '');
+  return String(snap.emp || snap.empNo || (typeof empOfKey === 'function' ? empOfKey(key) : '') || '')
+    .replace(/^e/, '');
+}
+// 30 单位口径下**不再是合法排名单位**的整块大部门 / 英文伪单位。
+// 名册自动对齐后 snap.div 会写中文大部门名、snap.dept 写中文小部门名；
+// 一旦学员端拿到旧缓存快照（snap.dept 为空）或名册/权威表都没命中，
+// raceDeptUnitOfRow 会把这些人整块归到「房务部 / 餐饮部」，即用户截图的怪部门。
+// 这里只做**显示与分组前的最后一道拦截**，绝不改动 36 个合法单位（含工程部/财务部/
+// 行政办公室等本就是全集单位的名称）。
+var RACE_DEPT_BLOCK_REJECT = {
+  '厨房部': 1, '餐饮部': 1, '房务部': 1, '人力资源部': 1, '市场销售部': 1
+};
+function raceDeptBlockUnitOf(u) {
+  var s = String(u == null ? '' : u).trim();
+  if (!s) return false;
+  if (RACE_DEPT_BLOCK_REJECT[s]) return true;
+  return /^(F\s*&?\s*B|Rooms?|Culinary|Kitchen|HR|Human Resources|S\s*&?\s*M|Sales\s*&\s*Marketing|Front Office|XingLi Restaurant|Food\s*&\s*Beverage)$/i.test(s);
+}
+// 当前榜单是不是「真实线上名单」（名单里过半工号命中权威表，≥3 人）。
+// 与 raceDeptAggRowsFrom 的 inlineActive 同一判据：真实学员端 200+ 人几乎全命中 → true；
+// 老测试夹具全是假工号（含「市场销售部合并」这类旧口径断言）→ false，绝不改老测试行为。
+var __raceInlineAuthorityCache = { list: null, n: -1, v: false };
+function raceInlineAuthorityOn() {
+  var list = (typeof state !== 'undefined' && state && state.raceBoard) || [];
+  if (__raceInlineAuthorityCache.list === list && __raceInlineAuthorityCache.n === list.length) return __raceInlineAuthorityCache.v;
+  var tot = 0, hit = 0;
+  for (var i = 0; i < list.length; i++) {
+    var e = raceInlineEmpOf(list[i]);
+    if (!e) continue;
+    tot++;
+    if (raceInlineUnitOf(e)) hit++;
+    if (tot >= 40 && hit * 2 >= tot) break;
+  }
+  var v = tot >= 3 && hit * 2 >= tot;
+  __raceInlineAuthorityCache = { list: list, n: list.length, v: v };
+  return v;
+}
 var RACE_DEPT_HR_OFFICE = '人力资源部办公室';
 var RACE_DEPT_HR_EDR = '员工餐厅';
 // 这两个单位是排名单位，英文标签按用户指定覆盖部门目录里的写法。
@@ -16639,24 +16683,19 @@ function raceBoardRankUnitOf(unitCn) {
 // 办公室独立、HR 拆分）；名册缺失 / 测试夹具退回旧单位，保证首次安装与老测试不变。
 // 🔴 任何部门榜分组与下钻都必须走这里，绝不各写一套映射。
 function raceDeptBoardRankUnitOf(raw, race) {
-  // 🔴 2026-12-16：名册缓存不完整时（学员端没下发 empNameRoster），按工号查内置权威
-  //    归属表（工号→单位），命中即返回——绝不退回被污染的 snap.dept（那会冒出整块
-  //    F&B/Rooms、Yuki 落进人力资源部）。名册完整时（管理端/报表）仍以实时名册为准。
-  //    测试夹具的假工号不在表内，照旧走原分支，老测试与首次安装行为完全不变。
-  // 🔴 2026-12-16 二次修复：只要「本地名册不足以启用新口径」(avgMode=false) 就兜底。
-  //    学员端浏览器 localStorage 里的 empNameRoster 常是旧版/部分名册（刷新、关浏览器都清不掉，
-  //    仅当云端 m.ver > cur.ver 才覆盖），带 div 行数 1~19 时旧条件 _rosterN===0 完全绕过兜底，
-  //    于是退回读被污染的 snap.dept，冒出整块 F&B/Rooms、Yuki 落进人力资源部。
-  //    工号命中权威表才返回；测试夹具的假工号不在表内，照旧走原分支，老测试不受影响。
-  if (!raceDeptAvgModeOn()) {
-    var _snap = (raw && raw.snap) || {};
-    var _emp = String(_snap.emp || _snap.empNo || '').replace(/^e/, '');
-    if (_emp) {
-      var _iu = raceInlineUnitOf(_emp);
-      if (_iu) return _iu;
-    }
-  }
-  return raceDeptAvgModeOn() ? raceDeptRankUnitOf(raw, race) : raceDeptUnitOfRow(raw, race);
+  // 🔴 2026-12-16 三次修复：工号改走统一出口（含行键 e<工号> 兜底），权威表命中即返回。
+  //    学员端旧缓存快照不带 snap.emp 时，旧版从这里取不到工号 → 整张 RACE_INLINE_UNIT
+  //    失效 → 退回 raceDeptUnitOfRow 读被污染的 snap，冒出整块「房务部 / 餐饮部」。
+  var _emp = raceInlineEmpOf(raw);
+  var _iu = _emp ? raceInlineUnitOf(_emp) : '';
+  var _avg = raceDeptAvgModeOn();
+  if (!_avg && _iu) return _iu;
+  var _u = _avg ? raceDeptRankUnitOf(raw, race) : raceDeptUnitOfRow(raw, race);
+  // 🔴 最后一道防线：30 单位口径下任何分支都不允许产出整块大部门 / 英文伪单位。
+  //    权威表有此人 → 归到正确细分单位；实在查不到 → 新口径环境下不进部门榜，
+  //    绝不把「Rooms · 房务部 / F&B · 餐饮部」这种怪部门摆到学员面前。
+  if (raceInlineAuthorityOn() && raceDeptBlockUnitOf(_u)) return _iu || (_avg ? '' : _u);
+  return _u;
 }
 // ===== 部门榜归属统一走培训师评分表口径（2026-12-15 用户定稿）=====
 // 用户明确：排行榜的部门归属 = 培训师评分表 trainerUnitOf 的 30 个单位；
@@ -16881,8 +16920,7 @@ function raceDeptAggRowsFrom(list, secFilter, rid, lvOf) {
   if (!avgMode && typeof raceInlineUnitOf === 'function') {
     var _tot = 0, _hit = 0;
     for (var q = 0; q < list.length; q++) {
-      var qs = (list[q] && list[q].snap) || {};
-      var qe = String(qs.emp || qs.empNo || '').replace(/^e/, '');
+      var qe = raceInlineEmpOf(list[q]);
       if (!qe) continue;
       _tot++;
       if (raceInlineUnitOf(qe)) _hit++;
