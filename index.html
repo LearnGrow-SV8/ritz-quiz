@@ -19470,20 +19470,19 @@ function renderRaceBoard() {
     : isDays
     ? (isDeptTab ? raceDeptDaysRows(raceDeptDaysMode()) : raceDaysRows(tab))
     : (isDeptTab ? raceDeptAggRows(sec) : raceBoardRows(tab));
-  // 「当前领先」标记（2026-11-20 再定稿 · 高亮与皇冠解耦）：
-  //  ① 淡蓝底高亮 = 本榜自己「正确率≥rankAccMin 者取前 rankRate%」（raceAwardLineOfRows），
-  //     五张发奖榜各算各的 —— 一人可在多个榜同时高亮，避免"最佳榜在别处导致本榜没人亮"被误会。
-  //  ② 皇冠 👑 = 获奖名单 V3 的最佳榜归属（raceAwardWinMapOf.byBoard[sec]），一个人只在
-  //     自己成绩最好的那张榜带皇冠（内部区分用，不加文字）；其余高亮榜不带皇冠。
-  //  ③ 全部板块总榜 sec=''：高亮所有获奖者（V3 winners 全集）并显示其最佳成绩，获奖者也带皇冠。
-  //     但「行内成绩」与「皇冠归属榜」可能是两条不同记录（Amanda：财务 35 题 / 品牌榜获奖）。
+  // 「当前领先」标记（2026-12-16 用户定稿 · 底色与皇冠完全同源）：
+  //  ① 唯一名单 = 获奖名单 V3（raceAwardWinMapOf：每人只占一份、按最佳榜归属、全局封顶）。
+  //     总榜 sec='' 标全体获奖者（keys）；分榜只标归属到该榜的获奖者（byBoard[sec]）。
+  //     分榜底色名单的并集 = 总榜底色名单 = 最终获奖名单，绝不多标一个人。
+  //  ② 金色底色与皇冠 👑 同一集合：有底色必带皇冠、带皇冠必有底色。
+  //     此前分榜各算各的「达标前 rankRate%」（raceAwardLineOfRows）会让未获奖者也有金底
+  //     （如 Andrea Liu 在品牌与酒店知识榜），员工误以为有奖可领 —— 2026-12-16 废除该口径。
+  //  ③ 总榜行内成绩与皇冠归属榜可能是两条记录（Amanda：财务 35 题 / 品牌榜获奖）；
   //     名字行一个字都不加（保证不跨行），皇冠点击后弹「当前在 XX 榜领先」说清归属。
   //  ④ 高亮用淡金渐变（与皇冠/奖牌同色系），本人账号仍是淡蓝底，两者一眼可分。
-  //  ⑤ 发奖/券码仍走 V3 + 封顶，与榜单展示口径互不干扰。
+  //  ⑤ 发奖/券码仍走 V3 + 封顶，与榜单展示口径完全一致。
   var awCfg = raceAwardCfgOf();
-  var leadSet = null;       // 本榜达标前 30% 的可见行下标（淡蓝底高亮）
-  var crownEmps = null;     // 本榜带皇冠的工号集合（V3 最佳榜归属）
-  var overallEmps = null;   // 总榜高亮工号集合（V3 winners 全集）
+  var awardEmps = null;     // 本榜应标金色底色 / 皇冠的工号集合（V3 唯一名单）
   var crownBoards = {};     // 工号 → 获奖归属榜 key，供皇冠点击弹窗显示
   var isAwardBoard = !!sec && RACE_RANK_SECTIONS.indexOf(sec) >= 0; // 排除 '' 汇总榜与打卡天数榜
   if (tab === 'period' && !isMoverTab && !isDays && !isDeptTab && awCfg.rankOn) {
@@ -19495,14 +19494,9 @@ function renderRaceBoard() {
         var _w = _ws[_wi];
         if (_w && _w.emp && _w.winBoard) crownBoards[normEmpNo(_w.emp)] = _w.winBoard;
       }
-      if (isAwardBoard) {
-        leadSet = raceAwardLineOfRows(rows, awCfg).set;              // 高亮：本榜各算各的
-        crownEmps = (_wmap.byBoard && _wmap.byBoard[sec]) || {};     // 皇冠：仅最佳榜
-      } else if (!sec) {
-        overallEmps = _wmap.keys || {};                              // 总榜：所有获奖者
-        crownEmps = overallEmps;
-      }
-    } catch (e2w) { leadSet = null; crownEmps = null; overallEmps = null; crownBoards = {}; }
+      if (isAwardBoard) awardEmps = (_wmap.byBoard && _wmap.byBoard[sec]) || {}; // 分榜：仅归属本榜的获奖者
+      else if (!sec) awardEmps = _wmap.keys || {};                              // 总榜：全体获奖者
+    } catch (e2w) { awardEmps = null; crownBoards = {}; }
   }
   // 已经有数据就当 ready（不管状态位），避免"数据都在却被状态位挡住继续转圈"。
   var hasData = Array.isArray(state.raceBoard);
@@ -19612,11 +19606,10 @@ function renderRaceBoard() {
       var isMe = myKey && rw.key === myKey;
       // 工号从快照/键统一提取，与 V3 内部取 emp 的口径一致。
       var rowEmp = normEmpNo(dashEmpNoOf((rw.raw && rw.raw.snap) || {}, rw.key)) || normEmpNo(empOfKey(rw.key));
-      // 淡蓝底高亮：发奖榜按本榜达标前 30%（leadSet[i]）；总榜按是否获奖（overallEmps）；
-      // 非发奖榜两套集合都 null，一行不画。
-      var inAward = !!(leadSet ? leadSet[i] : (overallEmps && rowEmp && overallEmps[rowEmp]));
-      // 皇冠：只在该人最佳归属榜（crownEmps）显示；总榜与非发奖榜没有 crownEmps。
-      var hasCrown = !!(crownEmps && rowEmp && crownEmps[rowEmp]);
+      // 金色底色与皇冠同一把尺子（V3 获奖名单）：总榜全体获奖者、分榜仅本榜归属者；
+      // 非发奖榜 awardEmps 为 null，一行不画。绝不再按单榜前 30% 各算各的。
+      var inAward = !!(awardEmps && rowEmp && awardEmps[rowEmp]);
+      var hasCrown = inAward;
       var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
       // 获奖高亮=A 香槟金（2026-11-20 用户四选一）：暗部调亮到 #EBD08A、明暗收窄，柔和高光带，
       // 干净通透不"发霉"；无内高光（那是脏感来源）。与皇冠/奖牌同色系；本人账号=淡蓝底，一眼可分；获奖优先。
@@ -19667,9 +19660,9 @@ function renderRaceBoard() {
         ? ' <span onclick="raceTierInfoShow()" style="cursor:pointer;color:#8a5a00;font-weight:600;font-size:12px;">'
           + rw.tier.icon + ' ' + (state.lang === 'en' ? rw.tier.en : rw.tier.cn) + '</span>'
         : '';
-      // 皇冠：只标在「最佳归属榜」那一张；点按/点击弹「当前在 XX 榜领先」。
+      // 皇冠：与底色同源，只标在「最佳归属榜」那一张；点按/点击弹「当前在 XX 榜领先」。
       // 归属榜只在弹窗里出现，名字行保持原样（多一个字就可能把 badge / 段位挤到第二行）。
-      var crownSec = hasCrown ? (crownBoards[rowEmp] || (crownEmps ? sec : '')) : '';
+      var crownSec = hasCrown ? (crownBoards[rowEmp] || (awardEmps ? sec : '')) : '';
       var winTag = hasCrown
         ? ' <span onclick="raceLeadInfoShow(\'' + crownSec + '\')" title="' + escapeHtml(t('race_win_tag')) + '"'
           + ' style="vertical-align:1px;margin-left:3px;font-size:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;">👑</span>'
@@ -22761,9 +22754,11 @@ function raceAwardWinMapOf(rows, rid, ac) {
   }
   return { byBoard: byBoard, keys: keys, winners: winners };
 }
-// 【历史函数 · 生产已不调用，仅回归测试保留】榜单「前30%参考线」：当前榜内正确率 ≥ rankAccMin
-// 者按榜单顺序取前 rankRate% 的下标。2026-11-20 定稿后，榜单高亮改为完全同源（见 raceAwardWinMapOf），
-// 不再按单榜前30%各算各的（那会一人多榜重复亮、非发奖榜也亮）。获奖名单始终看 V3 + 封顶。
+// 榜单「前30%参考线」：当前榜内正确率 ≥ rankAccMin 者按榜单顺序取前 rankRate% 的下标。
+// 🔴 2026-12-16 用户定稿：学员端榜单底色/皇冠一律走 raceAwardWinMapOf（V3 获奖名单同源），
+//    renderRaceBoard 不再调用本函数 —— 单榜前30%会让未获奖者也有金底，误以为有奖可领。
+//    本函数现仅用于管理端赛事统计的「高亮人次 / 去重人数」列与历史回归测试，绝不用于发奖或标底色。
+//    获奖名单始终看 V3 + 封顶。
 function raceAwardLineOfRows(rows, ac) {
   rows = rows || [];
   ac = ac || raceAwardCfgOf();
