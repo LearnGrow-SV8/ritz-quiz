@@ -17925,8 +17925,8 @@ function raceAwardRuleLines(ac, en, conf) {
     ? '🥤Participation Award: Take part in the Speed Quiz and answer ' + ac.partMin + ' or more questions correctly in one attempt, or check in on ' + ac.partDays + ' or more days this round, to earn one voucher (one per person per round).'
     : '🥤参与奖：参加限时答题赛，单场答对 ' + ac.partMin + ' 题及以上或本届打卡满 ' + ac.partDays + ' 天，即可获兑换券一张（每人每届限一张）。');
   if (ac.rankOn) lines.push(en
-    ? '🏆Individual Award: On each of the five leaderboards (All Question Bank, Culinary, F&B, Rooms, Brand & Hotel Knowledge), the top ' + ac.rankRate + '% of candidates with accuracy of ' + ac.rankAccMin + '% or above are marked in gold. Boards are ranked independently; a board with no qualified candidate receives no mark. Each person wins at most one award and the crown marks the awarding board, with no more than ' + ac.rankCap + ' winners in total.'
-    : '🏆个人奖：五个榜单（全题库、厨房部、餐饮部、房务部、品牌与酒店知识）各自独立，正确率达 ' + ac.rankAccMin + '% 及以上的选手取本榜前 ' + ac.rankRate + '% 标注金标（不设单榜上限，无达标者则该榜不发）。每人最多一份奖，皇冠标示其领奖榜，获奖总人数不超过 ' + ac.rankCap + ' 人。');
+    ? '🏆Individual Award: On each of the five leaderboards (All Question Bank, Culinary, F&B, Rooms, Brand & Hotel Knowledge), the top ' + ac.rankRate + '% of candidates with accuracy of ' + ac.rankAccMin + '% or above are marked in gold. Boards are ranked independently; a board with no qualified candidate receives no mark. Each person wins at most one award and the crown marks the awarding board, with no more than ' + ac.rankCap + ' winners in total. If the total exceeds the limit, the percentage is tightened uniformly for both the gold mark and the award, so every gold mark always means a real award.'
+    : '🏆个人奖：五个榜单（全题库、厨房部、餐饮部、房务部、品牌与酒店知识）各自独立，正确率达 ' + ac.rankAccMin + '% 及以上的选手取本榜前 ' + ac.rankRate + '% 标注金标（不设单榜上限，无达标者则该榜不发）。每人最多一份奖，皇冠标示其领奖榜，获奖总人数不超过 ' + ac.rankCap + ' 人。若总数超限，金标与领奖比例同步缩紧，凡标金标者必定获奖。');
   if (ac.deptOn) lines.push(en
     ? '🏅Department Award: Departments with average accuracy of ' + ac.deptAccMin + '% or above are ranked, and the top ' + dTop + ' receive department awards.'
     : '🏅部门奖：平均正确率达 ' + ac.deptAccMin + '% 及以上的部门中，取前 ' + dTop + ' 名颁发部门奖。');
@@ -22704,16 +22704,19 @@ function raceRankCandidateRowsV2(rows, rid, ac) {
 // 老函数 raceRankCandidateRows / V2 原样保留（历史测试 / 回放仍要用）。
 // ===== 获奖机制 V4（2026-12-17 用户定稿，推翻 V3「底色=皇冠=获奖名单」）=====
 // 用户初心：每榜都有人获标识、各榜之间不横向对比、总获奖人数 ≤ rankCap。
-//  ① 金标（榜单底色）：每个发奖榜各自独立 —— 正确率 ≥ rankAccMin 者按本榜顺序取前
-//     rankRate%（分母=本榜达标人数）。不设单榜上限；0 达标则该榜本期不发。
-//     一人可在多榜同时有金标，分榜金标人次因此可以超过 rankCap。
-//  ② 皇冠 / 领奖：一人最多一份奖。各榜金标按工号去重，每人只在一个「归属榜」显示皇冠
+// 核心红线：有金标 ⇔ 有奖。绝不出现「员工看到金标以为有奖、实际领不到」的错误指引。
+//  ① 每个发奖榜各自独立：正确率 ≥ rankAccMin 者按本榜顺序排成达标队列，
+//     名次按最终比例 R 取前 R%（分母=本榜达标人数，至少 1 人）。0 达标则该榜本期不发。
+//  ② 皇冠 / 领奖：一人最多一份奖。各榜候选按工号去重，每人只在一个「归属榜」显示皇冠
 //     （取本榜名次最靠前那榜；并列按 all>culinary>fb>rooms>general 顺序）。
 //     汇总榜 sec='' 的金标 = 最终领奖名单，人数 ≤ rankCap；50 是上限不是指标。
-//  ③ 去重后若超 rankCap：把「领奖用比例」从 rankRate 起按 1% 步长统一缩紧并重算，
-//     直到去重人数 ≤ rankCap（金标比例固定不变）。全程只比「本榜名次」，
-//     绝不把不同榜的成绩混在一起排序。
-//  ④ 单一出口 raceAwardV4Of：学员端榜单 / 管理端结算 / 赛事统计 / 周报全部从这里取数。
+//  ③ 去重后若超 rankCap：把「比例 R」从 rankRate 起按 1% 步长统一缩紧并重算，直到去重人数 ≤ rankCap。
+//     🔴 金标比例与领奖比例是同一个 R —— 同步缩紧，绝不固定不动。
+//  ④ 金标只标给最终领奖者：goldByBoard[榜] = 该榜前 R% 候选 ∩ 最终领奖名单。
+//     被人数控制裁掉的人一律不标金标（哪怕他在某榜进了前 30%）；
+//     反之最终领奖者可在本榜/多榜同时有金标（张三 ABC 榜达标且最终拿奖 → ABC 都标），
+//     皇冠仍只在他实际领奖的那一个榜。全程只比「本榜名次」，绝不跨榜比成绩。
+//  ⑤ 单一出口 raceAwardV4Of：学员端榜单 / 管理端结算 / 赛事统计 / 周报全部从这里取数。
 function raceAwardBoardGoldOf(board, ac, rate) {
   var out = { set: {}, list: [], qualified: 0, take: 0 };
   board = board || [];
@@ -22740,21 +22743,17 @@ function raceAwardBoardGoldOf(board, ac, rate) {
 }
 function raceAwardV4Of(rows, rid, ac) {
   ac = ac || raceAwardCfgOf();
-  var sections = RACE_RANK_SECTIONS, goldByBoard = {}, goldUnion = {}, qualLists = {}, s, sk;
+  var sections = RACE_RANK_SECTIONS, qualLists = {}, s, sk;
   // 名额换算：达标队列只按「比例」切片，分母是达标人数，至少 1 人
   function takeOf(n, rate) {
     var t = Math.max(1, Math.ceil(n * (rate / 100)));
     return t > n ? n : t;
   }
-  // ① 金标：每榜达标队列只算一次（后续缩紧比例只切片，不再重排榜单）
+  // ① 达标队列每榜只算一次（后续缩紧比例只切片，不再重排榜单）
   for (s = 0; s < sections.length; s++) {
     sk = sections[s];
     var board = raceBoardRowsFrom(rows || [], 'period', sk, rid);
     qualLists[sk] = raceAwardBoardGoldOf(board, ac, 100).list;
-    var gt = takeOf(qualLists[sk].length, ac.rankRate), gset = {};
-    for (var gi0 = 0; gi0 < gt; gi0++) gset[qualLists[sk][gi0].emp] = qualLists[sk][gi0].rank;
-    goldByBoard[sk] = gset;
-    for (var ge in gset) if (Object.prototype.hasOwnProperty.call(gset, ge)) goldUnion[ge] = true;
   }
   // ② 领奖名单：统一比例缩紧到去重人数 ≤ cap，不跨榜比成绩
   var cap = Math.max(1, ac.rankCap || 1), rate = ac.rankRate, guard = 0;
@@ -22773,11 +22772,22 @@ function raceAwardV4Of(rows, rid, ac) {
   }
   collect(rate);
   while (Object.keys(winnerByEmp).length > cap && rate > 1 && guard++ < 100) { rate -= 1; collect(rate); }
-  // 覆盖保障：有金标的榜若还没有任何领奖者归属，优先补一名该榜金标者（不超 cap），
-  // 避免出现「整榜有金底却无人戴皇冠」。已被别榜领走的人不重复计算。
+  // 最终比例 R 下的各榜候选：金标与领奖共用同一把尺子，杜绝「有金标却没奖」
+  function candOf(rateNow) {
+    var m = {};
+    for (var ci = 0; ci < sections.length; ci++) {
+      var ck = sections[ci], list = qualLists[ck], n = takeOf(list.length, rateNow), set = {};
+      for (var cj = 0; cj < n; cj++) set[list[cj].emp] = list[cj].rank;
+      m[ck] = set;
+    }
+    return m;
+  }
+  var candByBoard = candOf(rate);
+  // 覆盖保障：有候选的榜若还没有任何领奖者归属，优先补一名（不超 cap），
+  // 保证「每个达标榜都有人拿奖」。已被别榜领走的人不重复计算。
   for (s = 0; s < sections.length && Object.keys(winnerByEmp).length < cap; s++) {
     sk = sections[s];
-    if (!Object.keys(goldByBoard[sk] || {}).length) continue;
+    if (!Object.keys(candByBoard[sk] || {}).length) continue;
     var covered = false;
     for (var cw in crownByEmp) if (crownByEmp[cw] === sk) { covered = true; break; }
     if (covered) continue;
@@ -22792,13 +22802,23 @@ function raceAwardV4Of(rows, rid, ac) {
   if (Object.keys(winnerByEmp).length > cap) {
     var seq = [], seen = {};
     for (s = 0; s < sections.length; s++) {
-      for (var ei in goldByBoard[sections[s]]) if (!seen[ei]) { seen[ei] = true; seq.push(ei); }
+      for (var ei in candByBoard[sections[s]]) if (!seen[ei]) { seen[ei] = true; seq.push(ei); }
     }
     var keep = {};
     for (var ki = 0; ki < cap && ki < seq.length; ki++) keep[seq[ki]] = true;
     for (var we in winnerByEmp) if (!keep[we]) { delete winnerByEmp[we]; delete crownByEmp[we]; }
   }
-  // ③ 输出：按归属榜顺序 + 本榜名次排列，各端导出顺序一致
+  // ③ 金标：该榜前 R% 候选 ∩ 最终领奖名单 —— 有金标必有奖，比例跟随缩紧后的 R
+  var winnerEmps = {};
+  for (var wke in winnerByEmp) winnerEmps[wke] = true;
+  var goldByBoard = {}, goldUnion = {};
+  for (s = 0; s < sections.length; s++) {
+    sk = sections[s];
+    var gset = {}, cand = candByBoard[sk];
+    for (var ce in cand) if (winnerEmps[ce]) { gset[ce] = cand[ce]; goldUnion[ce] = true; }
+    goldByBoard[sk] = gset;
+  }
+  // ④ 输出：按归属榜顺序 + 本榜名次排列，各端导出顺序一致
   var orderIdx = {};
   for (s = 0; s < sections.length; s++) orderIdx[sections[s]] = s;
   var emps = Object.keys(winnerByEmp);
@@ -22807,7 +22827,7 @@ function raceAwardV4Of(rows, rid, ac) {
     if (ba !== bb) return ba - bb;
     return (bestRank[a] || 0) - (bestRank[b] || 0);
   });
-  var winners = [], winnerEmps = {};
+  var winners = [];
   for (s = 0; s < emps.length; s++) {
     var emp = emps[s], win = winnerByEmp[emp], r2 = win.r, sn2 = win.sn, wb = crownByEmp[emp];
     winnerEmps[emp] = true;
