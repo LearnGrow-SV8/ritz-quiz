@@ -16636,15 +16636,21 @@ function raceDeptRankUnitOf(raw, race) {
   //    名册有此人时部门的唯一权威是名册行，绝不读 snap 里可能被写坏的英文部门原文
   //    （Front Office / Sales & Marketing / XingLi Restaurant 伪单位皆源于此）。
   if (raceDeptAvgModeOn()) {
+    // 🔴 2026-12-17：真实榜单（过半工号命中内置权威表）时，权威表优先于本机名册。
+    //    根因同分母：本机 empNameRoster 缓存若版本更高/被旧发布残留污染，行里的部门可能是
+    //    旧英文原文（Concierge / Front Office / XingLi Restaurant），先读名册就会把人归错部门。
+    //    判据与 raceInlineAuthorityOn 同款：真实学员端 200+ 人几乎全命中 → 权威表优先；
+    //    测试夹具全是假工号（不命中）→ 保留名册优先旧行为，老口径不炸。
+    //    权威表没收录的工号（新入职）仍走名册，保证改名册一处即可生效、可正常上榜。
+    var iu = raceInlineUnitOf(emp);
+    if (iu && typeof raceInlineAuthorityOn === 'function' && raceInlineAuthorityOn()) return iu;
     var rr = raceRosterRowOfEmp(emp);
     if (rr) {
       var bo = raceRosterBoardUnitOf(rr);
       if (bo && bo.unit) return bo.unit;
       return ''; // 名册有此人但部门明确不计分/待核对：不进部门榜
     }
-    // 🔴 2026-12-16：本地名册缺此人，但内置权威表有 → 用权威单位，绝不读被污染的 snap。
-    //    这保证学员端即使没下发名册缓存，归属也与报表/后台/完整名册环境完全一致。
-    var iu = raceInlineUnitOf(emp);
+    // 名册缺此人但内置权威表有（12-16 兜底）：绝不读被污染的 snap。
     if (iu) return iu;
   }
   // 名册与权威表都查不到（未注册 / 工号已释放 / off-roster / 测试夹具）：回退旧口径，保证不炸。
@@ -16885,6 +16891,29 @@ function raceDeptSizeMapFrom(list) {
     var tSub = raceDeptRosterSubEnOf(rr);
     if (tSub && sub2cn[divCn + '||' + tSub]) return sub2cn[divCn + '||' + tSub];
     return divCn;
+  }
+  // 🔴 2026-12-17：真实榜单（过半工号命中内置权威表）的分母一律取「权威在册人数表」，
+  //    绝不受本机 empNameRoster 缓存影响。
+  //    根因：applyNameRoster 只在 m.ver > 本机 ver 时才覆盖，一旦某台设备存在一份版本更高
+  //    或与云端不一致的名册缓存（并行会话 / 旧发布 / 手工改过），云端名册永远纠正不了它。
+  //    实测：全日制餐厅在权威表/云端名册都是 34 人，但受影响设备按本机名册算成 35 人，
+  //    人均分显示 1526÷35=43.6（应为 1526÷34=44.88），刷新也不变。
+  //    判据与 raceInlineAuthorityOn 同款：真实学员端 200+ 人几乎全命中 → 权威人数表；
+  //    测试夹具全是假工号（不命中）→ 保留名册逐行统计旧行为，老口径不炸。
+  var authorityOn = false;
+  if (typeof raceInlineUnitOf === 'function' && (list || []).length) {
+    var _tot = 0, _hit = 0;
+    for (var _q = 0; _q < list.length; _q++) {
+      var _e = raceInlineEmpOf(list[_q]);
+      if (!_e) continue;
+      _tot++;
+      if (raceInlineUnitOf(_e)) _hit++;
+    }
+    authorityOn = _tot >= 3 && _hit * 2 >= _tot;
+  }
+  if (authorityOn && typeof RACE_INLINE_SIZE !== 'undefined' && RACE_INLINE_SIZE) {
+    for (var _ak in RACE_INLINE_SIZE) if (Object.prototype.hasOwnProperty.call(RACE_INLINE_SIZE, _ak)) out[_ak] = RACE_INLINE_SIZE[_ak];
+    return out;
   }
   for (var ek in rows) {
     if (!Object.prototype.hasOwnProperty.call(rows, ek)) continue;
