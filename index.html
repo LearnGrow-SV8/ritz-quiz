@@ -6151,6 +6151,8 @@ var I18N = {
   race_my_rank_title: {cn:'我的名次', en:'My rank'},
   race_my_rank_scope: {cn:'当前榜单口径', en:'Current board'},
   race_my_rank_label: {cn:'排名', en:'Rank'},
+  race_my_rank_ratio_tip: {cn:'第 {x} 名，共 {y} 人', en:'Rank {x} of {y}'},
+  race_my_rank_ratio_tip_dept: {cn:'第 {x} 名，共 {y} 个部门', en:'Rank {x} of {y} departments'},
   race_my_rank_correct: {cn:'答对题数', en:'Correct'},
   race_my_rank_avg_short: {cn:'人均分', en:'Avg score'},
   race_my_rank_weighted: {cn:'加权分', en:'Weighted'},
@@ -19241,6 +19243,23 @@ function raceToggleReviewWrongOnly() {
   state.raceReviewWrongOnly = !state.raceReviewWrongOnly;
   render();
 }
+// ===== 名次 X/Y 展示（2026-12-17 用户定稿）=====
+// 「我的名次」卡第一格由纯数字改为 X/Y：X=本人在当前榜单的行号名次，Y=该榜单完整行数
+//（个人榜=上榜人数，部门榜=上榜部门数）。唯一出口，卡片与后续任何展示都调这里。
+// 分母恒等于 renderRaceBoard 传给卡片的那份 rows.length —— 不另取名册/在册人数/参赛人数，
+// 也不做截断，保证「第 X 名 / 共 Y 位」与下方逐行渲染的榜单、导出、周报同源同口径。
+// 异常（X/Y 非正数或 X>Y）退回纯数字，绝不显示误导性分母；详解走 title tooltip。
+function raceMyRankRatioHtml(rank, total, isDept) {
+  var x = Number(rank) > 0 ? Math.floor(Number(rank)) : 0;
+  var y = Number(total) > 0 ? Math.floor(Number(total)) : 0;
+  if (!x || !y || x > y) return String(x || '—');
+  var tip = t(isDept ? 'race_my_rank_ratio_tip_dept' : 'race_my_rank_ratio_tip')
+    .replace('{x}', String(x)).replace('{y}', String(y));
+  return '<span title="' + escapeHtml(tip) + '">'
+    + '<span style="font-size:22px;font-weight:800;color:#000;">' + x + '</span>'
+    + '<span style="font-size:13px;font-weight:600;color:#8a97a4;">/' + y + '</span>'
+    + '</span>';
+}
 // ===== 我的名次卡（2026-12-15）=====
 // 普通文档流，插在 tab / 板块切换条之后、榜单行之前：随页面上滑滚走，不吸顶、不占常驻空间。
 // 数据完全复用 renderRaceBoard 已算好的 rows（零新增云读取）；口径与下方榜单逐项对齐。
@@ -19319,7 +19338,8 @@ function raceMyRankCardHtml(rows, o) {
   h += '<div style="display:flex;gap:8px;margin-bottom:10px;">';
   h += '<div style="flex:1;background:#F4F7FB;border-radius:8px;padding:9px 4px;text-align:center;">'
     + '<div style="font-size:11px;color:#5a6473;">' + t('race_my_rank_label') + '</div>'
-    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + rank + '</div></div>';
+    + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">'
+    + raceMyRankRatioHtml(rank, rows.length, isDept) + '</div></div>';
   h += '<div style="flex:1;background:#F4F7FB;border-radius:8px;padding:9px 4px;text-align:center;">'
     + '<div style="font-size:11px;color:#5a6473;">' + escapeHtml(metricLabel) + '</div>'
     + '<div style="font-size:22px;font-weight:800;color:#000;line-height:1.2;">' + myVal + '</div></div>';
