@@ -17925,8 +17925,8 @@ function raceAwardRuleLines(ac, en, conf) {
     ? '🥤Participation Award: Take part in the Speed Quiz and answer ' + ac.partMin + ' or more questions correctly in one attempt, or check in on ' + ac.partDays + ' or more days this round, to earn one voucher (one per person per round).'
     : '🥤参与奖：参加限时答题赛，单场答对 ' + ac.partMin + ' 题及以上或本届打卡满 ' + ac.partDays + ' 天，即可获兑换券一张（每人每届限一张）。');
   if (ac.rankOn) lines.push(en
-    ? '🏆Individual Award: Across the five leaderboards (All Question Bank, Culinary, F&B, Rooms, Brand & Hotel Knowledge), the top ' + ac.rankRate + '% of candidates with accuracy of ' + ac.rankAccMin + '% or above win.'
-    : '🏆个人奖：五个榜单（全题库、厨房部、餐饮部、房务部、品牌与酒店知识）中，正确率达 ' + ac.rankAccMin + '% 及以上的选手各取前 ' + ac.rankRate + '% 颁发个人奖。');
+    ? '🏆Individual Award: On each of the five leaderboards (All Question Bank, Culinary, F&B, Rooms, Brand & Hotel Knowledge), the top ' + ac.rankRate + '% of candidates with accuracy of ' + ac.rankAccMin + '% or above are marked in gold. Boards are ranked independently; a board with no qualified candidate receives no mark. Each person wins at most one award and the crown marks the awarding board, with no more than ' + ac.rankCap + ' winners in total.'
+    : '🏆个人奖：五个榜单（全题库、厨房部、餐饮部、房务部、品牌与酒店知识）各自独立，正确率达 ' + ac.rankAccMin + '% 及以上的选手取本榜前 ' + ac.rankRate + '% 标注金标（不设单榜上限，无达标者则该榜不发）。每人最多一份奖，皇冠标示其领奖榜，获奖总人数不超过 ' + ac.rankCap + ' 人。');
   if (ac.deptOn) lines.push(en
     ? '🏅Department Award: Departments with average accuracy of ' + ac.deptAccMin + '% or above are ranked, and the top ' + dTop + ' receive department awards.'
     : '🏅部门奖：平均正确率达 ' + ac.deptAccMin + '% 及以上的部门中，取前 ' + dTop + ' 名颁发部门奖。');
@@ -19508,33 +19508,25 @@ function renderRaceBoard() {
     : isDays
     ? (isDeptTab ? raceDeptDaysRows(raceDeptDaysMode()) : raceDaysRows(tab))
     : (isDeptTab ? raceDeptAggRows(sec) : raceBoardRows(tab));
-  // 「当前领先」标记（2026-12-16 用户定稿 · 底色与皇冠完全同源）：
-  //  ① 唯一名单 = 获奖名单 V3（raceAwardWinMapOf：每人只占一份、按最佳榜归属、全局封顶）。
-  //     总榜 sec='' 标全体获奖者（keys）；分榜只标归属到该榜的获奖者（byBoard[sec]）。
-  //     分榜底色名单的并集 = 总榜底色名单 = 最终获奖名单，绝不多标一个人。
-  //  ② 金色底色与皇冠 👑 同一集合：有底色必带皇冠、带皇冠必有底色。
-  //     此前分榜各算各的「达标前 rankRate%」（raceAwardLineOfRows）会让未获奖者也有金底
-  //     （如 Andrea Liu 在品牌与酒店知识榜），员工误以为有奖可领 —— 2026-12-16 废除该口径。
-  //  ③ 总榜行内成绩与皇冠归属榜可能是两条记录（Amanda：财务 35 题 / 品牌榜获奖）；
-  //     名字行一个字都不加（保证不跨行），皇冠点击后弹「当前在 XX 榜领先」说清归属。
-  //  ④ 高亮用淡金渐变（与皇冠/奖牌同色系），本人账号仍是淡蓝底，两者一眼可分。
-  //  ⑤ 发奖/券码仍走 V3 + 封顶，与榜单展示口径完全一致。
+  // 「金标 / 皇冠」V4（2026-12-17 用户定稿 · 两者分离，不再同源）：
+  //  ① 金标底色 = 每榜独立「正确率≥rankAccMin 者取本榜前 rankRate%」，不设单榜上限；
+  //     同一人可在多榜有金标，分榜金标人次可超 50。汇总榜 sec='' 金标 = 最终领奖名单（≤cap）。
+  //  ② 皇冠 👑 = 只在该人「实际领奖的归属榜」显示；一人一份奖，多榜金标只对应一个皇冠。
+  //     汇总榜按最终名单显示皇冠，点击弹「当前在 XX 榜领先」说明归属榜。
+  //  ③ 因此「有金标不一定有皇冠」：金标=进入本榜领先区间，皇冠=本届真正拿奖那一榜。
+  //  ④ 发奖 / 券码 / 徽章仍只认最终领奖名单，绝不因多榜金标多发一份。
   var awCfg = raceAwardCfgOf();
-  var awardEmps = null;     // 本榜应标金色底色 / 皇冠的工号集合（V3 唯一名单）
-  var crownBoards = {};     // 工号 → 获奖归属榜 key，供皇冠点击弹窗显示
+  var goldEmps = null;      // 本榜金标工号集合
+  var crownBoards = {};     // 领奖者工号 → 皇冠归属榜 key
   var isAwardBoard = !!sec && RACE_RANK_SECTIONS.indexOf(sec) >= 0; // 排除 '' 汇总榜与打卡天数榜
   if (tab === 'period' && !isMoverTab && !isDays && !isDeptTab && awCfg.rankOn) {
     try {
       var _c = raceConfOf() || {};
-      var _wmap = raceAwardWinMapOf(state.raceBoard || [], _c.id, awCfg);
-      var _ws = (_wmap && _wmap.winners) || [];
-      for (var _wi = 0; _wi < _ws.length; _wi++) {
-        var _w = _ws[_wi];
-        if (_w && _w.emp && _w.winBoard) crownBoards[normEmpNo(_w.emp)] = _w.winBoard;
-      }
-      if (isAwardBoard) awardEmps = (_wmap.byBoard && _wmap.byBoard[sec]) || {}; // 分榜：仅归属本榜的获奖者
-      else if (!sec) awardEmps = _wmap.keys || {};                              // 总榜：全体获奖者
-    } catch (e2w) { awardEmps = null; crownBoards = {}; }
+      var _v4 = raceAwardV4Of(state.raceBoard || [], _c.id, awCfg);
+      crownBoards = _v4.crownByEmp || {};
+      if (isAwardBoard) goldEmps = (_v4.goldByBoard && _v4.goldByBoard[sec]) || {};
+      else if (!sec) goldEmps = _v4.winnerEmps || {};
+    } catch (e2w) { goldEmps = null; crownBoards = {}; }
   }
   // 已经有数据就当 ready（不管状态位），避免"数据都在却被状态位挡住继续转圈"。
   var hasData = Array.isArray(state.raceBoard);
@@ -19644,17 +19636,18 @@ function renderRaceBoard() {
       var isMe = myKey && rw.key === myKey;
       // 工号从快照/键统一提取，与 V3 内部取 emp 的口径一致。
       var rowEmp = normEmpNo(dashEmpNoOf((rw.raw && rw.raw.snap) || {}, rw.key)) || normEmpNo(empOfKey(rw.key));
-      // 金色底色与皇冠同一把尺子（V3 获奖名单）：总榜全体获奖者、分榜仅本榜归属者；
-      // 非发奖榜 awardEmps 为 null，一行不画。绝不再按单榜前 30% 各算各的。
-      var inAward = !!(awardEmps && rowEmp && awardEmps[rowEmp]);
-      var hasCrown = inAward;
+      // V4：底色看本榜金标集合；皇冠只看领奖归属榜（分榜仅有归属者戴、总榜全体领奖者戴）。
+      // 非发奖榜 goldEmps / crownBoards 为空，一行不画。
+      var inGold = !!(goldEmps && rowEmp && goldEmps[rowEmp]);
+      var hasCrown = !!(rowEmp && crownBoards[rowEmp]
+        && (isAwardBoard ? crownBoards[rowEmp] === sec : true));
       var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
       // 获奖高亮=A 香槟金（2026-11-20 用户四选一）：暗部调亮到 #EBD08A、明暗收窄，柔和高光带，
       // 干净通透不"发霉"；无内高光（那是脏感来源）。与皇冠/奖牌同色系；本人账号=淡蓝底，一眼可分；获奖优先。
-      var rowBg = inAward
+      var rowBg = inGold
         ? 'linear-gradient(115deg,rgba(255,255,255,.55) 42%,rgba(255,255,255,.8) 50%,rgba(255,255,255,.55) 58%),linear-gradient(115deg,#FFF9E8 0%,#F5E3B0 28%,#EBD08A 50%,#F5E3B0 72%,#FFF9E8 100%)'
         : (isMe ? '#eef4fa' : '#fff');
-      var rowEdge = inAward ? (isMe ? '#000' : '#e0c98a') : (isMe ? '#000' : '#e2e6ea');
+      var rowEdge = inGold ? (isMe ? '#000' : '#e0c98a') : (isMe ? '#000' : '#e2e6ea');
       html += '<div' + (isMe ? ' id="raceBoardMeRow"' : '') + ' style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border:1px solid ' + rowEdge + ';border-radius:10px;background:' + rowBg + ';">';
       // 排名不再单独占一列，改成头像左下角的小标：一行省下 32px，名字能多显示两个字。
       // 前三名用金 / 银 / 铜底 + 奖牌，第 4 名起深蓝底 + 数字。
@@ -19698,9 +19691,9 @@ function renderRaceBoard() {
         ? ' <span onclick="raceTierInfoShow()" style="cursor:pointer;color:#8a5a00;font-weight:600;font-size:12px;">'
           + rw.tier.icon + ' ' + (state.lang === 'en' ? rw.tier.en : rw.tier.cn) + '</span>'
         : '';
-      // 皇冠：与底色同源，只标在「最佳归属榜」那一张；点按/点击弹「当前在 XX 榜领先」。
-      // 归属榜只在弹窗里出现，名字行保持原样（多一个字就可能把 badge / 段位挤到第二行）。
-      var crownSec = hasCrown ? (crownBoards[rowEmp] || (awardEmps ? sec : '')) : '';
+      // 皇冠：只标在「实际领奖的归属榜」那一张；点按/点击弹「当前在 XX 榜领先」。
+      // 金标可多榜、皇冠只一处；归属榜只在弹窗里出现，名字行不多加一个字。
+      var crownSec = hasCrown ? (crownBoards[rowEmp] || '') : '';
       var winTag = hasCrown
         ? ' <span onclick="raceLeadInfoShow(\'' + crownSec + '\')" title="' + escapeHtml(t('race_win_tag')) + '"'
           + ' style="vertical-align:1px;margin-left:3px;font-size:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;">👑</span>'
@@ -22251,7 +22244,7 @@ function adminAwardLoad() {
     adminState.awardDraft = {
       rid: rid,
       rankCutDays: ac.rankCutDays,
-      rankRows: ac.rankOn ? raceRankCandidateRowsV3(rows, rid, ac) : [],
+      rankRows: ac.rankOn ? raceAwardV4Of(rows, rid, ac).winners : [],
       deptRows: ac.deptOn ? raceDeptCandidateRowsV2(rows, rid, ac.deptTopN, (typeof rosterLvOf === 'function' ? rosterLvOf : null), ac.deptAccMin) : []
     };
     adminState.awardLoading = false;
@@ -22278,7 +22271,7 @@ function adminAwardRecalc() {
   var ac2 = {}; for (var ak in base) ac2[ak] = base[ak];
   ac2.rankAccMin = accMin; ac2.rankRate = rate; ac2.rankCap = cap;
   ac2.deptTopN = deptN; ac2.deptAccMin = deptAcc;
-  d.rankRows = raceRankCandidateRowsV3(rows, c.id, ac2);
+  d.rankRows = raceAwardV4Of(rows, c.id, ac2).winners;
   d.deptRows = raceDeptCandidateRowsV2(rows, c.id, deptN, (typeof rosterLvOf === 'function' ? rosterLvOf : null), deptAcc);
   if (state.currentPage === 'adminAwardSettle') { try { render(); } catch (e) {} }
 }
@@ -22709,7 +22702,139 @@ function raceRankCandidateRowsV2(rows, rid, ac) {
 //     raceAwardWinMapOf 反推 byBoard[归属榜]，每个获奖者只在自己的最佳榜亮一次 ——
 //     「榜单亮的人 = 最终获奖的人」，五榜高亮人数之和 = 获奖人数 ≤ 封顶，非发奖榜无高亮。
 // 老函数 raceRankCandidateRows / V2 原样保留（历史测试 / 回放仍要用）。
-function raceRankCandidateRowsV3(rows, rid, ac) {
+// ===== 获奖机制 V4（2026-12-17 用户定稿，推翻 V3「底色=皇冠=获奖名单」）=====
+// 用户初心：每榜都有人获标识、各榜之间不横向对比、总获奖人数 ≤ rankCap。
+//  ① 金标（榜单底色）：每个发奖榜各自独立 —— 正确率 ≥ rankAccMin 者按本榜顺序取前
+//     rankRate%（分母=本榜达标人数）。不设单榜上限；0 达标则该榜本期不发。
+//     一人可在多榜同时有金标，分榜金标人次因此可以超过 rankCap。
+//  ② 皇冠 / 领奖：一人最多一份奖。各榜金标按工号去重，每人只在一个「归属榜」显示皇冠
+//     （取本榜名次最靠前那榜；并列按 all>culinary>fb>rooms>general 顺序）。
+//     汇总榜 sec='' 的金标 = 最终领奖名单，人数 ≤ rankCap；50 是上限不是指标。
+//  ③ 去重后若超 rankCap：把「领奖用比例」从 rankRate 起按 1% 步长统一缩紧并重算，
+//     直到去重人数 ≤ rankCap（金标比例固定不变）。全程只比「本榜名次」，
+//     绝不把不同榜的成绩混在一起排序。
+//  ④ 单一出口 raceAwardV4Of：学员端榜单 / 管理端结算 / 赛事统计 / 周报全部从这里取数。
+function raceAwardBoardGoldOf(board, ac, rate) {
+  var out = { set: {}, list: [], qualified: 0, take: 0 };
+  board = board || [];
+  ac = ac || raceAwardCfgOf();
+  var qual = [];
+  for (var i = 0; i < board.length; i++) {
+    var r = board[i];
+    if ((r.acc || 0) < ac.rankAccMin) continue;
+    var sn = (r.raw && r.raw.snap) || {};
+    var emp = normEmpNo(dashEmpNoOf(sn, r.key)) || normEmpNo(empOfKey(r.key));
+    if (!emp) continue;
+    qual.push({ r: r, sn: sn, emp: emp, rank: qual.length + 1 });
+  }
+  out.qualified = qual.length;
+  if (!qual.length) return out;
+  var take = Math.max(1, Math.ceil(qual.length * (rate / 100)));
+  if (take > qual.length) take = qual.length;
+  out.take = take;
+  for (var j = 0; j < take; j++) {
+    out.set[qual[j].emp] = qual[j].rank;
+    out.list.push(qual[j]);
+  }
+  return out;
+}
+function raceAwardV4Of(rows, rid, ac) {
+  ac = ac || raceAwardCfgOf();
+  var sections = RACE_RANK_SECTIONS, goldByBoard = {}, goldUnion = {}, qualLists = {}, s, sk;
+  // 名额换算：达标队列只按「比例」切片，分母是达标人数，至少 1 人
+  function takeOf(n, rate) {
+    var t = Math.max(1, Math.ceil(n * (rate / 100)));
+    return t > n ? n : t;
+  }
+  // ① 金标：每榜达标队列只算一次（后续缩紧比例只切片，不再重排榜单）
+  for (s = 0; s < sections.length; s++) {
+    sk = sections[s];
+    var board = raceBoardRowsFrom(rows || [], 'period', sk, rid);
+    qualLists[sk] = raceAwardBoardGoldOf(board, ac, 100).list;
+    var gt = takeOf(qualLists[sk].length, ac.rankRate), gset = {};
+    for (var gi0 = 0; gi0 < gt; gi0++) gset[qualLists[sk][gi0].emp] = qualLists[sk][gi0].rank;
+    goldByBoard[sk] = gset;
+    for (var ge in gset) if (Object.prototype.hasOwnProperty.call(gset, ge)) goldUnion[ge] = true;
+  }
+  // ② 领奖名单：统一比例缩紧到去重人数 ≤ cap，不跨榜比成绩
+  var cap = Math.max(1, ac.rankCap || 1), rate = ac.rankRate, guard = 0;
+  var winnerByEmp = {}, crownByEmp = {}, bestRank = {};
+  function collect(rateNow) {
+    winnerByEmp = {}; crownByEmp = {}; bestRank = {};
+    for (var si = 0; si < sections.length; si++) {
+      var bk = sections[si], list = qualLists[bk], n = takeOf(list.length, rateNow);
+      for (var gi = 0; gi < n; gi++) {
+        var it = list[gi], e = it.emp;
+        if (!winnerByEmp[e] || it.rank < bestRank[e]) {
+          winnerByEmp[e] = it; bestRank[e] = it.rank; crownByEmp[e] = bk;
+        }
+      }
+    }
+  }
+  collect(rate);
+  while (Object.keys(winnerByEmp).length > cap && rate > 1 && guard++ < 100) { rate -= 1; collect(rate); }
+  // 覆盖保障：有金标的榜若还没有任何领奖者归属，优先补一名该榜金标者（不超 cap），
+  // 避免出现「整榜有金底却无人戴皇冠」。已被别榜领走的人不重复计算。
+  for (s = 0; s < sections.length && Object.keys(winnerByEmp).length < cap; s++) {
+    sk = sections[s];
+    if (!Object.keys(goldByBoard[sk] || {}).length) continue;
+    var covered = false;
+    for (var cw in crownByEmp) if (crownByEmp[cw] === sk) { covered = true; break; }
+    if (covered) continue;
+    var pool = qualLists[sk], poolN = takeOf(pool.length, rate);
+    for (var pi = 0; pi < poolN; pi++) {
+      var pc = pool[pi];
+      if (winnerByEmp[pc.emp]) continue;
+      winnerByEmp[pc.emp] = pc; bestRank[pc.emp] = pc.rank; crownByEmp[pc.emp] = sk; break;
+    }
+  }
+  // 兜底：极大样本仍超 cap 时按榜单顺序轮流取，不比成绩
+  if (Object.keys(winnerByEmp).length > cap) {
+    var seq = [], seen = {};
+    for (s = 0; s < sections.length; s++) {
+      for (var ei in goldByBoard[sections[s]]) if (!seen[ei]) { seen[ei] = true; seq.push(ei); }
+    }
+    var keep = {};
+    for (var ki = 0; ki < cap && ki < seq.length; ki++) keep[seq[ki]] = true;
+    for (var we in winnerByEmp) if (!keep[we]) { delete winnerByEmp[we]; delete crownByEmp[we]; }
+  }
+  // ③ 输出：按归属榜顺序 + 本榜名次排列，各端导出顺序一致
+  var orderIdx = {};
+  for (s = 0; s < sections.length; s++) orderIdx[sections[s]] = s;
+  var emps = Object.keys(winnerByEmp);
+  emps.sort(function (a, b) {
+    var ba = orderIdx[crownByEmp[a]] || 0, bb = orderIdx[crownByEmp[b]] || 0;
+    if (ba !== bb) return ba - bb;
+    return (bestRank[a] || 0) - (bestRank[b] || 0);
+  });
+  var winners = [], winnerEmps = {};
+  for (s = 0; s < emps.length; s++) {
+    var emp = emps[s], win = winnerByEmp[emp], r2 = win.r, sn2 = win.sn, wb = crownByEmp[emp];
+    winnerEmps[emp] = true;
+    winners.push({
+      emp: emp, cn: String(sn2.cn || r2.cn || ''), en: String(sn2.en || r2.en || ''),
+      div: r2.div, dept: r2.dept,
+      correct: r2.correct || 0, answered: r2.answered || 0, acc: r2.acc || 0, ts: r2.ts || 0,
+      winBoard: wb, winRank: win.rank, boards: [wb], copies: 1
+    });
+  }
+  return {
+    goldByBoard: goldByBoard, goldUnion: goldUnion,
+    winners: winners, winnerEmps: winnerEmps, crownByEmp: crownByEmp, winRate: rate
+  };
+}
+// 兼容旧调用名：结算与历史测试取到的是 V4 最终领奖名单（一人一份、≤cap）
+function raceRankCandidateRowsV3(rows, rid, ac) { return raceAwardV4Of(rows, rid, ac).winners; }
+// 榜单映射出口：byBoard=各榜金标（合计可超 cap）；keys=最终领奖名单（≤cap）
+function raceAwardWinMapOf(rows, rid, ac) {
+  var v = raceAwardV4Of(rows, rid, ac);
+  return {
+    byBoard: v.goldByBoard, keys: v.winnerEmps, winners: v.winners,
+    crownByEmp: v.crownByEmp, goldUnion: v.goldUnion, winRate: v.winRate
+  };
+}
+// 历史 V3 算法原样留档，仅供老配置回放，生产链路不再调用
+function raceRankCandidateRowsV3Legacy(rows, rid, ac) {
   ac = ac || raceAwardCfgOf();
   var minAcc = ac.rankAccMin, rate = ac.rankRate / 100, cap = ac.rankCap;
   var sections = RACE_RANK_SECTIONS;
@@ -22779,8 +22904,8 @@ function raceRankCandidateRowsV3(rows, rid, ac) {
 }
 // 榜单高亮映射：从获奖名单 V3 反推「当前榜哪几行处于领先区」。
 // 返回 { byBoard: {sk: {emp: rank}}, keys: {emp:true} }，榜单按工号匹配行。
-function raceAwardWinMapOf(rows, rid, ac) {
-  var winners = raceRankCandidateRowsV3(rows, rid, ac);
+function raceAwardWinMapOfLegacy(rows, rid, ac) {
+  var winners = raceRankCandidateRowsV3Legacy(rows, rid, ac);
   var byBoard = {}, keys = {};
   for (var i = 0; i < RACE_RANK_SECTIONS.length; i++) byBoard[RACE_RANK_SECTIONS[i]] = {};
   for (var j = 0; j < winners.length; j++) {
@@ -22793,10 +22918,8 @@ function raceAwardWinMapOf(rows, rid, ac) {
   return { byBoard: byBoard, keys: keys, winners: winners };
 }
 // 榜单「前30%参考线」：当前榜内正确率 ≥ rankAccMin 者按榜单顺序取前 rankRate% 的下标。
-// 🔴 2026-12-16 用户定稿：学员端榜单底色/皇冠一律走 raceAwardWinMapOf（V3 获奖名单同源），
-//    renderRaceBoard 不再调用本函数 —— 单榜前30%会让未获奖者也有金底，误以为有奖可领。
-//    本函数现仅用于管理端赛事统计的「高亮人次 / 去重人数」列与历史回归测试，绝不用于发奖或标底色。
-//    获奖名单始终看 V3 + 封顶。
+// 🔴 2026-12-17 V4 定稿后：生产链路（学员端底色 / 皇冠、赛事统计、周报）一律走
+//    raceAwardV4Of 单一出口；本函数仅保留给历史回归测试与老配置回放，绝不用于发奖或标底色。
 function raceAwardLineOfRows(rows, ac) {
   rows = rows || [];
   ac = ac || raceAwardCfgOf();
@@ -23162,17 +23285,15 @@ function trainerScoreRowsFrom(rows, rosterRows, rid, contrib, partOn) {
     var q = racePartQualifiedOf(race, rid, ac, best && best.correct);
     if (q.ok && !seenE[e0]) { seenE[e0] = 1; eligible[unit0] = (eligible[unit0] || 0) + 1; if (mm) mm.eligible = true; }
   }
-  // 高亮人次 / 去重人数：五张发奖榜各算各的（raceAwardLineOfRows），一人多榜可重复计
+  // 高亮人次 / 去重人数：与学员端金标完全同源（raceAwardV4Of.goldByBoard），
+  // 不再另写一套循环。一人多榜可重复计人次、去重人数只算一次。
   var hi = {}, hiSet = {}, sk, s;
+  var v4Gold = raceAwardV4Of(rows, rid, ac);
   for (s = 0; s < RACE_RANK_SECTIONS.length; s++) {
     sk = RACE_RANK_SECTIONS[s];
-    var board = raceBoardRowsFrom(rows, 'period', sk, rid);
-    var set = raceAwardLineOfRows(board, ac).set;
-    for (var idx in set) {
-      var r = board[parseInt(idx, 10)];
-      if (!r) continue;
-      var sn = (r.raw && r.raw.snap) || {};
-      var emp2 = normEmpNo(dashEmpNoOf(sn, r.key)) || normEmpNo(empOfKey(r.key));
+    var gset = (v4Gold.goldByBoard && v4Gold.goldByBoard[sk]) || {};
+    for (var emp2 in gset) {
+      if (!Object.prototype.hasOwnProperty.call(gset, emp2)) continue;
       var u2 = empUnit[emp2];
       if (!u2) continue;
       hi[u2] = (hi[u2] || 0) + 1;
