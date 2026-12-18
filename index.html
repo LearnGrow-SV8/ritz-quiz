@@ -6148,9 +6148,13 @@ var I18N = {
   // 2026-12-18 成绩单「超过上次」认可：极简书面文案，详解只在 tooltip（统计范围开头）
   race_honor_best: {cn:'刷新个人最优成绩', en:'New personal best'},
   race_honor_improve: {cn:'较上次进步', en:'Better than last attempt'},
+  // 副文案按「基准」分级（2026-12-18）：best 的 delta 以本板块此前最优成绩为基准，
+  // improve 的 delta 以上一场有效作答为基准；绝不混用措辞，避免学员误以为是跟上一次答题比。
+  race_honor_best_delta: {cn:'较此前最优成绩多答对 {n} 题', en:'{n} more correct than your previous best'},
+  race_honor_best_step: {cn:'正确率较此前最优成绩提升', en:'Higher accuracy than your previous best'},
   race_honor_delta: {cn:'较上次多答对 {n} 题', en:'{n} more correct than your last attempt'},
   race_honor_step: {cn:'正确率较上次提升', en:'Higher accuracy than your last attempt'},
-  race_honor_tip: {cn:'统计范围：本板块历次有效作答；先比答对题数，再比正确率，与排行榜口径一致。', en:'Scope: Valid attempts within this module. Correct answers are compared first, then accuracy \u2014 the same rule as the leaderboard.'},
+  race_honor_tip: {cn:'统计范围：本板块历次有效作答；「刷新个人最优成绩」对比此前最优成绩，「较上次进步」对比上一场有效作答；先比答对题数，再比正确率，与排行榜口径一致。', en:'Scope: Valid attempts within this module. New personal best compares with your previous best; Better than last attempt compares with your last valid attempt. Correct answers are compared first, then accuracy \u2014 the same rule as the leaderboard.'},
   race_pool_done: {cn:'题目已答完', en:'All questions answered'},
   race_exit_confirm: {cn:'现在退出本次成绩将不计入，确定退出吗？', en:'Leaving now will discard this attempt. Continue?'},
   race_loading: {cn:'正在载入排行榜…', en:'Loading leaderboard…'},
@@ -16371,8 +16375,12 @@ function raceSubmitScore() {
     state.raceTierUp = _tierNow.tier;
     try { localStorage.setItem('raceTierSeen', String(_tierIdx)); } catch (eT3) {}
   }
+  // 2026-12-18：刷新个人最优成绩（best）接入既有彩带，只认这一级；improve 不放彩带，
+  // 避免每次小进步都庆祝、很快麻木。与满分 / 新徽章 / 段位晋升共用同一份 raceConfettiHtml，
+  // 只沿用同一条渲染出口，绝不叠加第二套动画。
   state.raceCelebrate = (r.answered >= 5 && r.correct === r.answered) ? 'perfect'
-    : (gotBadges.length ? 'badges' : (state.raceTierUp ? 'tier' : null));
+    : (gotBadges.length ? 'badges' : (state.raceTierUp ? 'tier'
+      : (state.raceHonor && state.raceHonor.kind === 'best' ? 'best' : null)));
   rec.name = raceDisplayName();
   rec.dept = raceDeptName();
   raceSaveLocalRecord(rec);
@@ -19097,7 +19105,11 @@ function raceHonorHtml() {
   if (!hon || state.raceSpamSkip || state.raceZeroSkip) return '';
   var isBest = hon.kind === 'best';
   var label = t(isBest ? 'race_honor_best' : 'race_honor_improve');
-  var sub = hon.delta > 0 ? t('race_honor_delta').replace('{n}', String(hon.delta)) : t('race_honor_step');
+  // 副文案跟随判定基准：best 比此前最优成绩，improve 比上一场有效作答（见 raceResultHonorOf）
+  var subKey = isBest
+    ? (hon.delta > 0 ? 'race_honor_best_delta' : 'race_honor_best_step')
+    : (hon.delta > 0 ? 'race_honor_delta' : 'race_honor_step');
+  var sub = t(subKey).replace('{n}', String(hon.delta));
   return '<div class="race-anim-honor" title="' + escapeHtml(t('race_honor_tip')) + '" style="margin:14px 0 2px;padding:9px 10px;'
     + 'border-radius:8px;background:rgba(199,221,243,.28);">'
     + '<div style="display:flex;align-items:center;justify-content:center;gap:8px;">'
