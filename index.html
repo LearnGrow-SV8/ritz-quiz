@@ -6098,11 +6098,11 @@ var I18N = {
   race_board_dept: {cn:'部门排名', en:'Departments'},
   race_board_best: {cn:'历史最佳榜', en:'All-time best'},
   race_board_hint_period: {cn:'统计范围：本届赛事全体参赛绅士淑女。可多次答题，系统仅选取您得分最高的一次成绩参与排名。', en:'Scope: All Ladies and Gentlemen participating in the current contest. Multiple attempts are permitted; only your highest-scoring submission will be ranked.'},
-  race_board_hint_dept: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最优成绩计入部门汇总；按部门答对总题数排序，题数相同则比对准确率。', en:'Scope: All participating departments for the current contest. Each Lady and Gentleman may attempt repeatedly, with only one best submission counted toward the department total. Departments are ranked by total correct answers; accuracy breaks ties.'},
-  race_board_hint_dept_avg: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最优成绩计入部门汇总；按部门人均分排序（加权总分 ÷ 部门总人数），同分比对正确率。', en:'Scope: All participating departments for the current contest. Only one best submission per person counts toward the department total. Departments are ranked by average score (weighted total divided by total department headcount); accuracy breaks ties.'},
-  race_board_hint_best: {cn:'统计范围：全体绅士淑女的历史个人最优成绩，按答题板块独立留存，新一届赛事开启后记录不清空。同一位绅士淑女可在多个板块分别上榜。', en:'Scope: Historical personal best scores of all Ladies and Gentlemen, logged separately by quiz module. Records will be preserved when a new contest launches. One Lady or Gentleman may secure rankings across multiple modules.'},
-  race_board_best_mix_hint: {cn:'汇总展示每位绅士淑女在各个板块的个人最优成绩。如需查看单一板块专项排名，请切换上方对应板块。', en:'It displays each Lady and Gentleman\u2019s personal best score across all modules. To view rankings for a single module, select the corresponding tab above.'},
-  race_board_best_sec_hint: {cn:'统计范围：本板块的历届个人最优成绩。同一绅士淑女在其他板块的最优成绩，计入对应板块榜单。', en:'Scope: All-time personal best within this module only. A Lady or Gentleman\u2019s best results in other modules appear on those modules\u2019 boards.'},
+  race_board_hint_dept: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最佳成绩计入部门汇总；按部门答对总题数排序，题数相同则比对准确率。', en:'Scope: All participating departments for the current contest. Each Lady and Gentleman may attempt repeatedly, with only one best submission counted toward the department total. Departments are ranked by total correct answers; accuracy breaks ties.'},
+  race_board_hint_dept_avg: {cn:'统计范围：本届所有参赛部门。每位绅士淑女可多次答题，仅取单次最佳成绩计入部门汇总；按部门人均分排序（加权总分 ÷ 部门总人数），同分比对正确率。', en:'Scope: All participating departments for the current contest. Only one best submission per person counts toward the department total. Departments are ranked by average score (weighted total divided by total department headcount); accuracy breaks ties.'},
+  race_board_hint_best: {cn:'统计范围：全体绅士淑女的历史个人最佳成绩，按答题板块独立留存，新一届赛事开启后记录不清空。同一位绅士淑女可在多个板块分别上榜。', en:'Scope: Historical personal best scores of all Ladies and Gentlemen, logged separately by quiz module. Records will be preserved when a new contest launches. One Lady or Gentleman may secure rankings across multiple modules.'},
+  race_board_best_mix_hint: {cn:'汇总展示每位绅士淑女在各个板块的个人最佳成绩。如需查看单一板块专项排名，请切换上方对应板块。', en:'It displays each Lady and Gentleman\u2019s personal best score across all modules. To view rankings for a single module, select the corresponding tab above.'},
+  race_board_best_sec_hint: {cn:'统计范围：本板块的历届个人最佳成绩。同一绅士淑女在其他板块的最佳成绩，计入对应板块榜单。', en:'Scope: All-time personal best within this module only. A Lady or Gentleman\u2019s best results in other modules appear on those modules\u2019 boards.'},
   race_board_hint_noconf: {cn:'当前设备尚未同步本届赛事数据，榜单为空属正常现象，请稍后刷新。', en:'This device has not synced the current round yet, so the board may be empty. Please refresh later.'},
   race_board_empty: {cn:'还没有人提交成绩', en:'No scores submitted yet'},
   race_dept_people: {cn:'人参赛', en:'people'},
@@ -6146,7 +6146,7 @@ var I18N = {
   race_review_wait: {cn:'查看答案解析（{n}）', en:'Review answers ({n})'},
   race_lock_done: {cn:'交卷成功', en:'Submitted'},
   // 2026-12-18 成绩单「超过上次」认可：极简书面文案，详解只在 tooltip（统计范围开头）
-  // 主副标题文案以 2026-12-18 14:07 用户定稿为准（推翻 13:06 的「最优成绩」措辞，仅限认可条）
+  // 主副标题文案以 2026-12-18 14:07 用户定稿为准；17:02 起全平台统一「最佳成绩」口径
   race_honor_best: {cn:'突破个人最佳', en:'Beat Your Personal Best'},
   race_honor_improve: {cn:'较上次进步', en:'Better than last attempt'},
   // 副文案按「基准」分级（2026-12-18）：best 的 delta 以本板块历史最佳成绩为基准，
@@ -6326,7 +6326,7 @@ var I18N = {
   race_confirm_ask: {cn:'确定开始吗？', en:'Ready to start?'},
   race_filter_label: {cn:'只看', en:'Filter'},
   race_filter_all: {cn:'全部板块总榜', en:'Overall — all modules'},
-  race_board_mix_hint: {cn:'汇总展示每位绅士淑女在本届各板块的个人最优成绩，跨板块题目不同、成绩不具直接可比性。如需查看单一板块专项排名，请切换上方对应板块。', en:'Combines each Lady and Gentleman\u2019s personal best across all modules in the current contest; modules differ in content, so cross-module scores are not directly comparable. To view a single module, select the corresponding tab above.'},
+  race_board_mix_hint: {cn:'汇总展示每位绅士淑女在本届各板块的个人最佳成绩，跨板块题目不同、成绩不具直接可比性。如需查看单一板块专项排名，请切换上方对应板块。', en:'Combines each Lady and Gentleman\u2019s personal best across all modules in the current contest; modules differ in content, so cross-module scores are not directly comparable. To view a single module, select the corresponding tab above.'},
   race_board_sec_hint: {cn:'仅收录选择本板块产生的答题成绩，所有成绩在本板块内进行比对排名。', en:'Only attempts submitted within this module will be counted. All scores are ranked against one another within this module.'},
   race_board_dept_sec_hint: {cn:'仅收录选择本板块产生的答题成绩。', en:'Only attempts submitted within this module are counted.'},
   race_board_dept_mix_hint: {cn:'汇总各部门参赛人员在全部板块的答题成绩。', en:'Combines the results of each department\u2019s members across all modules.'},
@@ -12935,7 +12935,7 @@ function raceEntryIsSpam(e, rec) {
 // 🔴 成绩单「超过上次」认可判定唯一出口（2026-12-18 用户定稿）
 // "上次"只在同一板块内找 —— 跨板块题目不同、成绩不具直接可比性（见 race_board_mix_hint）。
 // 比较口径复用 raceEntryBetter（先答对题数，再正确率，打平不算更好），与排行榜排序一致，
-// 绝不在这里另写一套比法。基准必须有效：乱点成绩既不能当"上一场"，也不能当"历史最优"。
+// 绝不在这里另写一套比法。基准必须有效：乱点成绩既不能当"上一场"，也不能当"历史最佳"。
 // 调用点只允许一个：raceSubmitScore，且必须在更新 bestSec/best/byRound/log **之前**，
 // 否则拿到的是本次刷新后的纪录，永远比不出"超过上次"。
 // rec = raceLocalRecord()（本机+云端合并后的干净记录），r = state.race，secs = 本场用时。
@@ -12960,12 +12960,12 @@ function raceResultHonorOf(rec, r, secs) {
     if (raceSpamOf({ correct: cand.correct, answered: cand.answered }, le.secs)) continue;
     last = cand; break;
   }
-  // 历史最优基准：本板块 bestSec，先排除残留/被清理过的乱点条目（同一出口 raceEntryIsSpam）
+  // 历史最佳基准：本板块 bestSec，先排除残留/被清理过的乱点条目（同一出口 raceEntryIsSpam）
   var oldBest = null;
   if (rec && rec.bestSec && rec.bestSec[sec] && !raceEntryIsSpam(rec.bestSec[sec], rec)) {
     oldBest = rec.bestSec[sec];
   }
-  // 优先级：刷新本板块历史最优 > 仅超过上一场；首次作答没有可比基准，不给认可
+  // 优先级：刷新本板块历史最佳 > 仅超过上一场；首次作答没有可比基准，不给认可
   var kind = '', base = null;
   if (oldBest && raceEntryBetter(entry, oldBest)) { kind = 'best'; base = oldBest; }
   else if (last && raceEntryBetter(entry, last)) { kind = 'improve'; base = last; }
