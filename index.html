@@ -125,6 +125,8 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .race-anim .race-anim-pct{animation:rsIn .5s ease-out .6s both}
 .race-anim .race-anim-two{animation:rsIn .55s ease-out .75s both}
 .race-anim .race-anim-foot{animation:rsIn .5s ease-out 1s both}
+/* 2026-12-18 成绩单「超过上次」认可条：最后一层揭晓，让认可在数据与身份之后被看见，只动透明度/位移 */
+.race-anim .race-anim-honor{animation:rsIn .6s ease-out 1.1s both}
 .race-anim .race-anim-stamp{animation:rsIn .5s ease-out 1.2s both}
 @keyframes rsIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
 @keyframes rsRing{from{stroke-dashoffset:339.3}to{stroke-dashoffset:var(--off)}}
@@ -5611,6 +5613,8 @@ const state = {
   // { code, rid, correct, min }。只用来渲染结果页那张卡，不落盘 ——
   // 券号是确定性算出来的，刷新页面重算一遍就又是同一张。
   raceVoucher: null,
+  // 2026-12-18：成绩单「超过上次」认可 {kind:'best'|'improve', delta, prev}，只属于本轮交卷
+  raceHonor: null,
   raceCalMonth: '',    // 打卡日历当前显示的月份 'YYYY-MM'，空 = 本月
   raceCalDay: '',      // 打卡日历里点开的某一天 'YYYY-MM-DD'
   raceCalOpen: {},     // { 'YYYY-MM-DD|<ts>': true } 当天哪几条挑战展开了答题清单
@@ -6141,6 +6145,12 @@ var I18N = {
   race_result_lock_hint: {cn:'马上开放下方操作按钮（{n} 秒），先看看成绩单，不用急着点任何地方', en:'Action buttons unlock in {n}s — take a moment with your score sheet, no rush'},
   race_review_wait: {cn:'查看答案解析（{n}）', en:'Review answers ({n})'},
   race_lock_done: {cn:'交卷成功', en:'Submitted'},
+  // 2026-12-18 成绩单「超过上次」认可：极简书面文案，详解只在 tooltip（统计范围开头）
+  race_honor_best: {cn:'刷新个人最优', en:'New personal best'},
+  race_honor_improve: {cn:'较上次进步', en:'Better than last attempt'},
+  race_honor_delta: {cn:'较上次多答对 {n} 题', en:'{n} more correct than your last attempt'},
+  race_honor_step: {cn:'正确率较上次提升', en:'Higher accuracy than your last attempt'},
+  race_honor_tip: {cn:'统计范围：本板块历次有效作答；先比答对题数，再比正确率，与排行榜口径一致。', en:'Scope: Valid attempts within this module. Correct answers are compared first, then accuracy \u2014 the same rule as the leaderboard.'},
   race_pool_done: {cn:'题目已答完', en:'All questions answered'},
   race_exit_confirm: {cn:'现在退出本次成绩将不计入，确定退出吗？', en:'Leaving now will discard this attempt. Continue?'},
   race_loading: {cn:'正在载入排行榜…', en:'Loading leaderboard…'},
@@ -12903,15 +12913,11 @@ function raceEntryBetter(a, b) {
 // raceMergeCloudRace 合并时也会把它并回来 —— 清一次没用，下次登录又长回来。
 // 这里在"回填/合并之前"把乱点条目挡掉，口径唯一：raceSpamOf。
 // best/bestSec 不带 secs，按 ts 从 rec.log 取回；路径B不看用时，缺 secs 也能判。
+// 判定逻辑本身绝不在这里另写一套：取回用时后统一交给 raceSpamOf（含路径C）。
 function raceEntryIsSpam(e, rec) {
   if (!e || typeof e !== 'object') return false;
   var ans = e.answered || 0, correct = e.correct || 0;
   if (!ans) return false;
-  var acc = Math.round(correct / ans * 1000) / 10;
-  // 路径B：作答≥20 且 正确率<35%，不看用时（Jina 57/15=26.3% 这类）
-  if (ans >= RACE_SPAM_LOWACC_MIN_ANS && acc < RACE_SPAM_LOWACC_MAX_ACC) return true;
-  // 路径A：作答>20 且 正确率<35% 且 平均<2秒 —— 需要 secs，从 log 按 ts 找回
-  if (ans <= RACE_SPAM_MIN_ANSWERED || acc >= RACE_SPAM_MAX_ACC) return false;
   var secs = e.secs;
   if (!(typeof secs === 'number' && secs > 0) && rec && Array.isArray(rec.log)) {
     for (var i = 0; i < rec.log.length; i++) {
@@ -12919,8 +12925,47 @@ function raceEntryIsSpam(e, rec) {
       if (le && le.ts === e.ts && typeof le.secs === 'number' && le.secs > 0) { secs = le.secs; break; }
     }
   }
-  if (!(typeof secs === 'number' && secs > 0)) return false; // 缺计时不判（宁可漏判）
-  return (secs / ans) < RACE_SPAM_MAX_AVG_SEC;
+  return raceSpamOf({ answered: ans, correct: correct }, secs);
+}
+// 🔴 成绩单「超过上次」认可判定唯一出口（2026-12-18 用户定稿）
+// "上次"只在同一板块内找 —— 跨板块题目不同、成绩不具直接可比性（见 race_board_mix_hint）。
+// 比较口径复用 raceEntryBetter（先答对题数，再正确率，打平不算更好），与排行榜排序一致，
+// 绝不在这里另写一套比法。基准必须有效：乱点成绩既不能当"上一场"，也不能当"历史最优"。
+// 调用点只允许一个：raceSubmitScore，且必须在更新 bestSec/best/byRound/log **之前**，
+// 否则拿到的是本次刷新后的纪录，永远比不出"超过上次"。
+// rec = raceLocalRecord()（本机+云端合并后的干净记录），r = state.race，secs = 本场用时。
+// 返回 {kind:'best'|'improve', delta, prev:{correct,acc}} 或 null（无有效基准 / 未超过 / 本场无效）。
+function raceResultHonorOf(rec, r, secs) {
+  if (!r || !r.answered) return null;
+  // 本场被判乱点 / 零作答 → 绝不认可（与 raceEnd 的整场作废口径一致）
+  if (raceSpamOf({ correct: r.correct || 0, answered: r.answered }, secs)) return null;
+  var sec = r.section || (r.conf && r.conf.section) || 'all';
+  var entry = {
+    correct: r.correct || 0, answered: r.answered,
+    acc: Math.round((r.correct || 0) / r.answered * 1000) / 10
+  };
+  // 上一场：同板块、有效、最近一条流水（log 只留最近 120 条，够作"上次"基准）
+  var log = (rec && Array.isArray(rec.log)) ? rec.log : [];
+  var last = null;
+  for (var i = log.length - 1; i >= 0; i--) {
+    var le = log[i];
+    if (!le || le.sec !== sec || typeof le.c !== 'number' || typeof le.a !== 'number' || !le.a) continue;
+    var cand = { correct: le.c, answered: le.a, ts: le.ts,
+      acc: typeof le.acc === 'number' ? le.acc : Math.round(le.c / le.a * 1000) / 10 };
+    if (raceSpamOf({ correct: cand.correct, answered: cand.answered }, le.secs)) continue;
+    last = cand; break;
+  }
+  // 历史最优基准：本板块 bestSec，先排除残留/被清理过的乱点条目（同一出口 raceEntryIsSpam）
+  var oldBest = null;
+  if (rec && rec.bestSec && rec.bestSec[sec] && !raceEntryIsSpam(rec.bestSec[sec], rec)) {
+    oldBest = rec.bestSec[sec];
+  }
+  // 优先级：刷新本板块历史最优 > 仅超过上一场；首次作答没有可比基准，不给认可
+  var kind = '', base = null;
+  if (oldBest && raceEntryBetter(entry, oldBest)) { kind = 'best'; base = oldBest; }
+  else if (last && raceEntryBetter(entry, last)) { kind = 'improve'; base = last; }
+  if (!kind) return null;
+  return { kind: kind, delta: entry.correct - (base.correct || 0), prev: { correct: base.correct || 0, acc: base.acc || 0 } };
 }
 // 过滤一份成绩记录里的四大榜单字段，剔除乱点条目；返回是否改动过。
 function raceStripSpamBoards(rec) {
@@ -15851,6 +15896,7 @@ function raceStart(sectionKey) {
   state.raceTierUp = null;      // 段位晋升卡片同理
   state.raceZeroSkip = null;    // 零作答提示同理（2026-11-10）
   state.raceSpamSkip = null;    // 乱点无效提示同理（2026-12-04）
+  state.raceHonor = null;       // 成绩单「超过上次」认可同理（2026-12-18）
   state.race = { conf: c, section: sec, pool: pool, spare: raceSparePoolOf(sec, pool), idx: 0, answers: [], cur: null, startTs: Date.now(), endReason: null, correct: 0, answered: 0 };
   clearRaceTimer();
   state.raceTimer = setInterval(raceTick, 250);
@@ -15957,16 +16003,22 @@ function raceGrade(q, ans) {
   var ci = q.correct_answer || [];
   return ans.length === ci.length && ans.every(function (x) { return ci.indexOf(x) >= 0; });
 }
-// 🔴 乱点无效门槛（2026-12-04 起，12-07 路径B门槛 20%→35%）
-// 两条独立路径，命中任一即无效；判定出口唯一：raceSpamOf()。
+// 🔴 乱点无效门槛（2026-12-04 起，12-07 路径B门槛 20%→35%，12-18 新增路径C）
+// 三条独立路径，命中任一即无效；判定出口唯一：raceSpamOf()。
 // A 原三项：作答>20 且 平均<2秒 且 正确率<35% —— 抓"快速盲点刷量"。
 // B 低正确率硬门槛（2026-12-07 用户定稿 35%）：作答≥20 且 正确率<35% —— 不看用时。
 //   赛事限时固定 60 秒，20 题时平均 3 秒/题，路径 A 抓不到；正确率门槛单独成槛。
+// C 速率+中低正确率（2026-12-18 用户定稿）：每分钟>30题 且 正确率<50% —— 抓
+//   "正确率刚好卡在B门槛之上、但快到不可能认真作答"的漏网（Nut Luo 85题/40%）。
+//   速率按**实际用时 secs** 归一化（赛事 limitSec 可配 30/45/60/90，不能假设 60 秒）。
 var RACE_SPAM_MIN_ANSWERED = 20;  // 路径A：作答数 > 20
 var RACE_SPAM_MAX_AVG_SEC   = 2;  // 路径A：平均每题 < 2 秒（整场用时 / 作答数）
 var RACE_SPAM_MAX_ACC       = 35; // 路径A：正确率 < 35%
 var RACE_SPAM_LOWACC_MIN_ANS = 20; // 路径B：作答数 ≥ 20
 var RACE_SPAM_LOWACC_MAX_ACC = 35; // 路径B：正确率 < 35%（原20%，12-07 用户定稿改35%）
+var RACE_SPAM_RATE_MIN_QPM   = 30; // 路径C：每分钟作答数 > 30 题（按 secs 归一化）
+var RACE_SPAM_RATE_MAX_ACC   = 50; // 路径C：正确率 < 50%
+var RACE_SPAM_RATE_MIN_ANS   = 20; // 路径C：作答数 ≥ 20（题数太少时速率折算失真，1题/1秒=60题/分）
 function raceSpamOf(r, secs) {
   if (!r) return false;
   var ans = r.answered || 0;
@@ -15974,14 +16026,17 @@ function raceSpamOf(r, secs) {
   var acc = Math.round(r.correct / ans * 1000) / 10;
   // 路径B：低正确率硬门槛，不看用时（限时赛事 20 题时平均 3 秒/题，路径A抓不到）
   if (ans >= RACE_SPAM_LOWACC_MIN_ANS && acc < RACE_SPAM_LOWACC_MAX_ACC) return true;
-  // 路径A：三项同时命中
-  if (ans <= RACE_SPAM_MIN_ANSWERED) return false;
-  if (acc >= RACE_SPAM_MAX_ACC) return false;
   var s = (typeof secs === 'number' && secs > 0)
     ? secs
     : (r.startTs ? Math.max(1, Math.round((Date.now() - r.startTs) / 1000)) : 0);
-  // 没有可靠计时数据就不判乱点（路径A 宁可漏判，绝不误伤）
+  // 没有可靠计时数据就不判乱点（路径A/C 宁可漏判，绝不误伤）
   if (!s) return false;
+  // 路径C：速率异常 + 中低正确率 + 足够样本量，三项同时命中（30-60题/分 的熟练学员不受影响）
+  if (ans >= RACE_SPAM_RATE_MIN_ANS && acc < RACE_SPAM_RATE_MAX_ACC
+      && (ans / (s / 60)) > RACE_SPAM_RATE_MIN_QPM) return true;
+  // 路径A：三项同时命中
+  if (ans <= RACE_SPAM_MIN_ANSWERED) return false;
+  if (acc >= RACE_SPAM_MAX_ACC) return false;
   return (s / ans) < RACE_SPAM_MAX_AVG_SEC;
 }
 function raceEnd(reason) {
@@ -16225,6 +16280,9 @@ function raceSubmitScore() {
   var secs = Math.max(1, Math.round((Date.now() - (r.startTs || Date.now())) / 1000));
   var entry = { raceId: r.conf.id, section: r.section || r.conf.section || 'all', correct: r.correct, answered: r.answered, acc: acc, secs: secs, ts: Date.now() };
   var rec = raceLocalRecord();
+  // 成绩单「超过上次」认可（2026-12-18）：必须在下面更新 bestSec/best/byRound/log 之前算，
+  // 用更新前的 rec 作基准；判定与渲染各自只有唯一出口（raceResultHonorOf / raceHonorHtml）。
+  state.raceHonor = raceResultHonorOf(rec, r, secs);
   // 每人每届在**每个板块**各留一份最佳成绩（byRoundSec[赛事id][板块]），
   // 这样总榜只取他最好那个板块的那条（byRound），但他做的其他板块依然能上
   // 对应板块的榜 —— 同一个人可以同时在 A / B / C 三个板块榜里各有一条成绩。
@@ -19031,6 +19089,24 @@ function raceConfettiHtml() {
   }
   return s;
 }
+// 成绩单「超过上次」认可条：唯一渲染出口，保护期大成绩单与解锁后分数卡共用。
+// 只用黑 / 白 / 丽思蓝，装饰线稿不占徽章图标目录；详解放 title tooltip，行内保持极简书面。
+// 无效成绩（乱点 / 零作答）一律不给认可，与 raceEnd 的整场作废口径一致。
+function raceHonorHtml() {
+  var hon = state.raceHonor;
+  if (!hon || state.raceSpamSkip || state.raceZeroSkip) return '';
+  var isBest = hon.kind === 'best';
+  var label = t(isBest ? 'race_honor_best' : 'race_honor_improve');
+  var sub = hon.delta > 0 ? t('race_honor_delta').replace('{n}', String(hon.delta)) : t('race_honor_step');
+  return '<div class="race-anim-honor" title="' + escapeHtml(t('race_honor_tip')) + '" style="margin:14px 0 2px;padding:9px 10px;'
+    + 'border-radius:8px;background:rgba(199,221,243,.28);">'
+    + '<div style="display:flex;align-items:center;justify-content:center;gap:8px;">'
+    + '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;"><path d="M1.5 12L5.5 8l3 2 6-6.5"/><path d="M11 3.5h3.5V7"/></svg>'
+    + '<span style="font-family:\'Songti SC\',\'STSong\',\'SimSun\',serif;font-size:15px;font-weight:500;letter-spacing:2px;color:#000;">'
+    + escapeHtml(label) + '</span></div>'
+    + '<div style="font-size:11px;color:rgba(0,0,0,.55);margin-top:4px;">' + escapeHtml(sub) + '</div>'
+    + '</div>';
+}
 function renderRaceResult() {
   var r = state.race;
   if (!r) return '<div class="page"></div>';
@@ -19090,6 +19166,8 @@ function renderRaceResult() {
     html += '<div style="width:1px;height:32px;background:rgba(0,0,0,.16);"></div>';
     html += '<div style="flex:1;text-align:center;"><div style="font-size:27px;font-weight:500;line-height:1.1;">' + r.answered + '</div><div style="font-size:11px;color:rgba(0,0,0,.55);margin-top:3px;">' + escapeHtml(t('race_answered_n')) + '</div></div>';
     html += '</div>';
+    // 2026-12-18：「超过上次」的认可放在数据之后、身份之前，揭晓动画最后一层浮现
+    html += raceHonorHtml();
     html += '<div class="race-anim-foot" style="border-top:.5px solid rgba(0,0,0,.15);margin-top:16px;padding-top:12px;">';
     if (myName) html += '<div style="display:flex;align-items:baseline;font-size:12px;padding:3px 0;"><span style="flex:0 0 66px;color:rgba(0,0,0,.5);text-align:left;">' + escapeHtml(t('race_name')) + '</span><span style="flex:1;color:#000;text-align:left;">' + escapeHtml(myName) + '</span></div>';
     if (myDept) html += '<div style="display:flex;align-items:baseline;font-size:12px;padding:3px 0;"><span style="flex:0 0 66px;color:rgba(0,0,0,.5);text-align:left;">' + escapeHtml(t('race_dept')) + '</span><span style="flex:1;color:#000;text-align:left;">' + escapeHtml(myDept) + '</span></div>';
@@ -19160,6 +19238,7 @@ function renderRaceResult() {
   if (state.raceCelebrate) html += '<div class="race-confetti" style="position:absolute;inset:0;">' + raceConfettiHtml() + '</div>';
   html += '<div style="font-size:40px;font-weight:700;color:#000;">' + r.correct + '</div>';
   html += '<div style="color:#666;font-size:13px;">' + t('race_correct') + ' · ' + t('race_answered') + ' ' + r.answered + ' · ' + t('race_accuracy') + ' ' + acc + '%</div>';
+  html += raceHonorHtml(); // 2026-12-18：同一认可条，解锁后停留更久也还在（唯一渲染出口）
   html += raceSyncTipHtml();
   html += '</div>';
   // 徽章要当场点亮才有激励感 —— 这是"我坚持下来了"的证据，别等他自己去日历翻。
