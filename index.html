@@ -6484,7 +6484,6 @@ var I18N = {
   race_vch_off: {cn:'关闭', en:'Off'},
   race_vch_to_admin: {cn:'去核销', en:'Redeem'},
   race_cal_no_detail: {cn:'这次挑战没有保存答题明细（明细仅保留最近 30 次）。', en:'No answer detail saved for this attempt (details are kept for the latest 30 attempts only).'},
-  race_cal_show_q: {cn:'📋 查看答题清单', en:'📋 View the questions'},
   race_cal_hide_q: {cn:'收起答题清单', en:'Hide the questions'},
   race_cal_your: {cn:'你的作答', en:'Your answer'},
   race_cal_ans_lost: {cn:'（旧版记录，未保存你当时的选项）', en:'(legacy record — your choice was not saved)'},
@@ -18787,9 +18786,8 @@ function renderRaceCalendar() {
           }
           html += '</div>';
           html += '<button class="action-btn secondary" style="width:100%;margin-top:4px;" onclick="raceCalToggleRun(\'' + okey + '\')">' + t('race_cal_hide_q') + '</button>';
-        } else {
-          html += '<button class="action-btn secondary" style="width:100%;margin-top:8px;" onclick="raceCalToggleRun(\'' + okey + '\')">' + t('race_cal_show_q') + '</button>';
         }
+        // 2026-12-22：折叠态不再放「查看答题清单」按钮 —— 上方标题行整行可点，避免冗余入口。
       } else {
         html += '<div style="font-size:11px;color:#999;margin-top:6px;">' + t('race_cal_no_detail') + '</div>';
         // 老记录（超过 30 场）没有逐题明细：用错题本里"那天进的错题"兜底，
