@@ -2447,22 +2447,97 @@ function refreshBlacklistPolled(timeoutMs) {
 // 静态站没有服务端推送，老标签页只能靠用户手动强刷。这里借 admin_state 同班车
 // 下发一个 clientRelease：发现与内置版本不一致就自动重载一次（带本地去重，绝不循环）。
 // 发布新版本时：改 APP_RELEASE → 用 __bump_client_release.py 写云端 clientRelease。
-var APP_RELEASE = '20261223a';
+var APP_RELEASE = '20261223b';
 var APP_RELEASE_HANDLED_KEY = 'appReleaseHandled';
 var sbLastRosterFetchOk = false;
-function remoteReleaseCheck(data) {
-  var want = (data && typeof data.clientRelease === 'string') ? data.clientRelease : '';
-  if (!want || want === APP_RELEASE) return;
+
+// ===== 2026-12-23 定期清缓存 / 自动更新（用户拍板：每天一次 + 管理端空闲可重载 + 手动入口）=====
+// 目的与「部门培训收集统计平台」的防缓存保险一致：本平台 head 已有 no-cache,no-store
+// 三行、且是单文件无外链 ?v= 资源，缺的是「长期不关的标签页」与「本机过期缓存」。
+// 🔴 四条边界：① 不新增云端请求（版本搭既有 90s refreshRosterPolled 车）；
+// ② 绝不 localStorage.clear()，白名单只清「自身带 TTL、过期后本来就要重拉」的派生缓存
+//    —— 名册 / 题库整包 / 榜单水位 / 待补传 / 登录态 / PIN / 成绩一律不动，
+//    删了会触发 MB 级全量重拉，直接冲撞 egress 止血与 5GB 免费额度；
+// ③ 答题 / 考试 / 输入 / 编辑中一律不重载；④ 每天一次，appReleaseHandled 去重防循环。
+var CACHE_SWEEP_KEY = 'cacheSweepLastV1';
+var CACHE_SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;  // 每天一次
+var CACHE_SWEEP_KEYS = [
+  { key: 'raceBoardCacheV1', ttl: 10 * 60 * 1000 }  // 与 RACE_BOARD_CACHE_TTL_MS 同源
+];
+var cacheSweepWant = '';
+function cacheSweepIdleOk() {
+  try {
+    var pg = (state && state.currentPage) ? String(state.currentPage) : '';
+    if (pg === 'exam' || pg === 'quiz' || pg === 'question') return false;
+    if (typeof uiTypingBlocking === 'function' && uiTypingBlocking()) return false;
+    var a = document.activeElement;
+    if (a) {
+      var tag = String(a.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || a.isContentEditable) return false;
+    }
+    if (document.visibilityState === 'hidden') return false;
+    return true;
+  } catch (e) { return false; }
+}
+function cacheSweepExpired() {
+  var n = 0;
+  for (var i = 0; i < CACHE_SWEEP_KEYS.length; i++) {
+    var it = CACHE_SWEEP_KEYS[i];
+    try {
+      var raw = localStorage.getItem(it.key);
+      if (!raw) continue;
+      var c = JSON.parse(raw);
+      var saved = Number(c && c.savedAt) || 0;
+      if (saved > 0 && Date.now() - saved <= it.ttl) continue;  // 未过期，保留
+      localStorage.removeItem(it.key);
+      n++;
+    } catch (e) {}
+  }
+  return n;
+}
+function cacheSweepDue(force) {
+  if (force) return true;
+  var last = 0;
+  try { last = Number(localStorage.getItem(CACHE_SWEEP_KEY)) || 0; } catch (e) {}
+  return Date.now() - last >= CACHE_SWEEP_EVERY_MS;
+}
+function cacheSweepMark() {
+  try { localStorage.setItem(CACHE_SWEEP_KEY, String(Date.now())); } catch (e) {}
+}
+function cacheSweepReload() {
+  var want = cacheSweepWant;
+  if (!want || want === APP_RELEASE) return false;
   var done = '';
   try { done = localStorage.getItem(APP_RELEASE_HANDLED_KEY) || ''; } catch (e) {}
-  if (done === want) return;
-  // 答题 / 考试 / 管理端编辑中先不重载，下一轮再判，避免丢进度。
-  try {
-    var pg = (typeof state !== 'undefined' && state && state.currentPage) ? String(state.currentPage) : '';
-    if (pg === 'exam' || pg === 'quiz' || pg === 'question' || pg.indexOf('admin') === 0) return;
-  } catch (e) {}
+  if (done === want) return false;
+  if (!cacheSweepIdleOk()) return false;
   try { localStorage.setItem(APP_RELEASE_HANDLED_KEY, want); } catch (e) {}
   setTimeout(function () { try { location.reload(); } catch (e) {} }, 1200);
+  return true;
+}
+// 唯一巡检出口：挂既有 90s check 车，不新增云端请求；到点只清过期派生缓存 + 判版本。
+function cacheSweepTick(force) {
+  if (!cacheSweepDue(force)) return { swept: 0, reload: false, due: false };
+  var swept = cacheSweepExpired();
+  cacheSweepMark();
+  return { swept: swept, reload: cacheSweepReload(), due: true };
+}
+// 管理端「立即检查更新」：走既有唯一出口 refreshRosterPolled，不裸读 admin_state。
+function adminCheckUpdateNow() {
+  var en = state && state.lang === 'en';
+  return refreshRosterPolled(8000).catch(function () { return false; }).then(function () {
+    var r = cacheSweepTick(true);
+    if (r.reload) return;
+    try { adminToast(en ? 'Up to date. Expired cache cleared.' : '已是最新版本，过期缓存已清理。', true); } catch (e) {}
+  });
+}
+function remoteReleaseCheck(data) {
+  var want = (data && typeof data.clientRelease === 'string') ? data.clientRelease : '';
+  if (!want) return;
+  cacheSweepWant = want;
+  if (want === APP_RELEASE) return;
+  // 2026-12-23：管理端不再一律跳过，统一走空闲守卫；答题/考试/编辑/输入中仍不重载。
+  cacheSweepReload();
 }
 
 // The whole-bank snapshot read used at boot. Supabase first; the legacy
@@ -4674,6 +4749,8 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     // after 12 h; Postgres has to be told). Durable records live in
     // student_snapshots / accounts, so this is pure housekeeping.
     try { maybePruneSb(); } catch (e3) {}
+    // 定期清缓存巡检：搭既有 90s 车，不新增云端请求
+    try { cacheSweepTick(false); } catch (e6) {}
   }
   check();
   setInterval(check, BANK_REFRESH_MS);
@@ -30398,6 +30475,18 @@ function renderAdminSettings() {
       ? 'Departments and units that students pick from at registration are edited in the department directory.'
       : '学员注册时选择的大部门与子部门，在「部门目录」里维护。') + '</p>'
     + '<button class="ap-btn" onclick="navigate(\'adminDepts\')">' + (en ? 'Open department directory' : '打开部门目录') + '</button>'
+    + '</div>';
+
+  // 2026-12-23 定期清缓存：管理端手动入口（学员端不加 UI，保持极简）
+  h += '<div class="ap-card" style="margin-top:14px;">'
+    + '<div class="ap-card-h"><h3>' + (en ? 'Updates & cache' : '页面更新与缓存') + '</h3></div>'
+    + '<p class="ap-sub">' + (en
+      ? 'The page checks once a day for a newer release and clears expired local cache while idle. Exams, quizzes and editing are never interrupted.'
+      : '页面每天检查一次新版本，并在空闲时清理过期的本机缓存；考试、答题与编辑过程不会被打断。') + '</p>'
+    + '<button class="ap-btn" onclick="adminCheckUpdateNow()" title="' + (en
+      ? 'Checks for a new release and clears expired cache. No learning data is removed.'
+      : '检查新版本并清理过期缓存，不会删除任何学习数据。') + '">'
+    + (en ? 'Check for updates now' : '立即检查更新') + '</button>'
     + '</div>';
 
   h += '</div>';
