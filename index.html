@@ -3643,6 +3643,73 @@ function publishExamGrading(list, opts) {
 // form is on screen, so they never interrupt or clobber in-progress work.
 var PF_FIX_MAX = 25; // relay message cap ~4096 bytes → keep the newest 25 fixes
 
+// ===== 2026-12-23：「已核实」永久名单（待核查反复出现的根治）=================
+// 旧链路的缺口：清 needsVerify 的指令只放在 pfFix 名单里，而 pfFix 只有
+// PF_FIX_MAX(25) 条、滚动淘汰最老。指令一旦被后来核实的人挤出，学员端本地
+// profile.needsVerify 就永远清不掉；collectSyncSnapshot 每次仍把它带上，
+// buildStudentBody 整包覆盖写回云端 ⇒ 管理端又显示「待核查」，形成循环。
+// 解法：另立一份**只增不删、永不淘汰**的 nvCleared 名单，随 admin_state 同班车
+// 下发，作为「这条快照是否仍待核查」的唯一权威出口；学员端上报源头、管理端
+// 判定、云端对账全部查它。名单每人一格 {key:1}，几百人也不过 10KB 量级。
+var NV_CLEARED_CACHE_KEY = 'nvCleared';
+function nvClearedLocal() {
+  try {
+    var s = JSON.parse(localStorage.getItem(NV_CLEARED_CACHE_KEY) || 'null');
+    if (s && s.ver && s.list && typeof s.list === 'object') return s;
+  } catch (e) {}
+  return null;
+}
+function nvClearedSaveLocal(v) {
+  try { localStorage.setItem(NV_CLEARED_CACHE_KEY, JSON.stringify(v || { ver: 0, list: {} })); } catch (e) {}
+}
+// 唯一判定出口（内部）：这个账号是否已被管理员核实。
+function nvClearedHas(key) {
+  if (!key) return false;
+  var v = nvClearedLocal();
+  return !!(v && v.list && v.list[key]);
+}
+// 唯一判定出口（对外）：这条快照是否仍待核查，返回原因串（'' = 不待核查）。
+// 已核实名单命中即忽略云端 / 本机缓存里的旧 needsVerify 残留。
+function nvPendingOf(snap, key) {
+  var s = snap || {};
+  var raw = String(s.needsVerify || '');
+  if (!raw || s.superseded) return '';
+  if (nvClearedHas(key)) return '';
+  return raw;
+}
+// 学员端本机 profile 里的待核查标记：名单命中就地清掉，避免旧资料残留。
+function nvClearedApplyLocalProfile(key) {
+  if (!nvClearedHas(key)) return false;
+  var p = null;
+  try { p = JSON.parse(localStorage.getItem(key + '_profile') || 'null'); } catch (e) {}
+  if (!p || typeof p !== 'object' || !p.needsVerify) return false;
+  delete p.needsVerify;
+  try { localStorage.setItem(key + '_profile', JSON.stringify(p)); } catch (e) {}
+  try {
+    if (typeof state !== 'undefined' && state && state.currentUser === key && state.profile) delete state.profile.needsVerify;
+  } catch (e) {}
+  return true;
+}
+// 「已核实」永久名单唯一写入口：先读云端合并（防并行管理端互相覆盖），
+// 只加一格、绝不淘汰、绝不整体覆盖；本机缓存同步更新让当前设备立刻生效。
+function adminNvClearedAdd(stuKey) {
+  var key = String(stuKey || '');
+  if (!key) return Promise.resolve(true);
+  var local = nvClearedLocal() || { ver: 0, list: {} };
+  var nextList = {};
+  for (var k in local.list) nextList[k] = local.list[k];
+  nextList[key] = 1;
+  nvClearedSaveLocal({ ver: Date.now(), list: nextList });
+  if (typeof sbMergeAdminState !== 'function' || typeof sbGetChannelJson !== 'function') return Promise.resolve(true);
+  return sbGetChannelJson(ROSTER_CHANNEL).then(function (j) {
+    var cloud = (j && j.success && j.data && j.data.nvCleared && j.data.nvCleared.list) || {};
+    var merged = {};
+    for (var c in cloud) merged[c] = cloud[c];
+    for (var n in nextList) if (!merged[n]) merged[n] = 1;
+    return sbMergeAdminState({ nvCleared: { ver: Date.now(), list: merged } });
+  }).then(function () { return true; }, function () { return false; });
+}
+
 function loadPfFixes() {
   try {
     var s = JSON.parse(localStorage.getItem('cloudPfFixes') || 'null');
@@ -7325,6 +7392,11 @@ function collectSyncSnapshot() {
   var divCn = p.division ? p.division.cn : '', divEn = p.division ? deptEnCanon(p.division.en) : '';
   var deptCn = p.dept ? p.dept.cn : '', deptEn = p.dept ? deptEnCanon(p.dept.en) : '';
   if (aligned) { divCn = aligned.div; divEn = aligned.divEn; deptCn = aligned.dept; deptEn = aligned.deptEn; }
+  // 🔴 2026-12-23 上报源头闸门（治本唯一出口）：已核实永久名单命中的账号，
+  //    即使本机 profile 还残留 needsVerify（pfFix 名单淘汰 / 设备离线没清到），
+  //    也绝不随快照带出，云端就不会被 buildStudentBody 整包写回「待核查」。
+  var nvOut = (p.needsVerify && p.needsVerify.reason) || '';
+  if (nvOut && nvClearedHas(String((typeof state !== 'undefined' && state && state.currentUser) || ''))) nvOut = '';
   return {
     name: profileDisplayName(), emp: empNo,
     cn: (p.cnName || ''), en: (p.enName || ''),
@@ -7344,8 +7416,8 @@ function collectSyncSnapshot() {
     // 放 base64 会把榜单流量放大到不可收拾。
     av: (p.avatar || ''),
     // 注册待核查标记（'reserved' 预留工号 / 'off-roster' 不在名册 / 'new' 新注册）。
-    // 所有新注册都带标记；管理员核实后通过 pfFix 清除。
-    needsVerify: (p.needsVerify && p.needsVerify.reason) || '',
+    // 所有新注册都带标记；管理员核实后通过 pfFix 清除；已核实名单命中则上报源头截断。
+    needsVerify: nvOut,
     ts: Date.now(),
     prog: state.practiceProgress || {},
     wrong: wrongCounts,
@@ -8520,6 +8592,19 @@ function refreshRoster(timeoutMs) {
         }
       } catch (e) {}
     }
+    // 🔴 2026-12-23：「已核实」永久名单同车下发（只增不删，不受 pfFix 25 条上限影响）。
+    //    学员端拿到后，上报源头闸门与本机 profile 清理都以此为准。
+    if (j.data.nvCleared && j.data.nvCleared.list) {
+      try {
+        var curNv = nvClearedLocal();
+        if (!curNv || (j.data.nvCleared.ver || 0) > (curNv.ver || 0)) {
+          nvClearedSaveLocal({ ver: j.data.nvCleared.ver, list: j.data.nvCleared.list });
+          if (typeof state !== 'undefined' && state && state.currentUser) {
+            if (nvClearedApplyLocalProfile(state.currentUser)) changed = true;
+          }
+        }
+      } catch (e) {}
+    }
     return changed;
   }).catch(function () { sbLastRosterFetchOk = false; return false; });
 }
@@ -9470,7 +9555,8 @@ function adminRosterTableData() {
     var s = recs[i].snap || {};
     var prev = byEmp[emp];
     if (!prev || (s.ts || 0) > (prev.ts || 0)) {
-      byEmp[emp] = { key: recs[i].key, cn: String(s.cn || ''), en: String(s.en || ''), ts: s.ts || 0, nv: String(s.needsVerify || ''),
+      // 待核查判定唯一出口 nvPendingOf：已核实永久名单命中即忽略云端/缓存残留。
+      byEmp[emp] = { key: recs[i].key, cn: String(s.cn || ''), en: String(s.en || ''), ts: s.ts || 0, nv: nvPendingOf(s, recs[i].key),
         div: String(s.div || ''), divEn: String(s.divEn || ''), dept: String(s.dept || ''), deptEn: String(s.deptEn || ''), exams: (recs[i].exams || []).length };
     }
   }
@@ -10459,7 +10545,15 @@ function adminFixScheduleRetry() {
 // 更正一致；不一致 = 历史上某次更正没写进云端 → 现在补推（含目录行）。
 function adminFixReconcile() {
   var fl = adminLoadPfFixes();
-  var keys = Object.keys(fl.list || {});
+  var fixes = {};
+  for (var f in (fl.list || {})) fixes[f] = fl.list[f];
+  // 🔴 2026-12-23：已核实永久名单也进对账 —— pfFix 25 条淘汰掉的人，
+  //    云端 needsVerify 被旧设备写回时照样补推清除，不再只认 pfFix 名单。
+  var nv = nvClearedLocal();
+  if (nv && nv.list) {
+    for (var c in nv.list) if (!fixes[c]) fixes[c] = { clearNv: 1, fv: Date.now() };
+  }
+  var keys = Object.keys(fixes);
   if (!keys.length) return Promise.resolve(0);
   if (typeof sbJson !== 'function' || typeof normEmpNo !== 'function') return Promise.resolve(0);
   var path = '/rest/v1/student_snapshots?select=phone,record&phone=in.(' + keys.map(encodeURIComponent).join(',') + ')';
@@ -10472,7 +10566,7 @@ function adminFixReconcile() {
     }
     var n = 0;
     for (var k = 0; k < keys.length; k++) {
-      var key = keys[k], fix = fl.list[key];
+      var key = keys[k], fix = fixes[key];
       if (!fix) continue;
       var rec = byKey[key];
       var s = (rec && rec.snap) || null;
@@ -10503,12 +10597,13 @@ function adminPendingVerifyStudents() {
   var out = [];
   for (var i = 0; i < recs.length; i++) {
     var s = recs[i].snap || {};
-    if (!s.needsVerify || s.superseded) continue;
+    var pv = nvPendingOf(s, recs[i].key);
+    if (!pv || s.superseded) continue;
     out.push({
       key: recs[i].key,
       emp: adminStudentEmp(recs[i]),
       name: ((s.cn || '') + ((s.cn && s.en) ? ' / ' : '') + (s.en || s.name || '')) || recs[i].key,
-      reason: String(s.needsVerify)
+      reason: String(pv)
     });
   }
   return out;
@@ -10526,6 +10621,9 @@ function adminClearNeedsVerify(stuKey) {
   adminSavePfFixes(fixes); // 立刻落本地（对账依据，见 adminSaveStudentEdit 同注）
   adminRenameCacheStudent(stuKey, fix);   // 本地缓存同步清标记
   adminEnqueueFix(stuKey, fix);
+  // 🔴 2026-12-23：同时写「已核实」永久名单（不淘汰），本机缓存立即生效后再重绘。
+  //    pfFix 25 条上限淘汰指令是待核查反复出现的根因，这一步让核实永久有效。
+  adminNvClearedAdd(stuKey);
   render();
   adminFixFlush();
 }
@@ -34698,7 +34796,7 @@ function adminStuStatusHtml(rec, en) {
   var snap = rec.snap || {};
   var tags = [];
   if (adminBanStateOf(rec)) tags.push('<span style="font-size:11px;color:#c0392b;">🚫 ' + (en ? 'disabled' : '已禁用') + '</span>');
-  if (snap.needsVerify) tags.push('<span style="font-size:11px;color:#b8860b;">⏳ ' + (en ? 'to verify' : '待核查') + '</span>');
+  if (nvPendingOf(snap, rec.key)) tags.push('<span style="font-size:11px;color:#b8860b;">⏳ ' + (en ? 'to verify' : '待核查') + '</span>');
   if (!snap.pinSetAt && !adminBanStateOf(rec)) tags.push('<span style="font-size:11px;color:#b8860b;">🔑 ' + (en ? 'no PIN' : '未设 PIN') + '</span>');
   if (!tags.length) tags.push('<span class="st-muted">' + (en ? 'OK' : '正常') + '</span>');
   return tags.join(' ');
