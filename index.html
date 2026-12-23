@@ -6453,7 +6453,6 @@ var I18N = {
   ov_filter_done: {cn:'已核销', en:'Redeemed'},
   ov_filter_all: {cn:'全部', en:'All'},
   ov_award_scope: {cn:'奖项按本届累计', en:'Awards count the whole round'},
-  ov_tip_click: {cn:'条形、姓名、部门均可点击', en:'Bars, names and divisions are clickable'},
   race_vch_dup: {cn:'这张券已于 {t} 核销，不能重复兑奖', en:'This voucher was already redeemed on {t} — do not hand out a second gift'},
   race_vch_bad: {cn:'券码无效。请核对字母与数字后重试', en:'Invalid code. Check the letters and digits and try again'},
   race_vch_not_eligible: {cn:'该工号本届未达标，不能核销', en:'This employee did not meet the threshold this round'},
@@ -31161,7 +31160,7 @@ function ovKpiHtml(en, d) {
     h += '<button type="button" class="ap-kpi ov-kpi" onclick="' + c[4] + '">'
       + '<div class="lb">' + adminIco(c[0]) + escapeHtml(c[1]) + '</div>'
       + '<div class="v">' + escapeHtml(String(c[2])) + '<small>' + escapeHtml(c[3]) + '</small></div>'
-      + '<div class="d">' + (i === 2 || i === 3 ? escapeHtml(t('ov_award_scope')) : escapeHtml(t('ov_tip_click'))) + '</div>'
+      + '<div class="d">' + (i === 2 || i === 3 ? escapeHtml(t('ov_award_scope')) : '') + '</div>'
       + '</button>';
   }
   return h + '</div>';
