@@ -2447,7 +2447,7 @@ function refreshBlacklistPolled(timeoutMs) {
 // 静态站没有服务端推送，老标签页只能靠用户手动强刷。这里借 admin_state 同班车
 // 下发一个 clientRelease：发现与内置版本不一致就自动重载一次（带本地去重，绝不循环）。
 // 发布新版本时：改 APP_RELEASE → 用 __bump_client_release.py 写云端 clientRelease。
-var APP_RELEASE = '20261211a';
+var APP_RELEASE = '20261223a';
 var APP_RELEASE_HANDLED_KEY = 'appReleaseHandled';
 var sbLastRosterFetchOk = false;
 function remoteReleaseCheck(data) {
@@ -21970,7 +21970,17 @@ function vchDeptGroupOf(raw, race, divCn, deptCn) {
   if (g) return g;
   var s = String(deptCn || divCn || '').trim();
   var parts = s.split(/\s*\u00b7\s*/);
-  return (parts.length > 1 ? parts[parts.length - 1] : s).trim();
+  var last = (parts.length > 1 ? parts[parts.length - 1] : s).trim();
+  // 🔴 2026-12-23：兜底也绝不把整块大部门 / 英文伪单位当成部门分组键。
+  //    「餐饮部 / 房务部」只是 snap.div 的大部门中文名，不是 30 单位口径下的排名单位；
+  //    raceDeptBoardRankUnitOf 返回空（名册 / 权威表都没命中）时旧兜底会把它摆进下拉，
+  //    经理按这个分组领奖就会领错人。先按工号查内置权威表，查不到宁可不显示部门。
+  if (typeof raceDeptBlockUnitOf === 'function' && raceDeptBlockUnitOf(last)) {
+    var _e = (typeof raceInlineEmpOf === 'function') ? raceInlineEmpOf(raw) : '';
+    var _iu = (_e && typeof raceInlineUnitOf === 'function') ? raceInlineUnitOf(_e) : '';
+    return _iu || '';
+  }
+  return last;
 }
 function vchDeptKeyOf(r) {
   if (!r) return '';
