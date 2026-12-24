@@ -6531,10 +6531,12 @@ var I18N = {
   race_vch_dept: {cn:'部门筛选', en:'Department'},
   race_vch_dept_all: {cn:'全部部门', en:'All departments'},
   race_vch_dept_scope: {cn:'部门按排行榜分组口径统计', en:'Departments follow the leaderboard grouping'},
-  race_vch_dept_count: {cn:'当前筛选 {n} 人 · 待兑换 {a}', en:'{n} shown · {a} to redeem'},
-  race_vch_sel_all: {cn:'全选待兑换', en:'Select all pending'},
+  race_vch_dept_count: {cn:'当前筛选 {n} 人 · 需发 {a} 张 · 已领 {b} 人', en:'{n} shown · {a} to hand out · {b} redeemed'},
+  race_vch_sel_all: {cn:'一键全选待兑换（{n}人）', en:'Select all pending ({n})'},
+  race_vch_sel_dept: {cn:'一键全选本部门（{n}人）', en:'Select all in this dept ({n})'},
   race_vch_sel_none: {cn:'取消勾选', en:'Clear selection'},
   race_vch_sel_n: {cn:'已勾选 {n} 张', en:'{n} selected'},
+  race_vch_issue_hint: {cn:'本部门需发 {n} 张', en:'{n} vouchers to hand out for this dept'},
   race_vch_batch: {cn:'批量核销', en:'Batch redeem'},
   race_vch_batch_none: {cn:'请先勾选待兑换的券', en:'Select at least one pending voucher first'},
   race_vch_batch_confirm: {cn:'确认一次性核销选中的 {n} 张兑换券？核销后不可重复兑奖。', en:'Redeem {n} selected vouchers at once? Each voucher can only be used once.'},
@@ -22284,15 +22286,22 @@ function vchSelectedCount() {
   for (var k in sel) if (Object.prototype.hasOwnProperty.call(sel, k) && sel[k]) n++;
   return n;
 }
+// 一键全选按钮文案：人数恒取当前筛选（部门 ∩ 状态 ∩ 搜索）待兑换数，与 vchVisibleRows 同源
+function vchSelectAllLabel(todo, hasDept) {
+  return t(hasDept ? 'race_vch_sel_dept' : 'race_vch_sel_all').replace('{n}', String(todo));
+}
 function adminVoucherBatchBarHtml() {
   var n = vchSelectedCount(), busy = !!adminState.vchBatchBusy;
   var vis = vchVisibleRows(), todo = 0;
   for (var i = 0; i < vis.length; i++) if (!vchRowDone(vis[i])) todo++;
+  var hasDept = String(adminState.vchDept || 'all') !== 'all';
   var h = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 2px;">';
   h += '<span id="vchSelCount" style="font-size:11.5px;color:#888;">'
-    + escapeHtml(t('race_vch_sel_n').replace('{n}', String(n))) + '</span>';
-  h += '<button class="action-btn secondary" style="padding:5px 9px;font-size:11.5px;" onclick="adminVoucherSelectAll(true)">'
-    + t('race_vch_sel_all') + '</button>';
+    + escapeHtml(t('race_vch_sel_n').replace('{n}', String(n)))
+    + (hasDept ? ' · ' + escapeHtml(t('race_vch_issue_hint').replace('{n}', String(todo))) : '') + '</span>';
+  h += '<button class="action-btn secondary" style="padding:5px 10px;font-size:11.5px;background:#C7DDF3;border-color:#C7DDF3;color:#000;font-weight:600;"'
+    + ((!todo || busy) ? ' disabled' : '') + ' onclick="adminVoucherSelectAll(true)">'
+    + escapeHtml(vchSelectAllLabel(todo, hasDept)) + '</button>';
   h += '<button class="action-btn secondary" style="padding:5px 9px;font-size:11.5px;" onclick="adminVoucherSelectAll(false)">'
     + t('race_vch_sel_none') + '</button>';
   h += '<button class="action-btn primary" style="padding:5px 11px;font-size:11.5px;"'
@@ -22528,8 +22537,9 @@ function adminVoucherCountHtml() {
 }
 function adminVoucherDeptCountHtml() {
   var vis = vchVisibleRows(), todo = 0;
-  for (var i = 0; i < vis.length; i++) if (!vis[i].rec && !vis[i].pendingSync) todo++;
-  return escapeHtml(t('race_vch_dept_count').replace('{n}', String(vis.length)).replace('{a}', String(todo)));
+  for (var i = 0; i < vis.length; i++) if (!vchRowDone(vis[i])) todo++;
+  return escapeHtml(t('race_vch_dept_count')
+    .replace('{n}', String(vis.length)).replace('{a}', String(todo)).replace('{b}', String(vis.length - todo)));
 }
 function adminVoucherListHtml() {
   var en = state.lang === 'en';
