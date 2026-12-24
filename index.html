@@ -19853,7 +19853,10 @@ function renderRaceBoard() {
       : isDays ? t('race_board_days')
       : isDeptTab ? t('race_board_dept')
       : (tab === 'best' ? t('race_board_best') : t('race_board_all'));
-    if (!isMoverTab && sec) _scope += ' · ' + (raceSecName(sec) || sec);
+    // 2026-12-24 用户定稿：打卡天数榜 / 新人榜是整张特殊榜，sec 只是内部切换键
+    //（RACE_DAYS_KEY / RACE_NEW_KEY），不是真实板块名；右上角只保留榜单名，
+    // 不再追加 " · __days__" 这类内部键。只有真实板块才追加板块名后缀。
+    if (!isMoverTab && sec && !isDays && !isNew) _scope += ' · ' + (raceSecName(sec) || sec);
     html += raceMyRankCardHtml(rows, {
       isDeptTab: isDeptTab, isDays: isDays, isMoverTab: isMoverTab, scope: _scope
     });
