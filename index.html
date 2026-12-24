@@ -10597,9 +10597,16 @@ function adminFixFlush() {
   }
   function finish(allOk) {
     adminFixFlushing = false;
-    q.list = allOk ? {} : remaining;
+    if (allOk) q.list = {};
+    else {
+      // 2026-12-24：对账自愈可能在 flush 进行中清空队列（云端已一致），
+      // 写回前与「当前队列」取交集，别把旧 remaining 写回复活僵尸角标。
+      var cur = adminLoadPendingFixes(), keep = {};
+      for (var k in remaining) if (cur.list && cur.list[k]) keep[k] = remaining[k];
+      q.list = keep;
+    }
     adminSavePendingFixes(q);
-    if (!allOk) adminFixScheduleRetry();
+    if (!allOk && Object.keys(q.list).length) adminFixScheduleRetry();
     return allOk;
   }
   return seq.then(function (lastOk) {
@@ -10658,8 +10665,25 @@ function adminFixReconcile() {
       if (stale) { adminEnqueueFix(key, fix); n++; }
     }
     if (n) adminFixFlush();
+    else adminFixReconcileSelfHeal();
     return n;
   }, function () { return 0; });
+}
+// 2026-12-24 自愈：云端对账确认「全部一致」时，本机 adminPendingFixes 里的条目
+// 就是历史残留 —— flush 末段 publishPfFixes 失败会一直留着，侧边栏角标常驻。
+// 只在「查询成功且 0 stale」这条路径调用；查询失败走 reject 分支，绝不清队列
+// （否则一次网络抖动就会误清真正待同步的修正）。
+function adminFixReconcileSelfHeal() {
+  try {
+    var q = adminLoadPendingFixes();
+    if (!q || !q.list || !Object.keys(q.list).length) return 0;
+    var n = Object.keys(q.list).length;
+    adminSavePendingFixes({ list: {} });
+    // 角标走 adminShellBadgeHtml → adminPendingFixCount，清完要补一次重绘；
+    // 后台触发一律走 renderWhenIdle，绝不打断正在打字的管理员。
+    if (typeof renderWhenIdle === 'function') renderWhenIdle();
+    return n;
+  } catch (e) { return 0; }
 }
 // ===== Stage 10c: 注册待核查（管理员侧）=====================================
 // 2026-12-01：所有新注册账号都带 needsVerify 字段，这里汇总给管理员逐个核实。
