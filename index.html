@@ -5845,7 +5845,8 @@ var adminState = {
   ovBoardTab: 'person',// person / dept
   ovDrawer: null,      // {kind:'people'|'log'|'emp'|'dept', arg}
   vchShow: 'all',      // 核销台清单筛选：all / todo / done
-  vchDept: 'all',      // 核销台部门筛选：'all' 或部门榜分组键（2026-12-14 新增）
+  vchDept: 'all',      // 核销台二级部门筛选：'all' 或部门榜分组键（2026-12-14 新增）
+  vchDeptL1: 'all',    // 核销台一级部门筛选：'all' 或一级部门名（2026-12-25 新增，与 vchDept 联动）
   vchSel: {},          // 核销台多选：{工号: true}，只核销当前可见且未核销的人
   vchBatchBusy: false, // 批量核销进行中（按钮置灰，串行写云端，绝不并发）
   vchBatchMsg: '',     // 批量核销进度 / 结果提示
@@ -6519,6 +6520,10 @@ var I18N = {
   // 部门筛选 + 批量核销（2026-12-14：参与奖改由部门经理统一领回）
   race_vch_dept: {cn:'部门筛选', en:'Department'},
   race_vch_dept_all: {cn:'全部部门', en:'All departments'},
+  race_vch_dept_l1: {cn:'一级部门', en:'Division'},
+  race_vch_dept_l2: {cn:'二级部门', en:'Department'},
+  race_vch_dept_l1_all: {cn:'全部一级部门', en:'All divisions'},
+  race_vch_dept_l2_all: {cn:'全部二级部门', en:'All departments'},
   race_vch_dept_other: {cn:'其他部门', en:'Other departments'},
   race_vch_dept_all_of: {cn:'全部 · {n}', en:'All · {n}'},
   race_vch_dept_scope: {cn:'部门按排行榜分组口径统计', en:'Departments follow the leaderboard grouping'},
@@ -21860,7 +21865,7 @@ function adminVoucherLoad(force) {
   if (!c || !c.id) { adminState.vchState = 'fail'; return; }
   // 换届 = 换名单：旧的勾选和部门选项一律作废，防止把上一届的勾选带进新一届
   if (adminState.vchRid && adminState.vchRid !== c.id) {
-    adminState.vchSel = {}; adminState.vchDept = 'all';
+    adminState.vchSel = {}; adminState.vchDept = 'all'; adminState.vchDeptL1 = 'all';
     adminState.vchBatchBusy = false; adminState.vchBatchMsg = '';
   }
   if (!force && adminState.vchState === 'ready' && adminState.vchRid === c.id && adminState.vchLoadKind === (adminState.vchKind || 'part')) {
@@ -22252,54 +22257,91 @@ function vchDeptLevel1Of(unit) {
   if (/locker|更衣室/i.test(u)) return '人力资源部';
   return '';
 }
-// 一级部门整体筛选项的键前缀（与真实二级单位名不可能冲突）。
-// 选中「全部 · 餐饮部」即 vchDept='__L1|餐饮部'，由 vchVisibleRows 按一级归属展开。
-var VCH_L1_PREFIX = '__L1|';
-function vchL1KeyOf(l1) { return VCH_L1_PREFIX + String(l1 || ''); }
-function vchIsL1Key(dep) { return String(dep || '').indexOf(VCH_L1_PREFIX) === 0; }
-function vchL1NameOf(dep) { return vchIsL1Key(dep) ? String(dep).slice(VCH_L1_PREFIX.length) : ''; }
-// 部门筛选下拉的两级分组：一级部门为 <optgroup>，组首为「全部 · 一级部门」，
-// 其后列二级单位；一级组与组内二级均按当前语言首字母排序（中文按拼音、英文按字母）。
-// 二级选项值仍是原二级单位键；一级整体选项值带 VCH_L1_PREFIX，筛选 / 全选 /
-// 批量 / 导出都经同一 vchVisibleRows 展开，绝不把一级名当成一个二级分组键。
-function vchDeptGroupedOptions() {
-  var opts = vchDeptOptions(), groups = {}, keys = [], other = [];
-  var en = state.lang === 'en', loc = en ? 'en' : 'zh-Hans-CN';
-  function cmp(a, b) { return String(a).localeCompare(String(b), loc); }
-  function labelOf(cn) { return en ? (typeof deptEnOf === 'function' ? deptEnOf(cn) : cn) : cn; }
+// 一级部门选项（由名单二级单位反查一级、去重；中文按拼音、英文按字母首字母排序）。
+// 核销台部门筛选 = 「一级部门下拉 + 二级部门下拉」两级联动（2026-12-25 用户定稿）：
+// 选一级 → 二级只列该一级下的二级；选二级 → 一级自动跳到它的归属。
+function vchDeptL1Options() {
+  var opts = vchDeptOptions(), seen = {}, out = [];
   for (var i = 0; i < opts.length; i++) {
     var l1 = vchDeptLevel1Of(opts[i]);
+    if (l1 && !seen[l1]) { seen[l1] = 1; out.push(l1); }
+  }
+  var en = state.lang === 'en', loc = en ? 'en' : 'zh-Hans-CN';
+  out.sort(function (a, b) {
+    return String(vchDeptL1Label(a)).localeCompare(String(vchDeptL1Label(b)), loc);
+  });
+  return out;
+}
+function vchDeptL1Label(l1) {
+  var en = state.lang === 'en';
+  if (en && typeof deptEnOf === 'function') return deptEnOf(l1) || l1;
+  return l1;
+}
+// 二级部门分组（<optgroup> 一级 + 组内二级）；onlyL1 非空且非 all 时只返回该一级下的二级。
+// 分组与组内二级均按当前语言首字母排序（中文按拼音、英文按字母）。
+function vchDeptGroupedOptions(onlyL1) {
+  var opts = vchDeptOptions(), groups = {}, keys = [], other = [];
+  var en = state.lang === 'en', loc = en ? 'en' : 'zh-Hans-CN';
+  var only = (onlyL1 && onlyL1 !== 'all') ? String(onlyL1) : '';
+  function cmp(a, b) { return String(a).localeCompare(String(b), loc); }
+  for (var i = 0; i < opts.length; i++) {
+    var l1 = vchDeptLevel1Of(opts[i]);
+    if (only && l1 !== only) continue;
     if (!l1) { other.push(opts[i]); continue; }
     if (!groups[l1]) { groups[l1] = []; keys.push(l1); }
     groups[l1].push(opts[i]);
   }
-  keys.sort(function (a, b) { return cmp(labelOf(a), labelOf(b)); });
+  keys.sort(function (a, b) { return cmp(vchDeptL1Label(a), vchDeptL1Label(b)); });
   var out = [];
   for (var k = 0; k < keys.length; k++) {
-    var label = labelOf(keys[k]);
     var items = groups[keys[k]].sort(function (a, b) {
       return cmp(deptDisplayName(a), deptDisplayName(b));
     });
-    out.push({ label: label, allValue: vchL1KeyOf(keys[k]),
-      allLabel: t('race_vch_dept_all_of').replace('{n}', label), items: items });
+    out.push({ label: vchDeptL1Label(keys[k]), items: items });
   }
-  if (other.length) {
+  if (other.length && !only) {
     other.sort(function (a, b) { return cmp(deptDisplayName(a), deptDisplayName(b)); });
-    out.push({ label: t('race_vch_dept_other'), allValue: '', allLabel: '', items: other });
+    out.push({ label: t('race_vch_dept_other'), items: other });
   }
   return out;
 }
+// 二级部门下拉选项：全部二级部门 + 当前一级（或全部）下的分组二级单位。
+function vchDeptL2OptionsHtml() {
+  var cur = String(adminState.vchDept || 'all');
+  var html = '<option value="all"' + (cur === 'all' ? ' selected' : '') + '>'
+    + escapeHtml(t('race_vch_dept_l2_all')) + '</option>';
+  var gs = vchDeptGroupedOptions(String(adminState.vchDeptL1 || 'all'));
+  for (var g = 0; g < gs.length; g++) {
+    html += '<optgroup label="' + escapeHtml(gs[g].label) + '">';
+    for (var i = 0; i < gs[g].items.length; i++) {
+      var k = gs[g].items[i];
+      html += '<option value="' + escapeHtml(k) + '"' + (cur === k ? ' selected' : '') + '>'
+        + escapeHtml(deptDisplayName(k)) + '</option>';
+    }
+    html += '</optgroup>';
+  }
+  return html;
+}
+// 二级下拉「选项集合」签名（不含选中态）：一级 / 语言变了才重建二级下拉。
+function vchDeptL2OptsSig() {
+  var gs = vchDeptGroupedOptions(String(adminState.vchDeptL1 || 'all')), parts = [String(state.lang)];
+  for (var g = 0; g < gs.length; g++) parts.push(gs[g].label + ':' + gs[g].items.join(','));
+  return parts.join(';');
+}
 // 已核销 = 有云端记录或待补写记录，且没有「待撤销」在排队；撤销中的券按待兑换处理
 function vchRowDone(r) { return !!(r && (r.rec || r.pendingSync) && !r.undoWait); }
-// 当前可见 = 搜索词 ∩ 部门 ∩ 待兑换/已核销；批量核销只认这里的人，绝不小心核到筛选外的券
+// 当前可见 = 搜索词 ∩ 一级部门 ∩ 二级部门 ∩ 待兑换/已核销；批量核销只认这里的人，绝不小心核到筛选外的券
 function vchVisibleRows() {
   var list = vchMatchRows(adminState.vchQuery).list;
+  var l1 = String(adminState.vchDeptL1 || 'all');
   var dep = String(adminState.vchDept || 'all');
-  if (dep !== 'all') {
-    var l1 = vchL1NameOf(dep), by = [];
+  if (l1 !== 'all' || dep !== 'all') {
+    var by = [];
     for (var i = 0; i < list.length; i++) {
       var dkey = vchDeptKeyOf(list[i]);
-      if (l1 ? (vchDeptLevel1Of(dkey) === l1) : (dkey === dep)) by.push(list[i]);
+      if (dep !== 'all' && dkey !== dep) continue;
+      if (l1 !== 'all' && vchDeptLevel1Of(dkey) !== l1) continue;
+      by.push(list[i]);
     }
     list = by;
   }
@@ -22315,6 +22357,19 @@ function vchVisibleRows() {
 }
 function adminVoucherSetDept(v) {
   adminState.vchDept = String(v == null ? 'all' : v) || 'all';
+  // 选了具体二级部门 → 一级部门自动跳到它的归属，两个下拉始终一致
+  if (adminState.vchDept !== 'all') {
+    var l1 = vchDeptLevel1Of(adminState.vchDept);
+    if (l1) adminState.vchDeptL1 = l1;
+  }
+  try { adminVoucherPaint(); } catch (e) {}
+}
+function adminVoucherSetDeptL1(v) {
+  var vv = String(v == null ? 'all' : v) || 'all';
+  adminState.vchDeptL1 = vv;
+  // 切换一级后，若当前二级不属于新一级 → 二级回到「全部二级部门」（= 该一级下全部）
+  var cur = String(adminState.vchDept || 'all');
+  if (cur !== 'all' && vv !== 'all' && vchDeptLevel1Of(cur) !== vv) adminState.vchDept = 'all';
   try { adminVoucherPaint(); } catch (e) {}
 }
 function adminVoucherToggleSel(emp, on) {
@@ -22347,7 +22402,7 @@ function adminVoucherBatchBarHtml() {
   var n = vchSelectedCount(), busy = !!adminState.vchBatchBusy;
   var vis = vchVisibleRows(), todo = 0;
   for (var i = 0; i < vis.length; i++) if (!vchRowDone(vis[i])) todo++;
-  var hasDept = String(adminState.vchDept || 'all') !== 'all';
+  var hasDept = String(adminState.vchDept || 'all') !== 'all' || String(adminState.vchDeptL1 || 'all') !== 'all';
   var h = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 2px;">';
   h += '<span id="vchSelCount" style="font-size:11.5px;color:#888;">'
     + escapeHtml(t('race_vch_sel_n').replace('{n}', String(n)))
@@ -22380,11 +22435,13 @@ function adminVoucherExport() {
   var c = raceConfOf() || {};
   var title = raceTitleOf(c, en);
   var kind = (adminState.vchKind === 'rank') ? t('race_vch_rank_sec') : t('race_vch_part_sec');
+  var depL1 = String(adminState.vchDeptL1 || 'all');
   var dep = String(adminState.vchDept || 'all');
-  var depName = vchL1NameOf(dep) || dep;
-  var depShown = (typeof deptDisplayName === 'function' ? deptDisplayName(depName) : depName);
-  var depLabel = (dep === 'all') ? t('race_vch_dept_all')
-    : (vchIsL1Key(dep) ? t('race_vch_dept_all_of').replace('{n}', depShown) : depShown);
+  var l1Shown = (depL1 !== 'all' && typeof deptDisplayName === 'function') ? deptDisplayName(depL1) : depL1;
+  var depShown = (dep !== 'all' && typeof deptDisplayName === 'function') ? deptDisplayName(dep) : dep;
+  // 抬头写明范围：选了二级写二级；只选一级写「全部 · 一级部门」；都没选写全部部门
+  var depLabel = (dep !== 'all') ? depShown
+    : (depL1 !== 'all' ? t('race_vch_dept_all_of').replace('{n}', l1Shown) : t('race_vch_dept_all'));
   // 抬头：写明届次 / 奖项 / 部门筛选，经理拿到就知道这张名单的范围
   line([Q(t('race_vch_export')) + ' - ' + Q(title)]);
   line([Q(en ? 'Award' : '奖项'), Q(kind), Q(t('race_vch_dept')), Q(depLabel)]);
@@ -22408,8 +22465,9 @@ function adminVoucherExport() {
   var stamp = new Date();
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   var fn = (en ? 'Vouchers' : '核销名单') + '_' + title.replace(/[\\/:*?"<>|]/g, '')
-    + '_' + (dep === 'all' ? (en ? 'all' : '全部部门')
-      : (vchIsL1Key(dep) ? (en ? 'All-' : '全部·') + depShown.replace(/[\\/:*?"<>|]/g, '') : dep))
+    + '_' + (dep !== 'all' ? depShown
+      : (depL1 !== 'all' ? (en ? 'All-' : '全部·') + l1Shown.replace(/[\\/:*?"<>|]/g, '')
+      : (en ? 'all' : '全部部门')))
     + '_' + stamp.getFullYear() + p2(stamp.getMonth() + 1) + p2(stamp.getDate()) + '.csv';
   raceCsvDownload(lines.join('\r\n') + '\r\n', fn);
   adminToast((en ? 'Exported ' : '已导出 ') + rows.length + (en ? ' rows' : ' 人'), true);
@@ -22677,6 +22735,16 @@ function adminVoucherPaint() {
     if (b) b.innerHTML = adminVoucherBatchBarHtml();
     var dc = document.getElementById('vchDeptCount');
     if (dc) dc.innerHTML = adminVoucherDeptCountHtml();
+    // 一级部门变化时同步二级部门下拉的 options（选项集合未变就不重建，避免打断正在选的人）
+    var ds = document.getElementById('vchDeptSel');
+    if (ds) {
+      var dSig = vchDeptL2OptsSig();
+      if (ds.__vOptSig !== dSig) {
+        ds.innerHTML = vchDeptL2OptionsHtml();
+        ds.__vOptSig = dSig;
+      }
+      try { ds.value = String(adminState.vchDept || 'all'); } catch (e4) {}
+    }
     l.innerHTML = adminVoucherListHtml();
   });
 }
@@ -22929,7 +22997,7 @@ function adminVoucherSwitchKind(kind) {
   adminState.vchState = ''; adminState.vchRows = []; adminState.vchCode = ''; adminState.vchLast = '';
   adminState.vchMsg = ''; adminState.vchQuery = '';
   // 切换奖项类型 = 换了一份名单：部门选项与勾选都作废，避免把参与奖的勾选带到个人奖
-  adminState.vchDept = 'all'; adminState.vchSel = {};
+  adminState.vchDept = 'all'; adminState.vchDeptL1 = 'all'; adminState.vchSel = {};
   adminState.vchBatchBusy = false; adminState.vchBatchMsg = '';
   adminVoucherLoad(true);
 }
@@ -23005,29 +23073,26 @@ function renderAdminVouchers() {
     + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"'
     + ' oninput="adminVoucherSearchInput(this.value)"'
     + ' style="width:100%;padding:8px 10px;border:1px solid #d8dee4;border-radius:8px;font-size:13px;margin-bottom:8px;">';
-  // 部门筛选 + 批量核销（2026-12-14）：下拉元素本身不参与局部重绘，避免打断操作员
+  // 部门筛选：一级部门下拉 + 二级部门下拉，两级联动（2026-12-25 用户定稿）
+  // 下拉元素本身不参与局部重绘，避免打断操作员；切一级时只重写二级的 options（签名守卫）。
+  var vchL1Cur = String(adminState.vchDeptL1 || 'all');
   html += '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">';
-  html += '<label for="vchDeptSel" style="font-size:11.5px;color:#888;">' + t('race_vch_dept') + '</label>';
-  html += '<select id="vchDeptSel" onchange="adminVoucherSetDept(this.value)" style="padding:6px 8px;'
-    + 'border:1px solid #d8dee4;border-radius:8px;font-size:12px;max-width:230px;">';
-  html += '<option value="all"' + (adminState.vchDept === 'all' ? ' selected' : '') + '>'
-    + t('race_vch_dept_all') + '</option>';
-  var vdGroups = vchDeptGroupedOptions();
-  for (var vgi = 0; vgi < vdGroups.length; vgi++) {
-    var vg = vdGroups[vgi];
-    html += '<optgroup label="' + escapeHtml(vg.label) + '">';
-    if (vg.allValue) {
-      html += '<option value="' + escapeHtml(vg.allValue) + '"'
-        + (adminState.vchDept === vg.allValue ? ' selected' : '') + '>'
-        + escapeHtml(vg.allLabel) + '</option>';
-    }
-    for (var vdi = 0; vdi < vg.items.length; vdi++) {
-      var vdk = vg.items[vdi];
-      html += '<option value="' + escapeHtml(vdk) + '"' + (adminState.vchDept === vdk ? ' selected' : '') + '>'
-        + escapeHtml(deptDisplayName(vdk)) + '</option>';
-    }
-    html += '</optgroup>';
+  html += '<label for="vchDeptL1Sel" style="font-size:11.5px;color:#888;">' + t('race_vch_dept_l1') + '</label>';
+  html += '<select id="vchDeptL1Sel" onchange="adminVoucherSetDeptL1(this.value)" style="padding:6px 8px;'
+    + 'border:1px solid #d8dee4;border-radius:8px;font-size:12px;max-width:170px;">';
+  html += '<option value="all"' + (vchL1Cur === 'all' ? ' selected' : '') + '>'
+    + escapeHtml(t('race_vch_dept_l1_all')) + '</option>';
+  var vdL1s = vchDeptL1Options();
+  for (var vli = 0; vli < vdL1s.length; vli++) {
+    var vlk = vdL1s[vli];
+    html += '<option value="' + escapeHtml(vlk) + '"' + (vchL1Cur === vlk ? ' selected' : '') + '>'
+      + escapeHtml(vchDeptL1Label(vlk)) + '</option>';
   }
+  html += '</select>';
+  html += '<label for="vchDeptSel" style="font-size:11.5px;color:#888;">' + t('race_vch_dept_l2') + '</label>';
+  html += '<select id="vchDeptSel" onchange="adminVoucherSetDept(this.value)" style="padding:6px 8px;'
+    + 'border:1px solid #d8dee4;border-radius:8px;font-size:12px;max-width:190px;">';
+  html += vchDeptL2OptionsHtml();
   html += '</select>';
   html += '<span id="vchDeptCount" style="font-size:11px;color:#888;">' + adminVoucherDeptCountHtml() + '</span>';
   html += '</div>';
