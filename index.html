@@ -6520,6 +6520,7 @@ var I18N = {
   race_vch_dept: {cn:'部门筛选', en:'Department'},
   race_vch_dept_all: {cn:'全部部门', en:'All departments'},
   race_vch_dept_other: {cn:'其他部门', en:'Other departments'},
+  race_vch_dept_all_of: {cn:'全部 · {n}', en:'All · {n}'},
   race_vch_dept_scope: {cn:'部门按排行榜分组口径统计', en:'Departments follow the leaderboard grouping'},
   race_vch_dept_count: {cn:'当前筛选 {n} 人 · 需发 {a} 张 · 已领 {b} 人', en:'{n} shown · {a} to hand out · {b} redeemed'},
   race_vch_sel_all: {cn:'一键全选待兑换（{n}人）', en:'Select all pending ({n})'},
@@ -22251,9 +22252,16 @@ function vchDeptLevel1Of(unit) {
   if (/locker|更衣室/i.test(u)) return '人力资源部';
   return '';
 }
-// 部门筛选下拉的两级分组：一级部门为 <optgroup>，二级单位为 <option>；
-// 一级组与组内二级均按当前语言首字母排序（中文按拼音、英文按字母）。
-// 只改变下拉展示层级，选项值仍是原二级单位键，筛选 / 全选 / 批量 / 导出口径完全不变。
+// 一级部门整体筛选项的键前缀（与真实二级单位名不可能冲突）。
+// 选中「全部 · 餐饮部」即 vchDept='__L1|餐饮部'，由 vchVisibleRows 按一级归属展开。
+var VCH_L1_PREFIX = '__L1|';
+function vchL1KeyOf(l1) { return VCH_L1_PREFIX + String(l1 || ''); }
+function vchIsL1Key(dep) { return String(dep || '').indexOf(VCH_L1_PREFIX) === 0; }
+function vchL1NameOf(dep) { return vchIsL1Key(dep) ? String(dep).slice(VCH_L1_PREFIX.length) : ''; }
+// 部门筛选下拉的两级分组：一级部门为 <optgroup>，组首为「全部 · 一级部门」，
+// 其后列二级单位；一级组与组内二级均按当前语言首字母排序（中文按拼音、英文按字母）。
+// 二级选项值仍是原二级单位键；一级整体选项值带 VCH_L1_PREFIX，筛选 / 全选 /
+// 批量 / 导出都经同一 vchVisibleRows 展开，绝不把一级名当成一个二级分组键。
 function vchDeptGroupedOptions() {
   var opts = vchDeptOptions(), groups = {}, keys = [], other = [];
   var en = state.lang === 'en', loc = en ? 'en' : 'zh-Hans-CN';
@@ -22268,14 +22276,16 @@ function vchDeptGroupedOptions() {
   keys.sort(function (a, b) { return cmp(labelOf(a), labelOf(b)); });
   var out = [];
   for (var k = 0; k < keys.length; k++) {
+    var label = labelOf(keys[k]);
     var items = groups[keys[k]].sort(function (a, b) {
       return cmp(deptDisplayName(a), deptDisplayName(b));
     });
-    out.push({ label: labelOf(keys[k]), items: items });
+    out.push({ label: label, allValue: vchL1KeyOf(keys[k]),
+      allLabel: t('race_vch_dept_all_of').replace('{n}', label), items: items });
   }
   if (other.length) {
     other.sort(function (a, b) { return cmp(deptDisplayName(a), deptDisplayName(b)); });
-    out.push({ label: t('race_vch_dept_other'), items: other });
+    out.push({ label: t('race_vch_dept_other'), allValue: '', allLabel: '', items: other });
   }
   return out;
 }
@@ -22286,8 +22296,11 @@ function vchVisibleRows() {
   var list = vchMatchRows(adminState.vchQuery).list;
   var dep = String(adminState.vchDept || 'all');
   if (dep !== 'all') {
-    var by = [];
-    for (var i = 0; i < list.length; i++) if (vchDeptKeyOf(list[i]) === dep) by.push(list[i]);
+    var l1 = vchL1NameOf(dep), by = [];
+    for (var i = 0; i < list.length; i++) {
+      var dkey = vchDeptKeyOf(list[i]);
+      if (l1 ? (vchDeptLevel1Of(dkey) === l1) : (dkey === dep)) by.push(list[i]);
+    }
     list = by;
   }
   var vshow = adminState.vchShow || 'all';
@@ -22368,8 +22381,10 @@ function adminVoucherExport() {
   var title = raceTitleOf(c, en);
   var kind = (adminState.vchKind === 'rank') ? t('race_vch_rank_sec') : t('race_vch_part_sec');
   var dep = String(adminState.vchDept || 'all');
+  var depName = vchL1NameOf(dep) || dep;
+  var depShown = (typeof deptDisplayName === 'function' ? deptDisplayName(depName) : depName);
   var depLabel = (dep === 'all') ? t('race_vch_dept_all')
-    : (typeof deptDisplayName === 'function' ? deptDisplayName(dep) : dep);
+    : (vchIsL1Key(dep) ? t('race_vch_dept_all_of').replace('{n}', depShown) : depShown);
   // 抬头：写明届次 / 奖项 / 部门筛选，经理拿到就知道这张名单的范围
   line([Q(t('race_vch_export')) + ' - ' + Q(title)]);
   line([Q(en ? 'Award' : '奖项'), Q(kind), Q(t('race_vch_dept')), Q(depLabel)]);
@@ -22393,7 +22408,8 @@ function adminVoucherExport() {
   var stamp = new Date();
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   var fn = (en ? 'Vouchers' : '核销名单') + '_' + title.replace(/[\\/:*?"<>|]/g, '')
-    + '_' + (dep === 'all' ? (en ? 'all' : '全部部门') : dep)
+    + '_' + (dep === 'all' ? (en ? 'all' : '全部部门')
+      : (vchIsL1Key(dep) ? (en ? 'All-' : '全部·') + depShown.replace(/[\\/:*?"<>|]/g, '') : dep))
     + '_' + stamp.getFullYear() + p2(stamp.getMonth() + 1) + p2(stamp.getDate()) + '.csv';
   raceCsvDownload(lines.join('\r\n') + '\r\n', fn);
   adminToast((en ? 'Exported ' : '已导出 ') + rows.length + (en ? ' rows' : ' 人'), true);
@@ -23000,6 +23016,11 @@ function renderAdminVouchers() {
   for (var vgi = 0; vgi < vdGroups.length; vgi++) {
     var vg = vdGroups[vgi];
     html += '<optgroup label="' + escapeHtml(vg.label) + '">';
+    if (vg.allValue) {
+      html += '<option value="' + escapeHtml(vg.allValue) + '"'
+        + (adminState.vchDept === vg.allValue ? ' selected' : '') + '>'
+        + escapeHtml(vg.allLabel) + '</option>';
+    }
     for (var vdi = 0; vdi < vg.items.length; vdi++) {
       var vdk = vg.items[vdi];
       html += '<option value="' + escapeHtml(vdk) + '"' + (adminState.vchDept === vdk ? ' selected' : '') + '>'
