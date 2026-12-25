@@ -6519,6 +6519,7 @@ var I18N = {
   // 部门筛选 + 批量核销（2026-12-14：参与奖改由部门经理统一领回）
   race_vch_dept: {cn:'部门筛选', en:'Department'},
   race_vch_dept_all: {cn:'全部部门', en:'All departments'},
+  race_vch_dept_other: {cn:'其他部门', en:'Other departments'},
   race_vch_dept_scope: {cn:'部门按排行榜分组口径统计', en:'Departments follow the leaderboard grouping'},
   race_vch_dept_count: {cn:'当前筛选 {n} 人 · 需发 {a} 张 · 已领 {b} 人', en:'{n} shown · {a} to hand out · {b} redeemed'},
   race_vch_sel_all: {cn:'一键全选待兑换（{n}人）', en:'Select all pending ({n})'},
@@ -22221,6 +22222,63 @@ function vchDeptOptions() {
   out.sort(function (a, b) { return String(a).localeCompare(String(b), 'zh-Hans-CN'); });
   return out;
 }
+// 二级单位 → 一级部门（唯一出口，按部门目录 DEPARTMENTS / deptDirNow 反查）。
+// 工程部 / 财务部本身既是一级也是培训师计分全集单位，归到自己名下；
+// 更衣室Locker 不在目录二级里，按名册 HR 归属「人力资源部」；
+// 查不到返回 ''，由 vchDeptGroupedOptions 收进「其他部门」，绝不臆造分组。
+function vchDeptLevel1Of(unit) {
+  var u = String(unit || '').trim();
+  if (!u) return '';
+  var dir = (typeof deptDirNow === 'function' ? deptDirNow() : DEPARTMENTS) || [];
+  function same(a, b) {
+    var x = String(a == null ? '' : a).trim(), y = String(b == null ? '' : b).trim();
+    if (!x || !y) return false;
+    if (x === y) return true;
+    if (typeof deptEnNorm === 'function') {
+      var xn = deptEnNorm(x), yn = deptEnNorm(y);
+      return !!xn && xn === yn;
+    }
+    return false;
+  }
+  for (var i = 0; i < dir.length; i++) {
+    var d = dir[i] || {}, cn = String(d.cn || '').trim();
+    if (same(u, cn) || same(u, d.en)) return cn;
+    var subs = d.subs || [];
+    for (var j = 0; j < subs.length; j++) {
+      if (same(u, subs[j].cn) || same(u, subs[j].en)) return cn;
+    }
+  }
+  if (/locker|更衣室/i.test(u)) return '人力资源部';
+  return '';
+}
+// 部门筛选下拉的两级分组：一级部门为 <optgroup>，二级单位为 <option>；
+// 一级组与组内二级均按当前语言首字母排序（中文按拼音、英文按字母）。
+// 只改变下拉展示层级，选项值仍是原二级单位键，筛选 / 全选 / 批量 / 导出口径完全不变。
+function vchDeptGroupedOptions() {
+  var opts = vchDeptOptions(), groups = {}, keys = [], other = [];
+  var en = state.lang === 'en', loc = en ? 'en' : 'zh-Hans-CN';
+  function cmp(a, b) { return String(a).localeCompare(String(b), loc); }
+  function labelOf(cn) { return en ? (typeof deptEnOf === 'function' ? deptEnOf(cn) : cn) : cn; }
+  for (var i = 0; i < opts.length; i++) {
+    var l1 = vchDeptLevel1Of(opts[i]);
+    if (!l1) { other.push(opts[i]); continue; }
+    if (!groups[l1]) { groups[l1] = []; keys.push(l1); }
+    groups[l1].push(opts[i]);
+  }
+  keys.sort(function (a, b) { return cmp(labelOf(a), labelOf(b)); });
+  var out = [];
+  for (var k = 0; k < keys.length; k++) {
+    var items = groups[keys[k]].sort(function (a, b) {
+      return cmp(deptDisplayName(a), deptDisplayName(b));
+    });
+    out.push({ label: labelOf(keys[k]), items: items });
+  }
+  if (other.length) {
+    other.sort(function (a, b) { return cmp(deptDisplayName(a), deptDisplayName(b)); });
+    out.push({ label: t('race_vch_dept_other'), items: other });
+  }
+  return out;
+}
 // 已核销 = 有云端记录或待补写记录，且没有「待撤销」在排队；撤销中的券按待兑换处理
 function vchRowDone(r) { return !!(r && (r.rec || r.pendingSync) && !r.undoWait); }
 // 当前可见 = 搜索词 ∩ 部门 ∩ 待兑换/已核销；批量核销只认这里的人，绝不小心核到筛选外的券
@@ -22935,14 +22993,19 @@ function renderAdminVouchers() {
   html += '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">';
   html += '<label for="vchDeptSel" style="font-size:11.5px;color:#888;">' + t('race_vch_dept') + '</label>';
   html += '<select id="vchDeptSel" onchange="adminVoucherSetDept(this.value)" style="padding:6px 8px;'
-    + 'border:1px solid #d8dee4;border-radius:8px;font-size:12px;max-width:190px;">';
+    + 'border:1px solid #d8dee4;border-radius:8px;font-size:12px;max-width:230px;">';
   html += '<option value="all"' + (adminState.vchDept === 'all' ? ' selected' : '') + '>'
     + t('race_vch_dept_all') + '</option>';
-  var vdOpts = vchDeptOptions();
-  for (var vdi = 0; vdi < vdOpts.length; vdi++) {
-    var vdk = vdOpts[vdi];
-    html += '<option value="' + escapeHtml(vdk) + '"' + (adminState.vchDept === vdk ? ' selected' : '') + '>'
-      + escapeHtml(deptDisplayName(vdk)) + '</option>';
+  var vdGroups = vchDeptGroupedOptions();
+  for (var vgi = 0; vgi < vdGroups.length; vgi++) {
+    var vg = vdGroups[vgi];
+    html += '<optgroup label="' + escapeHtml(vg.label) + '">';
+    for (var vdi = 0; vdi < vg.items.length; vdi++) {
+      var vdk = vg.items[vdi];
+      html += '<option value="' + escapeHtml(vdk) + '"' + (adminState.vchDept === vdk ? ' selected' : '') + '>'
+        + escapeHtml(deptDisplayName(vdk)) + '</option>';
+    }
+    html += '</optgroup>';
   }
   html += '</select>';
   html += '<span id="vchDeptCount" style="font-size:11px;color:#888;">' + adminVoucherDeptCountHtml() + '</span>';
