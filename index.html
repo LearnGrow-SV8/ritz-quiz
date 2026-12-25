@@ -110,9 +110,6 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .chip.active { background:var(--primary); color:#fff; border-color:var(--primary); }
 .chip:active { transform:scale(0.95); }
 /* 题库页小切换与薄弱板块条（2026-12-11）：只复用现有边框/文字变量，不引入新颜色 */
-.order-switch { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 4px; }
-.order-switch .order-label { font-size:12px; color:var(--text-light); }
-.order-switch .chip { font-size:12px; padding:4px 12px; }
 .menu-btn .last-exam { font-size:11px; color:var(--text-light); margin-top:8px; padding-top:6px; border-top:1px dashed var(--border); }
 
 .q-card { background:var(--card-bg); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
@@ -5673,9 +5670,6 @@ const state = {
   currentSection: 'all',
   // 产品知识题库选题方式：section 按部门 | race 按答题题库（2026-12-09）
   bankPickBy: 'section',
-  // 练习顺序（2026-12-11）：sequence 顺序练习（记进度）/ random 随机练习（不写顺序进度）
-  practiceOrder: 'sequence',
-  currentPracticeOrder: 'sequence', // 本轮答题页实际采用的顺序，提交进度时判断
   currentRaceSec: 'all',   // 按答题题库时选中的赛事板块 key
   bankMockCounts: {},      // 按答题题库模拟题数记忆：每个赛事板块单独记（2026-12-09）
   currentPaper: 'all', // 'all' | 'kitchen' — selected exam paper version for day21/tsos
@@ -6108,11 +6102,6 @@ var I18N = {
   stat_wrong: {cn:'错题数', en:'Wrong'},
   section_filter: {cn:'按部门选择题库', en:'Select by Department'},
   bank_pick_by: {cn:'选择题库方式', en:'Select bank by'},
-  practice_order_label: {cn:'练习顺序', en:'Practice order'},
-  practice_order_seq: {cn:'顺序', en:'Sequential'},
-  practice_order_rand: {cn:'随机', en:'Random'},
-  practice_random_note: {cn:'不记顺序进度', en:'No sequence progress'},
-  menu_practice_random: {cn:'随机练习', en:'Random practice'},
   bank_pick_dept: {cn:'按部门', en:'By Department'},
   bank_pick_race: {cn:'按答题题库', en:'By Speed Quiz Bank'},
   mock_count_title: {cn:'模拟考试题数', en:'Mock exam questions'},
@@ -12305,13 +12294,6 @@ function bankPracticeProgressOf(bank, total) {
   var done = Math.max(0, Number(state.practiceProgress[sk]) || 0);
   if (t0 && done > t0) done = t0;
   return { sk: sk, done: done, total: t0, complete: !!(t0 > 0 && done >= t0) };
-}
-// ===== 题库页三个小改动（2026-12-11）=====
-// 顺序 / 随机练习切换：随机只洗本轮题序，不写顺序练习进度，避免把 X/Y 跳乱。
-function setPracticeOrder(mode) {
-  if (mode !== 'sequence' && mode !== 'random') return;
-  state.practiceOrder = mode;
-  render();
 }
 // 模拟考试卡「上次成绩」：优先匹配当前选题口径；旧记录只在本板块口径为 manual 时兜底。
 function lastMockScoreOf(bank) {
@@ -25131,10 +25113,6 @@ function renderBank(bank) {
     html += '<div class="chip '+(!bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'section\')">🏨 '+t('bank_pick_dept')+'</div>';
     html += '<div class="chip '+(bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'race\')">⏱ '+t('bank_pick_race')+'</div>';
     html += '</div>';
-    html += '<div class="order-switch"><span class="order-label">'+escapeHtml(t('practice_order_label'))+'</span>';
-    html += '<div class="chip '+(state.practiceOrder==='sequence'?'active':'')+'" onclick="setPracticeOrder(\'sequence\')">'+escapeHtml(t('practice_order_seq'))+'</div>';
-    html += '<div class="chip '+(state.practiceOrder==='random'?'active':'')+'" onclick="setPracticeOrder(\'random\')">'+escapeHtml(t('practice_order_rand'))+'</div>';
-    html += '</div>';
     if (bankPickIsRace(bank)) {
       // 按答题题库：赛事同一套板块（含全题库），题数含填空（备赛练习口径）
       var rcur = state.currentRaceSec || 'all';
@@ -25207,11 +25185,8 @@ function renderBank(bank) {
         .replace('{a}', String(lastExam.score || 0)))+'</div>'
     : '';
   html += '<div class="menu-grid" id="bankMenuGrid" style="'+(kwVal?'display:none':'')+'">';
-  var practiceLabel = state.practiceOrder === 'random' ? t('menu_practice_random') : t('menu_practice');
-  var practiceCount = state.practiceOrder === 'random'
-    ? t('practice_random_note')
-    : t('practice_done')+' '+pg.done+'/'+pg.total+(pg.complete?' · ✓'+t('practice_round_done'):'');
-  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+practiceLabel+'</div><div class="count">'+practiceCount+'</div></button>';
+  var practiceCount = t('practice_done')+' '+pg.done+'/'+pg.total+(pg.complete?' · ✓'+t('practice_round_done'):'');
+  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+practiceCount+'</div></button>';
   if (bankPickIsRace(bank)) {
     // 按答题题库：题数直接写在卡片上，− / + 就近调整，点卡片本体即开考（2026-12-09）
     var mockN = bankMockCountOf(bank);
@@ -28537,27 +28512,21 @@ function startPractice(bank) {
   state.currentMode = 'practice';
   state.paperSession = null;
   state.recGuards = {};
-  // 2026-12-11：本轮顺序只在这里定死，提交进度时按它决定写不写 X/Y。
-  state.currentPracticeOrder = state.practiceOrder === 'random' ? 'random' : 'sequence';
-  var isRandom = state.currentPracticeOrder === 'random';
   var rawQuestions = bankPracticeQuestions(bank);
   if (rawQuestions.length === 0) { alert(t('no_questions')); return; }
 
   var sk = bankPracticeSkey(bank);
-  var progress = isRandom ? 0 : (state.practiceProgress[sk] || 0);
+  var progress = state.practiceProgress[sk] || 0;
   // 2026-12-09：所有筛选项（含按部门选具体部门）都记进度、续练、满一轮归零。
-  // 随机模式不碰顺序进度，也不做「到期题前置」——本轮就是整池洗牌。
-  if (!isRandom && progress >= rawQuestions.length) {
+  if (progress >= rawQuestions.length) {
     state.practiceProgress[sk] = 0;
     progress = 0;
     saveState();
   }
-  if (isRandom) rawQuestions = shuffleArray(rawQuestions.slice());
-  else if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
+  if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
 
   state.questions = prepareQuestions(rawQuestions);
-  state.currentIndex = (!isRandom && progress > 0)
-    ? Math.min(progress, state.questions.length - 1) : 0;
+  state.currentIndex = progress > 0 ? Math.min(progress, state.questions.length - 1) : 0;
   state.selectedAnswers = {};
   state.showAnswer = false;
   navigate('question');
@@ -28923,8 +28892,7 @@ function submitAnswer() {
   else if (state.currentMode === 'practice') studyBump('practice');
   
   // 2026-12-09：所有筛选口径的顺序练习都记进度（含按部门选具体部门）
-  // 2026-12-11：随机练习不写 X/Y，否则洗牌后的下标会把顺序进度跳乱。
-  if (state.currentMode === 'practice' && state.currentPracticeOrder !== 'random') {
+  if (state.currentMode === 'practice') {
     var sk = bankPracticeSkey();
     state.practiceProgress[sk] = Math.max(
       state.practiceProgress[sk] || 0,
