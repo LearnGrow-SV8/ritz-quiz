@@ -3832,7 +3832,7 @@ function appliedPfFixes() {
   } catch (e) { return {}; }
 }
 // Every per-account record living under "<accountKey><suffix>" in localStorage.
-var ACCOUNT_DATA_SUFFIXES = ['', '_profile', '_wrongAnswers', '_collectedQuestions', '_practiceProgress', '_syncEvents', '_formalAttempts'];
+var ACCOUNT_DATA_SUFFIXES = ['', '_profile', '_wrongAnswers', '_collectedQuestions', '_practiceProgress', '_practiceSkips', '_syncEvents', '_formalAttempts'];
 function accountHasLocalData(key) {
   if (!key) return false;
   for (var i = 0; i < ACCOUNT_DATA_SUFFIXES.length; i++) {
@@ -5249,7 +5249,7 @@ function findUserKeyByLogin(name, empId) {
   // accounts that never completed their profile).
   function hasAnyDataFor(baseKey) {
     if (!baseKey) return false;
-    var suffixes = ['', '_profile', '_wrongAnswers', '_collectedQuestions', '_practiceProgress'];
+    var suffixes = ['', '_profile', '_wrongAnswers', '_collectedQuestions', '_practiceProgress', '_practiceSkips'];
     for (var i = 0; i < suffixes.length; i++) {
       try {
         if (localStorage.getItem(baseKey + suffixes[i]) != null) return true;
@@ -5593,6 +5593,8 @@ function loadUserData() {
   state.collectedQuestions = Array.isArray(rCQ.v) ? rCQ.v : [];
   var rPP = lsJsonSafe(uk + 'practiceProgress', {});
   state.practiceProgress = (rPP.v && typeof rPP.v === 'object' && !Array.isArray(rPP.v)) ? rPP.v : {};
+  var rPS = lsJsonSafe(uk + 'practiceSkips', {});
+  state.practiceSkips = (rPS.v && typeof rPS.v === 'object' && !Array.isArray(rPS.v)) ? rPS.v : {};
   var rBM = lsJsonSafe(uk + 'bankMockCounts', {});
   state.bankMockCounts = (rBM.v && typeof rBM.v === 'object' && !Array.isArray(rBM.v)) ? rBM.v : {};
   var rMd = lsJsonSafe(uk + 'mastered', {});
@@ -5611,6 +5613,7 @@ function loadUserData() {
     state.wrongAnswers = state.wrongAnswers || {};
     state.collectedQuestions = state.collectedQuestions || [];
     state.practiceProgress = state.practiceProgress || {};
+    state.practiceSkips = (state.practiceSkips && typeof state.practiceSkips === 'object') ? state.practiceSkips : {};
     state.bankMockCounts = (state.bankMockCounts && typeof state.bankMockCounts === 'object') ? state.bankMockCounts : {};
     state.reviewLog = Array.isArray(state.reviewLog) ? state.reviewLog : [];
     try { console.warn('[local] loadUserData 异常：' + (eLoad && eLoad.message)); } catch (e5) {}
@@ -5767,6 +5770,12 @@ const state = {
   paperSource: 'all', // 自主组卷选中的分类（默认"全部错题"，最好懂）
   paperCount: 10,     // 自主组卷题量档位
   practiceProgress: {},
+  // 顺序刷题「跳过本题」（2026-12-29）：本轮跳过集合按板块桶存本机、轮次结束清零；
+  // 累计跳过次数另存本机 qzSkipStatsV1，只供管理端只读视图查看，绝不上云。
+  practiceSkips: {},     // { [roundKey]: { [qid]: 1 } } 本轮已跳过的题，满一轮/重开清零
+  practiceNoFill: localStorage.getItem('qzPracticeNoFill') === '1', // 题库页「暂不练默写题」开关：只影响顺序练习取题与进度桶
+  skipNotice: '',        // 跳过后的轻提示，渲染一次即清
+  skipStats: null,       // 本机累计按题跳过次数 { [bankKey]: { [qid]: n } }
   requireProfile: false, // true after login when profile is incomplete; forces profile page
   pendingProfile: false, // true after the access code is verified; the identity was already resolved by the login flow
   pendingQuickKey: '',   // quick-login target awaiting the access code (incomplete-profile account)
@@ -6172,6 +6181,14 @@ var I18N = {
   practice_done: {cn:'已练', en:'Done'},
   practice_round_done: {cn:'已完成一轮', en:'Round done'},
   practice_next_round: {cn:'下一轮从 0/{n} 开始', en:'Next round starts at 0/{n}'},
+  btn_skip: {cn:'跳过本题', en:'Skip'},
+  btn_skip_used: {cn:'本题已跳过', en:'Already skipped'},
+  btn_skip_out: {cn:'跳过已满', en:'No skips left'},
+  btn_skip_last: {cn:'末题请作答', en:'Answer last Q'},
+  skip_quota_tip: {cn:'本轮可跳过 {n}/{m} 题，计入进度、不计正确率、不进错题本', en:'Skips this round: {n}/{m} — counts toward progress, not accuracy or error notebook'},
+  skip_notice: {cn:'您已跳过该题，下一轮刷题将继续出现', en:'You skipped this question; it will appear again in the next round'},
+  filter_no_fill: {cn:'暂不练默写题', en:'Hide fill-in-the-blank'},
+  filter_no_fill_note: {cn:'仅影响顺序练习，不影响模拟考试与答题赛', en:'Sequential practice only; mock exams and quizzes are unchanged'},
   random30: {cn:'随机30题', en:'Random 30'},
   random10: {cn:'随机10题', en:'Random 10'},
   randomN: {cn:'随机{n}题', en:'Random {n}'},
@@ -7410,6 +7427,7 @@ function saveState() {
   localStorage.setItem(uk + 'wrongAnswers', JSON.stringify(state.wrongAnswers));
   localStorage.setItem(uk + 'collectedQuestions', JSON.stringify(state.collectedQuestions));
     localStorage.setItem(uk + 'practiceProgress', JSON.stringify(state.practiceProgress));
+    localStorage.setItem(uk + 'practiceSkips', JSON.stringify(state.practiceSkips || {}));
     localStorage.setItem(uk + 'bankMockCounts', JSON.stringify(state.bankMockCounts || {}));
     // 掌握度靠这两个才成立：错题本巩固完成名单 + 本周复习任务
   try {
@@ -12051,7 +12069,10 @@ function prepareQuestions(questions) {
 
 function restartPractice() {
   var bank = state.currentBank;
-  state.practiceProgress[bankPracticeSkey(bank)] = 0;
+  var rk = bankPracticeRoundKey(bank);
+  state.practiceProgress[rk] = 0;
+  practiceRoundClearSkips(rk);
+  state.skipNotice = '';
   saveState();
   startPractice(bank);
 }
@@ -12341,11 +12362,101 @@ function bankPracticeSkey(bank) {
 // done 是已提交题数，total 是当前筛选项题数；满一轮 complete=true（题库页给完成标记）。
 function bankPracticeProgressOf(bank, total) {
   var b = bank || state.currentBank;
-  var sk = bankPracticeSkey(b);
+  var sk = bankPracticeRoundKey(b);
   var t0 = Math.max(0, Number(total) || 0);
   var done = Math.max(0, Number(state.practiceProgress[sk]) || 0);
   if (t0 && done > t0) done = t0;
   return { sk: sk, done: done, total: t0, complete: !!(t0 > 0 && done >= t0) };
+}
+// ===== 顺序刷题「跳过本题」+「暂不练默写题」（2026-12-29）=====
+// 唯一出口与边界：
+//   1. 每轮总配额 = 当前题目池题数 × 10%（向下取整、至少 1 题；0 题 = 0）；
+//   2. 同一题本轮只能跳一次；计入本轮进度，但不计正确率、不进错题库、不记学习徽章；
+//   3. 本轮集合按板块桶（bankPracticeRoundKey）存本机，满一轮 / 重开时清零；
+//      下一轮同题按原顺序正常出现，不提权也不降权，不进任何出题率链路；
+//   4. 累计统计另存本机 qzSkipStatsV1（按板块桶分题累计），只供管理端只读视图，
+//      不进 collectSyncSnapshot、不上传云端；
+//   5. 「暂不练默写题」只过滤顺序练习取题与进度桶，不影响模拟考试与答题赛。
+var PRACTICE_SKIP_RATE = 0.1;
+var SKIP_STATS_KEY = 'qzSkipStatsV1';
+function bankPracticeRoundKey(bank) {
+  return bankPracticeSkey(bank) + (state.practiceNoFill ? '@nofill' : '');
+}
+function bankPracticePoolOf(bank) {
+  var list = bankPracticeQuestions(bank) || [];
+  if (!state.practiceNoFill) return list;
+  return list.filter(function (q) { return !q || q.type !== 'fill'; });
+}
+function poolHasFillQuestions(list) {
+  for (var i = 0; i < (list || []).length; i++) {
+    if (list[i] && list[i].type === 'fill') return true;
+  }
+  return false;
+}
+function skipQuotaOf(total) {
+  return total > 0 ? Math.max(1, Math.floor(total * PRACTICE_SKIP_RATE)) : 0;
+}
+function practiceSkipsOf(rk) {
+  if (!state.practiceSkips || typeof state.practiceSkips !== 'object' || Array.isArray(state.practiceSkips)) state.practiceSkips = {};
+  var m = state.practiceSkips[rk];
+  if (!m || typeof m !== 'object' || Array.isArray(m)) { m = {}; state.practiceSkips[rk] = m; }
+  return m;
+}
+function practiceSkipUsedOf(rk) {
+  var m = state.practiceSkips && state.practiceSkips[rk];
+  return (m && typeof m === 'object' && !Array.isArray(m)) ? Object.keys(m).length : 0;
+}
+function practiceSkipHasOf(rk, qid) {
+  var m = state.practiceSkips && state.practiceSkips[rk];
+  return !!(m && typeof m === 'object' && m[qid]);
+}
+function practiceRoundClearSkips(rk) {
+  if (state.practiceSkips && state.practiceSkips[rk]) delete state.practiceSkips[rk];
+}
+function loadSkipStats() {
+  if (state.skipStats && typeof state.skipStats === 'object' && !Array.isArray(state.skipStats)) return state.skipStats;
+  var r = lsJsonSafe(SKIP_STATS_KEY, {});
+  state.skipStats = (r.v && typeof r.v === 'object' && !Array.isArray(r.v)) ? r.v : {};
+  return state.skipStats;
+}
+function skipStatBump(bankKey, qid) {
+  var st = loadSkipStats();
+  if (!st[bankKey] || typeof st[bankKey] !== 'object' || Array.isArray(st[bankKey])) st[bankKey] = {};
+  st[bankKey][qid] = (Number(st[bankKey][qid]) || 0) + 1;
+  try { localStorage.setItem(SKIP_STATS_KEY, JSON.stringify(st)); } catch (e) {}
+}
+function togglePracticeNoFill() {
+  state.practiceNoFill = !state.practiceNoFill;
+  try { localStorage.setItem('qzPracticeNoFill', state.practiceNoFill ? '1' : '0'); } catch (e) {}
+  saveState();
+  render();
+}
+function skipPracticeQuestion() {
+  if (state.currentMode !== 'practice') return;
+  var idx = state.currentIndex;
+  var q = state.questions[idx];
+  if (!q || !q.id) return;
+  var total = state.questions.length;
+  if (idx >= total - 1) return; // 末题必须作答，避免「本轮完成」态歧义
+  var rk = bankPracticeRoundKey();
+  var sk = bankPracticeSkey();
+  var usedSet = practiceSkipsOf(rk);
+  if (usedSet[q.id]) return;                              // 同一题本轮只跳一次
+  if (practiceSkipUsedOf(rk) >= skipQuotaOf(total)) return; // 本轮配额用尽
+  usedSet[q.id] = 1;
+  skipStatBump(sk, q.id);                                 // 只写本机，绝不上云
+  state.practiceProgress = state.practiceProgress || {};
+  state.practiceProgress[rk] = Math.max(Number(state.practiceProgress[rk]) || 0, idx + 1);
+  delete state.selectedAnswers[idx];                      // 清掉可能残留的选项/填空输入
+  delete state.recGuards[q.id + '@' + idx];
+  bankQuestionTime(idx);
+  state.currentIndex = idx + 1;
+  state.showAnswer = false;
+  state.questionShownAt = Date.now();
+  state.skipNotice = t('skip_notice');
+  saveState();
+  render();
+  window.scrollTo(0, 0);
 }
 // 模拟考试卡「上次成绩」：优先匹配当前选题口径；旧记录只在本板块口径为 manual 时兜底。
 function lastMockScoreOf(bank) {
@@ -25283,7 +25394,9 @@ function renderBank(bank) {
   var kitchenEmpty = isKitchen && questions.length === 0;
   var wrongCount = 0;
   if (state.wrongAnswers[skey]) wrongCount = Object.keys(state.wrongAnswers[skey]).length;
-  var sectionCount = bankPickIsRace(bank) ? pickQuestions.length : getBankQuestions(bank, state.currentSection).length;
+  // 顺序练习实际可用题池（受「暂不练默写题」影响）；模拟考试/答题赛仍走原口径
+  var practicePool = bankPracticePoolOf(bank);
+  var sectionCount = practicePool.length;
   var pg = bankPracticeProgressOf(bank, sectionCount);
 
   var paperTag = isPaperBank(bank) ? '<span class="paper-tag '+(isKitchen?'kitchen':'all')+'">'+(isKitchen?t('paper_kitchen_tag'):t('paper_all_tag'))+'</span>' : '';
@@ -25359,6 +25472,17 @@ function renderBank(bank) {
     html += '<div class="empty-state"><div class="icon">🚧</div><p>'+t('paper_building')+'</p></div>';
     html += '</div>';
     return html;
+  }
+
+  // 「暂不练默写题」：只在当前题库/筛选下确实存在默写题时显示开关接口
+  if (poolHasFillQuestions(bankPracticeQuestions(bank))) {
+    html += '<div class="section-filter" style="margin-bottom:12px;">'
+      + '<div class="paper-switch" style="justify-content:flex-start;margin-bottom:0;">'
+      + '<div class="chip '+(state.practiceNoFill?'active':'')+'" onclick="togglePracticeNoFill()">'
+      + (state.practiceNoFill?'✓ ':'') + escapeHtml(t('filter_no_fill')) + '</div>'
+      + '</div>'
+      + '<div style="font-size:12px;color:var(--text-light);margin-top:6px;">'+escapeHtml(t('filter_no_fill_note'))+'</div>'
+      + '</div>';
   }
 
   // 2026-11-11：题目搜索框直接放在顺序练习/模拟考试上方（21 天、优质服务三步骤、产品知识、
@@ -25505,6 +25629,13 @@ function renderQuestion() {
     cornerHtml: examClockTop ? examCornerTimerHtml() : ''
   });
   html += '<div class="page">';
+
+  // 2026-12-29：跳过后的轻提示，只在下一题渲染一次即清
+  var _skipNotice = state.skipNotice;
+  state.skipNotice = '';
+  if (state.currentMode === 'practice' && _skipNotice) {
+    html += '<div class="practice-round-done">'+escapeHtml(_skipNotice)+'</div>';
+  }
   
   // 2026-12-09：所有答题页的渐变进度条统一撤掉——题号与副标题已带进度，
   // 顺序练习/模拟考试/正式考试都不再重复显示。管理端统计里的百分比不受影响。
@@ -25724,6 +25855,21 @@ function renderQuestion() {
   } else {
     html += '<div class="q-nav">';
     html += '<button class="nav-btn secondary" onclick="prevQuestion()" '+(idx===0?'disabled':'')+'>'+t('btn_prev')+'</button>';
+    if (state.currentMode === 'practice' && !state.showAnswer) {
+      // 顺序练习「跳过本题」：每轮总配额 = 总题数 10%，同题本轮只跳一次，末题不可跳
+      var _rk = bankPracticeRoundKey();
+      var _quota = skipQuotaOf(total);
+      var _left = Math.max(0, _quota - practiceSkipUsedOf(_rk));
+      var _already = practiceSkipHasOf(_rk, q.id);
+      var _skipOff = (idx >= total - 1) || _left <= 0 || _already;
+      var _skipLabel = (idx >= total - 1) ? t('btn_skip_last')
+        : _already ? t('btn_skip_used')
+        : (_left <= 0) ? t('btn_skip_out') : t('btn_skip');
+      html += '<button class="nav-btn secondary" style="flex:0 0 auto;font-size:13px;padding:12px 12px;" '
+        + 'onclick="skipPracticeQuestion()" '+(_skipOff?'disabled':'')
+        + ' title="'+escapeHtml(t('skip_quota_tip').replace('{n}', String(_left)).replace('{m}', String(_quota)))+'">'
+        + escapeHtml(_skipLabel)+'</button>';
+    }
     if (!state.showAnswer) {
       html += '<button class="nav-btn primary" onclick="submitAnswer()">'+t('btn_submit')+'</button>';
     }
@@ -28090,7 +28236,7 @@ var ADMIN_ROUTE_RESTORABLE = {
   adminPaper: 1, adminPaperPicker: 1, adminStudents: 1, adminVerify: 1, adminStaff: 1,
   adminExams: 1, adminQReports: 1, adminSuggest: 1, adminReports: 1, adminGrading: 1,
   adminRace: 1, adminVouchers: 1, adminAwardSettle: 1, adminBadges: 1,
-  adminDash: 1, adminTeaching: 1, adminDeptStats: 1, adminDepts: 1, adminSettings: 1,
+  adminDash: 1, adminSkipStats: 1, adminTeaching: 1, adminDeptStats: 1, adminDepts: 1, adminSettings: 1,
   adminRaceOverview: 1
 };
 // 这些字段决定"停在这一页的哪个视图"，刷新后必须一起回来，否则页面对了但内容不对。
@@ -28707,23 +28853,29 @@ function startPractice(bank) {
   state.currentMode = 'practice';
   state.paperSession = null;
   state.recGuards = {};
-  var rawQuestions = bankPracticeQuestions(bank);
+  var rawQuestions = bankPracticePoolOf(bank);
   if (rawQuestions.length === 0) { alert(t('no_questions')); return; }
 
-  var sk = bankPracticeSkey(bank);
+  var sk = bankPracticeRoundKey(bank);
   var progress = state.practiceProgress[sk] || 0;
   // 2026-12-09：所有筛选项（含按部门选具体部门）都记进度、续练、满一轮归零。
+  // 2026-12-29：满一轮或从头开一轮时清空本轮跳过集合，保证下一轮原题正常出现。
   if (progress >= rawQuestions.length) {
     state.practiceProgress[sk] = 0;
     progress = 0;
+    practiceRoundClearSkips(sk);
     saveState();
   }
-  if (progress === 0) rawQuestions = wrongPriorityPracticeList(rawQuestions);
+  if (progress === 0) {
+    practiceRoundClearSkips(sk);
+    rawQuestions = wrongPriorityPracticeList(rawQuestions);
+  }
 
   state.questions = prepareQuestions(rawQuestions);
   state.currentIndex = progress > 0 ? Math.min(progress, state.questions.length - 1) : 0;
   state.selectedAnswers = {};
   state.showAnswer = false;
+  state.skipNotice = '';
   navigate('question');
 }
 
@@ -29088,11 +29240,12 @@ function submitAnswer() {
   
   // 2026-12-09：所有筛选口径的顺序练习都记进度（含按部门选具体部门）
   if (state.currentMode === 'practice') {
-    var sk = bankPracticeSkey();
+    var sk = bankPracticeRoundKey();
     state.practiceProgress[sk] = Math.max(
       state.practiceProgress[sk] || 0,
       state.currentIndex + 1
     );
+    state.skipNotice = '';
     saveState();
     scheduleSync(false); // throttled routine snapshot refresh
   }
@@ -32676,6 +32829,75 @@ function adminQReportsListHtml() {
   for (var a1 = 0; a1 < allReports.length; a1++) {
     html += adminRenderReportItem(allReports[a1].ev, allReports[a1].rec, false);
   }
+  return html;
+}
+
+// ===== 按题统计跳过次数（2026-12-29）：只读，严格本机 =====
+// 统计范围：本机浏览器记录，不上传云端、不进榜单/奖项/周报/导出。
+function adminSkipStatRows() {
+  var st = loadSkipStats();
+  var out = [];
+  for (var sk in st) {
+    if (!Object.prototype.hasOwnProperty.call(st, sk)) continue;
+    var bucket = st[sk];
+    if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue;
+    for (var qid in bucket) {
+      if (!Object.prototype.hasOwnProperty.call(bucket, qid)) continue;
+      var n = Number(bucket[qid]) || 0;
+      if (n <= 0) continue;
+      var q = findByIdAllBanks(qid);
+      out.push({
+        sk: sk, qid: qid, n: n,
+        text: q ? qTextOf(q) : (qid + '（题库已删除该题）'),
+        section: q ? (q.section || '') : '',
+        type: q ? q.type : ''
+      });
+    }
+  }
+  out.sort(function (a, b) { return b.n - a.n || String(a.qid).localeCompare(String(b.qid)); });
+  return out;
+}
+function renderAdminSkipStats() {
+  if (!adminState.authenticated) return renderAdminLogin();
+  var en = state.lang === 'en';
+  var rows = adminSkipStatRows();
+  var total = 0, buckets = {};
+  for (var i = 0; i < rows.length; i++) { total += rows[i].n; buckets[rows[i].sk] = 1; }
+  var html = '<div class="page">';
+  html += '<div class="admin-tool-panel">';
+  html += '<div class="panel-title">' + (en ? 'Scope: this device only — skip records are never uploaded' : '统计范围：本机记录，不上传云端') + '</div>';
+  html += '<div class="panel-hint">' + (en
+    ? 'Read-only. Counts every skip made in sequential practice on this browser; other devices are not aggregated.'
+    : '只读视图。统计本机浏览器顺序练习产生的跳过次数，不汇总其他设备的记录。') + '</div>';
+  html += '<div style="display:flex;gap:10px;flex-wrap:wrap;">'
+    + '<span class="stu-pill">' + (en ? 'Total skips' : '累计跳过') + ' <b>' + total + '</b></span>'
+    + '<span class="stu-pill">' + (en ? 'Distinct questions' : '涉及题目') + ' <b>' + rows.length + '</b></span>'
+    + '<span class="stu-pill">' + (en ? 'Banks / sections' : '涉及板块') + ' <b>' + Object.keys(buckets).length + '</b></span>'
+    + '</div></div>';
+  if (!rows.length) {
+    html += '<div class="empty-state"><div class="icon">↷</div><p>' + (en ? 'No skip records on this device.' : '本机暂无跳过记录。') + '</p></div>';
+  } else {
+    html += '<div class="admin-tool-panel" style="padding:0;overflow:hidden;">';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:13px;">';
+    html += '<thead><tr style="text-align:left;background:#F7F9FB;color:var(--a-i4);font-weight:600;">'
+      + '<th style="padding:10px 14px;border-bottom:1px solid var(--a-line);">' + (en ? 'Bank / section' : '题库板块') + '</th>'
+      + '<th style="padding:10px 14px;border-bottom:1px solid var(--a-line);">' + (en ? 'Question' : '题目') + '</th>'
+      + '<th style="padding:10px 14px;border-bottom:1px solid var(--a-line);width:96px;">' + (en ? 'Skips' : '跳过次数') + '</th>'
+      + '</tr></thead><tbody>';
+    for (var r = 0; r < rows.length; r++) {
+      var it = rows[r];
+      html += '<tr>'
+        + '<td style="padding:10px 14px;border-bottom:1px solid var(--a-line2);vertical-align:top;color:var(--a-i3);">' + escapeHtml(it.sk) + '</td>'
+        + '<td style="padding:10px 14px;border-bottom:1px solid var(--a-line2);vertical-align:top;">'
+          + '<div style="color:var(--a-i2);">' + escapeHtml(it.text.substring(0, 110)) + '</div>'
+          + '<div style="font-size:11.5px;color:var(--a-i4);margin-top:3px;">' + escapeHtml(it.qid) + (it.section ? ' · ' + escapeHtml(it.section) : '') + (it.type ? ' · ' + escapeHtml(getTypeShort(it.type)) : '') + '</div>'
+        + '</td>'
+        + '<td style="padding:10px 14px;border-bottom:1px solid var(--a-line2);vertical-align:top;font-weight:600;">' + it.n + '</td>'
+        + '</tr>';
+    }
+    html += '</tbody></table></div>';
+  }
+  html += '</div>';
   return html;
 }
 
@@ -39543,6 +39765,7 @@ function adminShellRoutes() {
     { key: 'adminRaceOverview', label: en ? 'Race Overview' : '答题赛总览', ico: 'chart', match: ['adminRaceOverview'] },
     { key: 'adminBadges', label: en ? 'Badges' : '徽章', ico: 'medal', match: ['adminBadges'] },
     { grp: en ? 'INSIGHTS' : '洞察', key: 'adminDash', label: en ? 'Data Board' : '数据看板', ico: 'chart', match: ['adminDash'] },
+    { key: 'adminSkipStats', label: en ? 'Skipped Questions' : '跳过题目统计', ico: 'chart', match: ['adminSkipStats'] },
     { key: 'adminTeaching', label: en ? 'Teaching' : '教学分析', ico: 'layers', match: ['adminTeaching'] },
     { grp: en ? 'SETTINGS' : '设置', key: 'adminSettings', label: en ? 'Settings' : '系统设置', ico: 'gear', match: ['adminSettings'] }
   ];
@@ -39574,6 +39797,7 @@ function adminPageTitleOf(page) {
     adminAwardSettle: en ? 'Winners & statistics' : '获奖名单与统计',
     adminBadges:     en ? 'Badges' : '徽章',
     adminDash:       en ? 'Data Board' : '数据看板',
+    adminSkipStats:  en ? 'Skipped Questions' : '跳过题目统计',
     adminTeaching:   en ? 'Teaching' : '教学分析',
     adminDeptStats:  en ? 'Dept Analytics' : '部门统计',
     adminDepts:      en ? 'Department Management' : '部门管理',
@@ -39599,6 +39823,8 @@ function adminSubOf(page) {
                          : '\u786e\u8ba4\u83b7\u5956\u540d\u5355\u3001\u5bfc\u51fa\u5404\u7c7b\u540d\u5355\u4e0e\u8d5b\u4e8b\u7edf\u8ba1',
     adminBadges:      en ? 'Badge catalog, thresholds and awards' : '\u5fbd\u7ae0\u76ee\u5f55\u3001\u95e8\u69db\u4e0e\u53d1\u653e',
     adminDash:        en ? 'Activity, exam and quiz-race analytics' : '\u6d3b\u8dc3\u5ea6\u3001\u8003\u8bd5\u4e0e\u7b54\u9898\u8d5b\u5206\u6790',
+    adminSkipStats:   en ? 'Scope: this device only — skipped questions in sequential practice'
+                         : '\u7edf\u8ba1\u8303\u56f4\uff1a\u672c\u673a\u8bb0\u5f55\uff0c\u4e0d\u4e0a\u4f20\u4e91\u7aef\uff0c\u4ec5\u770b\u987a\u5e8f\u7ec3\u4e60\u8df3\u8fc7\u6b21\u6570',
     adminTeaching:    en ? 'Where the cohort is weak, by division and module' : '\u6309\u90e8\u95e8\u4e0e\u6a21\u5757\u770b\u6574\u4f53\u8584\u5f31\u70b9',
     adminEdit:        en ? 'Edit the question and preview exactly what students will see' : '\u7f16\u8f91\u9898\u76ee\u5e76\u9884\u89c8\u5b66\u5458\u7aef\u770b\u5230\u7684\u6837\u5b50',
     adminPaperPicker: en ? 'Pick questions from the banks' : '\u4ece\u9898\u5e93\u52fe\u9009\u9898\u76ee',
@@ -39860,6 +40086,7 @@ function render() {
       case 'adminAwardSettle': app.innerHTML = adminShellHtml('adminAwardSettle', renderAdminAwardSettle()); return;
       case 'adminBadges': app.innerHTML = adminShellHtml('adminBadges', renderAdminBadges()); return;
       case 'adminDash': app.innerHTML = adminShellHtml('adminDash', renderAdminDash()); return;
+      case 'adminSkipStats': app.innerHTML = adminShellHtml('adminSkipStats', renderAdminSkipStats()); return;
       case 'adminRaceOverview': app.innerHTML = adminShellHtml('adminRaceOverview', renderAdminRaceOverview()); return;
       case 'adminTeaching': app.innerHTML = adminShellHtml('adminTeaching', renderAdminTeaching()); return;
       case 'adminDeptStats': app.innerHTML = adminShellHtml('adminDeptStats', renderAdminDeptStats()); return;
