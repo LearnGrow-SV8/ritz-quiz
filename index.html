@@ -2459,7 +2459,7 @@ var sbLastRosterFetchOk = false;
 var CACHE_SWEEP_KEY = 'cacheSweepLastV1';
 var CACHE_SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;  // 每天一次
 var CACHE_SWEEP_KEYS = [
-  { key: 'raceBoardCacheV1', ttl: 10 * 60 * 1000 }  // 与 RACE_BOARD_CACHE_TTL_MS 同源
+  { key: 'raceBoardCacheV1', ttl: 30 * 60 * 1000 }  // 与 RACE_BOARD_CACHE_TTL_MS 同源
 ];
 var cacheSweepWant = '';
 function cacheSweepIdleOk() {
@@ -2537,15 +2537,51 @@ function remoteReleaseCheck(data) {
   cacheSweepReload();
 }
 
+// ===== 2026-12-29 egress 止血（第四批·1）：启动题库整包 ver 探针 + 本机缓存 =====
+// 原来每次打开页面都整包读 channels.question_data（MB 级），200+ 设备反复打开
+// 是启动阶段最大单次流量。改为先探 channel ver（<100 B），与已成功缓存 payload
+// 的版本一致就直接用本机整包；无基准 / 探针失败 / ver 变大一律走原链路。
+// 安全约束：① 基准只认「成功读到 payload 时记录的 channel ver」，探针观测值绝不写回；
+// ② 缓存带 dver，DATA_VERSION 不符立即弃缓存走原链路，applyDataPayload 的 _dver 校验不变；
+// ③ 后台发布走 publishAdminSave 双写（ntfy + channels），ver=Date.now() 必变；
+//    学员端 90s 题库增量探针 refreshBankFromCloudPolled 不变。
+var BANK_QUESTION_CACHE_KEY = 'bankQuestionCacheV1';
+function loadBankQuestionCache() {
+  var c = lsJsonSafe(BANK_QUESTION_CACHE_KEY, null).v;
+  if (!c || !(c.ver > 0) || c.dver !== DATA_VERSION || !c.data || typeof c.data !== 'object') return null;
+  return c;
+}
+function saveBankQuestionCache(ver, data) {
+  if (!(ver > 0) || !data || data._dver !== DATA_VERSION) return;
+  try {
+    localStorage.setItem(BANK_QUESTION_CACHE_KEY, JSON.stringify({
+      ver: ver, dver: DATA_VERSION, data: data, savedAt: Date.now()
+    }));
+  } catch (e) {} // 配额满 / 隐私模式：静默跳过，下次仍走原链路
+}
 // The whole-bank snapshot read used at boot. Supabase first; the legacy
 // EdgeOne endpoint stays as a fallback for as long as its token lives.
 // Uses its OWN timeouts on purpose: this runs synchronously from the boot IIFE
 // (before NET_CLOUD_TIMEOUT_MS is assigned), so it must not read that var.
 function bootBankJson() {
-  return sbGetChannelJson('question_data').catch(function() {
+  var fallback = function() {
     return cloudFetch('/api/questions', { cache: 'no-store' }, SB_EDGE_TIMEOUT_MS, 'boot-bank')
       .then(function(r) { return r.json(); });
-  });
+  };
+  var fetchFresh = function() {
+    return sbGetChannelJson('question_data').then(function(res) {
+      if (res && res.success && res.data) saveBankQuestionCache(res.ver, res.data);
+      return res;
+    });
+  };
+  var cached = loadBankQuestionCache();
+  if (!cached) return fetchFresh().catch(fallback); // 首次安装 / 无缓存 → 原链路
+  return sbChannelHeadVer('question_data', 8000).then(function(headVer) {
+    if (headVer > 0 && headVer <= cached.ver) return { success: true, data: cached.data, ver: cached.ver };
+    return fetchFresh();
+  }, function() {
+    return fetchFresh(); // 探针失败 → 原链路，绝不缓存「无更新」
+  }).catch(fallback);
 }
 // Keep the messages table from growing without bound. ntfy used to prune
 // itself after 12 h; Postgres will not. The durable per-student records live
@@ -4694,6 +4730,11 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     // nothing to apply; its ver still guards against stale override chunks.
     if (cached && cached.ver && cached.t !== 'bankreset') applyBankOverride(cached);
   } catch (e) {}
+  // 2026-12-29 egress 止血（第四批·3）：名单/黑名单常开探针轮询 90s → 180s。
+  // 题库探针 / 考试场次 / 补发 / 缓存巡检仍搭 90s check 车不变；
+  // 回前台 checkForeground() 重置节流，离职退出与即时补查能力不变。
+  var ROSTER_BLACKLIST_POLL_MS = 180 * 1000;
+  var rosterBlacklistPollAt = 0;
   function check() {
     // 2026-12-10 egress 降速：页面不可见（锁屏 / 切后台 / 别的标签页）时只保留
     // 必要的补发队列，不拉题库 / admin_state / 黑名单等整包；回到前台由下方
@@ -4736,12 +4777,15 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
     // admin can still pull a report for an exam the student submitted a day
     // ago (ntfy only retains 12 h).
     try { keepAliveStudentEvents(); } catch (e2) {}
-    try { refreshBlacklistPolled(); } catch (e2) {}
-    // 有效工号名单：拉到最新名单后，若本机已登录账号的工号已不在名单内（离职），
-    // 立即退出登录。名单为空 / 拉不到时不动作（fail-open）。
-    try {
-      refreshRosterPolled().then(function () { try { enforceRosterSession(); } catch (e4) {} });
-    } catch (e5) {}
+    if (Date.now() - rosterBlacklistPollAt >= ROSTER_BLACKLIST_POLL_MS) {
+      rosterBlacklistPollAt = Date.now();
+      try { refreshBlacklistPolled(); } catch (e2) {}
+      // 有效工号名单：拉到最新名单后，若本机已登录账号的工号已不在名单内（离职），
+      // 立即退出登录。名单为空 / 拉不到时不动作（fail-open）。
+      try {
+        refreshRosterPolled().then(function () { try { enforceRosterSession(); } catch (e4) {} });
+      } catch (e5) {}
+    }
     // Stage 8: trim the transport log once a day (ntfy used to prune itself
     // after 12 h; Postgres has to be told). Durable records live in
     // student_snapshots / accounts, so this is pure housekeeping.
@@ -4767,6 +4811,7 @@ var CLOUD_SYNC_READY = false; // true after the first relay round-trip settles
   // 新配置可能还要等半分钟；同时把节流起点推到当前，避免紧接着重复一轮。
   function checkForeground() {
     lastCheck = Date.now();
+    rosterBlacklistPollAt = 0; // 回前台/解锁立刻补查名单与黑名单，不受 180s 节流挡住
     oldCheck();
   }
   document.addEventListener('visibilitychange', function() {
@@ -17963,9 +18008,10 @@ function raceNewcomerOf(raw, nowTs, days) {
 }
 // 2026-12-11 egress 止血（第三批·1）：榜单增量水位落本机。
 // 原来水位只存在 state 里，刷新 / 重开页面就回到 since=0 → 每次全量 2.88MB。
-// 这里只缓存短 TTL 快照：超时、手动重载、缓存写不进去都照旧走全量/增量，绝不因本机缓存少人。
+// 这里只缓存短 TTL 快照（2026-12-29 由 10 分钟延长至 30 分钟，进一步压低重开页面的全量拉榜）：
+// 超时、手动重载、缓存写不进去都照旧走全量/增量，绝不因本机缓存少人。
 var RACE_BOARD_CACHE_KEY = 'raceBoardCacheV1';
-var RACE_BOARD_CACHE_TTL_MS = 10 * 60 * 1000;
+var RACE_BOARD_CACHE_TTL_MS = 30 * 60 * 1000;
 function loadRaceBoardCache() {
   var c = lsJsonSafe(RACE_BOARD_CACHE_KEY, null).v;
   if (!c || !Array.isArray(c.rows) || !(c.rawTs > 0) || !(c.savedAt > 0)) return false;
