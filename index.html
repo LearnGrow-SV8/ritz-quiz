@@ -106,6 +106,27 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .sec-sel-bar .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sec-sel-bar .ar { flex:0 0 auto; color:var(--text-light); font-size:12px; }
 .sec-sel-panel { margin-top:8px; max-height:280px; overflow-y:auto; }
+/* 2026-12-30：选择题库方式「左侧切换 + 右侧对应下拉」同一行，窄屏压缩内边距，长名称省略号 */
+.bank-pick-row { display:flex; align-items:center; gap:8px; }
+.bank-pick-chips { display:flex; gap:6px; flex:0 0 auto; flex-wrap:nowrap; }
+.bank-pick-chips .chip { padding:7px 10px; font-size:12px; white-space:nowrap; }
+.bank-pick-drop { flex:1 1 0; min-width:0; }
+.bank-pick-drop .sec-sel-bar { padding:8px 10px; font-size:12px; }
+/* 顺序练习开练前设置弹窗：沿用黑白 + #C7DDF3，不引入新颜色 */
+.ps-scope { font-size:12px; color:var(--text-light); margin-bottom:14px; }
+.ps-group { margin-bottom:14px; }
+.ps-label { font-size:12px; color:var(--text-light); margin-bottom:6px; font-weight:600; }
+.ps-switch { justify-content:flex-start; gap:8px; margin:0; flex-wrap:nowrap; }
+.ps-switch .chip { padding:7px 12px; font-size:13px; white-space:nowrap; }
+.ps-hint { font-size:11px; color:var(--text-light); margin-top:6px; }
+.ps-check { display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; user-select:none; }
+.ps-check input { width:16px; height:16px; accent-color:var(--primary); }
+/* 2026-12-30：「开始答题」是主操作，做成主按钮；「取消」收窄弱化为次要按钮 */
+.ps-actions { display:flex; gap:10px; margin-top:18px; align-items:center; }
+.ps-actions button { border-radius:10px; cursor:pointer; }
+.ps-cancel { flex:0 0 auto; min-width:88px; padding:11px 14px; background:#fff; color:var(--text-light); border:1px solid var(--border); font-size:13px; font-weight:500; }
+.ps-ok { flex:1; padding:14px 18px; background:var(--primary); color:#fff; border:1px solid var(--primary); font-size:16px; font-weight:700; letter-spacing:0.5px; box-shadow:var(--shadow); }
+.ps-ok:active { transform:scale(0.98); }
 .chip { background:var(--card-bg); border:1px solid var(--border); padding:6px 14px; border-radius:20px; font-size:13px; cursor:pointer; transition:all 0.15s; color:var(--text); }
 .chip.active { background:var(--primary); color:#fff; border-color:var(--primary); }
 .chip:active { transform:scale(0.95); }
@@ -5777,7 +5798,8 @@ const state = {
   // 顺序刷题「跳过本题」（2026-12-29）：本轮跳过集合按板块桶存本机、轮次结束清零；
   // 累计跳过次数另存本机 qzSkipStatsV1，只供管理端只读视图查看，绝不上云。
   practiceSkips: {},     // { [roundKey]: { [qid]: 1 } } 本轮已跳过的题，满一轮/重开清零
-  practiceNoFill: localStorage.getItem('qzPracticeNoFill') === '1', // 题库页「暂不练默写题」开关：只影响顺序练习取题与进度桶
+  practiceNoFill: localStorage.getItem('qzPracticeNoFill') === '1', // 当前顺序练习轮次是否剔除默写题（开练前设置框勾选，题库页统计固定全量）
+  practiceDraft: null,   // 顺序练习设置弹窗的未提交选项（内存态）
   skipNotice: '',        // 跳过后的轻提示，渲染一次即清
   skipStats: null,       // 本机累计按题跳过次数 { [bankKey]: { [qid]: n } }
   requireProfile: false, // true after login when profile is incomplete; forces profile page
@@ -6194,6 +6216,21 @@ var I18N = {
   skip_notice: {cn:'您已跳过上一题，下一轮刷题将继续出现', en:'You skipped the previous question; it will appear again in the next round'},
   filter_no_fill: {cn:'暂不练默写题', en:'Hide fill-in-the-blank'},
   filter_no_fill_note: {cn:'仅影响顺序练习，不影响模拟考试与答题赛', en:'Sequential practice only; mock exams and quizzes are unchanged'},
+  ps_title: {cn:'顺序练习设置', en:'Practice Settings'},
+  ps_scope: {cn:'{name} · {n} 题 · 已练 {done}/{total}', en:'{name} · {n} Qs · Done {done}/{total}'},
+  ps_start_label: {cn:'开始方式', en:'Start'},
+  ps_continue: {cn:'继续练习', en:'Continue'},
+  ps_from_start: {cn:'从头开始', en:'Start Over'},
+  ps_order_label: {cn:'出题顺序', en:'Question Order'},
+  ps_order_seq: {cn:'顺序练题', en:'In Order'},
+  ps_order_random: {cn:'随机顺序练题', en:'Random Order'},
+  ps_random_note: {cn:'随机顺序将从第 1 题开始新一轮', en:'Random order starts a new round from Q1'},
+  ps_reset_note: {cn:'将从第 1 题重新开始本轮', en:'This round restarts from Q1'},
+  ps_zero_hint: {cn:'尚未开始，将从第 1 题练起', en:'Not started yet — begins at Q1'},
+  ps_no_fill: {cn:'暂不练习默写题', en:'Skip fill-in-the-blank'},
+  ps_no_fill_note: {cn:'仅影响本轮顺序练习，不影响模拟考试与答题赛', en:'This round only; mock exams and quizzes are unchanged'},
+  ps_start_btn: {cn:'开始答题', en:'Start Practice'},
+  ps_cancel: {cn:'取消', en:'Cancel'},
   random30: {cn:'随机30题', en:'Random 30'},
   random10: {cn:'随机10题', en:'Random 10'},
   randomN: {cn:'随机{n}题', en:'Random {n}'},
@@ -12365,15 +12402,15 @@ function bankPracticeSkey(bank) {
 }
 // 顺序练习进度 X/Y 唯一出口：题库页卡片 / 统计卡 / 筛选条 / 答题页共用同一口径。
 // done 是已提交题数，total 是当前筛选项题数；满一轮 complete=true（题库页给完成标记）。
-function bankPracticeProgressOf(bank, total) {
+function bankPracticeProgressOf(bank, total, noFill) {
   var b = bank || state.currentBank;
-  var sk = bankPracticeRoundKey(b);
+  var sk = bankPracticeRoundKey(b, noFill);
   var t0 = Math.max(0, Number(total) || 0);
   var done = Math.max(0, Number(state.practiceProgress[sk]) || 0);
   if (t0 && done > t0) done = t0;
   return { sk: sk, done: done, total: t0, complete: !!(t0 > 0 && done >= t0) };
 }
-// ===== 顺序刷题「跳过本题」+「暂不练默写题」（2026-12-29）=====
+// ===== 顺序刷题「跳过本题」+「暂不练默写题」（2026-12-29 / 12-30 调整入口）=====
 // 唯一出口与边界：
 //   1. 每轮总配额 = 当前题目池题数 × 10%（向下取整、至少 1 题；0 题 = 0）；
 //   2. 同一题本轮只能跳一次；计入本轮进度，但不计正确率、不进错题库、不记学习徽章；
@@ -12381,15 +12418,18 @@ function bankPracticeProgressOf(bank, total) {
 //      下一轮同题按原顺序正常出现，不提权也不降权，不进任何出题率链路；
 //   4. 累计统计另存本机 qzSkipStatsV1（按板块桶分题累计），只供管理端只读视图，
 //      不进 collectSyncSnapshot、不上传云端；
-//   5. 「暂不练默写题」只过滤顺序练习取题与进度桶，不影响模拟考试与答题赛。
+//   5. 「暂不练习默写题」只在顺序练习开练前设置框里勾选，只影响本轮取题与进度桶，
+//      题库页统计固定全量，不影响模拟考试与答题赛。
 var PRACTICE_SKIP_RATE = 0.1;
 var SKIP_STATS_KEY = 'qzSkipStatsV1';
-function bankPracticeRoundKey(bank) {
-  return bankPracticeSkey(bank) + (state.practiceNoFill ? '@nofill' : '');
+function bankPracticeRoundKey(bank, noFill) {
+  var nf = (typeof noFill === 'boolean') ? noFill : !!state.practiceNoFill;
+  return bankPracticeSkey(bank) + (nf ? '@nofill' : '');
 }
-function bankPracticePoolOf(bank) {
+function bankPracticePoolOf(bank, noFill) {
   var list = bankPracticeQuestions(bank) || [];
-  if (!state.practiceNoFill) return list;
+  var nf = (typeof noFill === 'boolean') ? noFill : !!state.practiceNoFill;
+  if (!nf) return list;
   return list.filter(function (q) { return !q || q.type !== 'fill'; });
 }
 function poolHasFillQuestions(list) {
@@ -25399,10 +25439,9 @@ function renderBank(bank) {
   var kitchenEmpty = isKitchen && questions.length === 0;
   var wrongCount = 0;
   if (state.wrongAnswers[skey]) wrongCount = Object.keys(state.wrongAnswers[skey]).length;
-  // 顺序练习实际可用题池（受「暂不练默写题」影响）；模拟考试/答题赛仍走原口径
-  var practicePool = bankPracticePoolOf(bank);
-  var sectionCount = practicePool.length;
-  var pg = bankPracticeProgressOf(bank, sectionCount);
+  // 2026-12-30：题库页统计固定全量口径；「暂不练习默写题」只在顺序练习设置框里对本轮生效
+  var sectionCount = (bankPracticeQuestions(bank) || []).length;
+  var pg = bankPracticeProgressOf(bank, sectionCount, false);
 
   var paperTag = isPaperBank(bank) ? '<span class="paper-tag '+(isKitchen?'kitchen':'all')+'">'+(isKitchen?t('paper_kitchen_tag'):t('paper_all_tag'))+'</span>' : '';
   var html = renderAppHeader({ title: bankIcon+' '+bankName, subtitle: paperTag+bankDesc+' · '+questions.length+t('questions_unit') });
@@ -25419,49 +25458,51 @@ function renderBank(bank) {
   }
   
   if (bank === 'manual') {
-    // 2026-12-09：先选「按部门 / 按答题题库」，再联动出对应题库的下拉 —— 不同时摆两个下拉框。
+    // 2026-12-30：左侧「按部门 / 按答题题库」切换不变，右侧空位放对应维度的下拉条；
+    // 切换方式时右侧自动换成对应选项，展开面板仍全宽显示，两个维度各自记住上次选择。
     html += '<div class="section-filter">';
     html += '<h4>📂 '+t('bank_pick_by')+'</h4>';
-    html += '<div class="paper-switch" style="justify-content:flex-start;margin-bottom:10px;">';
+    html += '<div class="bank-pick-row">';
+    html += '<div class="bank-pick-chips">';
     html += '<div class="chip '+(!bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'section\')">🏨 '+t('bank_pick_dept')+'</div>';
     html += '<div class="chip '+(bankPickIsRace(bank)?'active':'')+'" onclick="setBankPickBy(\'race\')">⏱ '+t('bank_pick_race')+'</div>';
     html += '</div>';
+    html += '<div class="bank-pick-drop">';
     if (bankPickIsRace(bank)) {
       // 按答题题库：赛事同一套板块（含全题库），题数含填空（备赛练习口径）
       var rcur = state.currentRaceSec || 'all';
       var rdisp = raceSecIcon(rcur)+' '+raceSecName(rcur);
       var rcnt = racePracticeQuestionsOf(rcur).length;
-      html += '<h4>⏱ '+t('bank_pick_race')+'</h4>';
       html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(rdisp)+' ('+rcnt+') · '+pg.done+'/'+pg.total+'</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
-      if (state.secSelOpen) {
-        html += '<div class="rv-flt-panel sec-sel-panel">';
-        for (var ri=0; ri<RACE_SECTIONS.length; ri++) {
-          var rs = RACE_SECTIONS[ri];
-          html += secOptRowHtml(rs.key, rs.icon+' '+raceSecName(rs.key), racePracticeQuestionsOf(rs.key).length, 'data-rsec');
-        }
-        html += '</div>';
-      }
     } else {
       var sections = getManualSections();
-      // 收起 = 一行全宽横条（当前部门+题数+箭头）；展开 = 全宽面板，每部门一行（超长省略号），
+      // 收起 = 一行横条（当前部门+题数+进度+箭头）；展开 = 全宽面板，每部门一行（超长省略号），
       // 选项行复用错题本筛选的 .rv-flt-panel/.rv-opt 样式，选完自动收起。
       var curDisp = state.currentSection === 'all' ? t('section_all') : state.currentSection;
       for (var k=0; k<sections.length; k++) {
         if (sections[k].name === state.currentSection && state.lang === 'en' && sections[k].en) curDisp = sections[k].en;
       }
       var curCnt = getBankQuestions(bank, state.currentSection).length;
-      html += '<h4>📂 '+t('section_filter')+'</h4>';
       html += '<div class="sec-sel-bar" onclick="toggleSecSel()"><span class="nm">'+escapeHtml(curDisp)+' ('+curCnt+') · '+pg.done+'/'+pg.total+'</span><span class="ar">'+(state.secSelOpen?'▴':'▾')+'</span></div>';
-      if (state.secSelOpen) {
-        html += '<div class="rv-flt-panel sec-sel-panel">';
+    }
+    html += '</div>';
+    html += '</div>';
+    if (state.secSelOpen) {
+      html += '<div class="rv-flt-panel sec-sel-panel">';
+      if (bankPickIsRace(bank)) {
+        for (var ri=0; ri<RACE_SECTIONS.length; ri++) {
+          var rs = RACE_SECTIONS[ri];
+          html += secOptRowHtml(rs.key, rs.icon+' '+raceSecName(rs.key), racePracticeQuestionsOf(rs.key).length, 'data-rsec');
+        }
+      } else {
         html += secOptRowHtml('all', t('section_all'), getBankQuestions(bank, 'all').length);
         for (var i=0; i<sections.length; i++) {
           var s = sections[i];
           var dispName = state.lang === 'en' ? (s.en || s.name) : s.name;
           html += secOptRowHtml(s.name, dispName, getBankQuestions(bank, s.name).length);
         }
-        html += '</div>';
       }
+      html += '</div>';
     }
     html += '</div>';
   }
@@ -25479,16 +25520,7 @@ function renderBank(bank) {
     return html;
   }
 
-  // 「暂不练默写题」：只在当前题库/筛选下确实存在默写题时显示开关接口
-  if (poolHasFillQuestions(bankPracticeQuestions(bank))) {
-    html += '<div class="section-filter" style="margin-bottom:12px;">'
-      + '<div class="paper-switch" style="justify-content:flex-start;margin-bottom:0;">'
-      + '<div class="chip '+(state.practiceNoFill?'active':'')+'" onclick="togglePracticeNoFill()">'
-      + (state.practiceNoFill?'✓ ':'') + escapeHtml(t('filter_no_fill')) + '</div>'
-      + '</div>'
-      + '<div style="font-size:12px;color:var(--text-light);margin-top:6px;">'+escapeHtml(t('filter_no_fill_note'))+'</div>'
-      + '</div>';
-  }
+  // 2026-12-30：「暂不练习默写题」已并入顺序练习开练前设置弹窗，题库页不再单放按钮。
 
   // 2026-11-11：题目搜索框直接放在顺序练习/模拟考试上方（21 天、优质服务三步骤、产品知识、
   // 以及后续新增的考试板块全部通用），不用先点「题目搜索」进搜索页。
@@ -25510,7 +25542,7 @@ function renderBank(bank) {
     : '';
   html += '<div class="menu-grid" id="bankMenuGrid" style="'+(kwVal?'display:none':'')+'">';
   var practiceCount = t('practice_done')+' '+pg.done+'/'+pg.total+(pg.complete?' · ✓'+t('practice_round_done'):'');
-  html += '<button class="menu-btn" onclick="startPractice(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+practiceCount+'</div></button>';
+  html += '<button class="menu-btn" onclick="openPracticeSettings(\''+bank+'\')"><span class="icon">📖</span><div class="label">'+t('menu_practice')+'</div><div class="count">'+practiceCount+'</div></button>';
   if (bankPickIsRace(bank)) {
     // 按答题题库：题数直接写在卡片上，− / + 就近调整，点卡片本体即开考（2026-12-09）
     var mockN = bankMockCountOf(bank);
@@ -26681,7 +26713,8 @@ function wrongDueCount(bank) {
 // 记的，中途重排会让「练到哪儿」错位。
 // 2026-11-10：不再限定 manual 桶 —— 学员可能在别的场口（答题赛 / 模拟考）答错，
 // 那道题只要出现在本次练习的题池里，就应该被优先推到前面。
-function wrongPriorityPracticeList(rawQuestions) {
+// 2026-12-30：randomTail=true 时仅打乱普通题部分，到期错题与巩固完成抽查仍在最前。
+function wrongPriorityPracticeList(rawQuestions, randomTail) {
   // 整卷（21 天 / 优质服务三步骤）保持试卷原顺序：它本身就是「按天学」的次序，重排会打乱进度感；
   // 而且整卷练习本来就要走完整张卷子，巩固完成题不会漏，不需要抢位置。
   if (isPaperBank(state.currentBank)) return rawQuestions;
@@ -26702,9 +26735,9 @@ function wrongPriorityPracticeList(rawQuestions) {
     for (i = 0; i < rest.length; i++) if (!cid[rest[i].id]) keep.push(rest[i]);
     rest = keep;
   }
-  if (!due.length && !checks.length) return rawQuestions;
+  if (!due.length && !checks.length) return randomTail ? shuffleArray(rawQuestions) : rawQuestions;
   due.sort(function (a, b) { return wrongDueOf(wrongEntryAnyBank(a.id)) - wrongDueOf(wrongEntryAnyBank(b.id)); });
-  return due.concat(checks, rest);
+  return due.concat(checks, randomTail ? shuffleArray(rest) : rest);
 }
 // 模拟考试：在同一批抽题里用「到期错题 + 巩固完成后抽查题」换掉最多 30%
 // （整卷试卷不换：题量已经等于题池时原样返回）
@@ -28857,19 +28890,102 @@ function exitPractice() {
 }
 
 // ============ Actions ============
-function startPractice(bank) {
+// 2026-12-30：顺序练习开练前设置弹窗（默认 继续练习 / 顺序练题 / 不勾选暂不练习默写题）
+// 选项只影响本轮取题与进度桶；随机顺序自动从头开始，避免「按位置续练」错位。
+function defaultPracticeDraft(bank) {
+  return { bank: bank || state.currentBank || 'manual', reset: false, order: 'seq', noFill: false };
+}
+function practiceSettingHtml(bank) {
+  var b = bank || state.currentBank || 'manual';
+  var d = state.practiceDraft || defaultPracticeDraft(b);
+  var full = bankPracticeQuestions(b) || [];
+  var hasFill = poolHasFillQuestions(full);
+  var pgFull = bankPracticeProgressOf(b, full.length, false);
+  var pgNoFill = bankPracticeProgressOf(b, bankPracticePoolOf(b, true).length, true);
+  var pg = d.noFill ? pgNoFill : pgFull;
+  var scope = t('ps_scope').replace('{name}', getBankName(b))
+    .replace('{n}', String(full.length)).replace('{done}', String(pg.done)).replace('{total}', String(pg.total));
+  var hint = d.order === 'random' ? t('ps_random_note')
+    : d.reset ? t('ps_reset_note')
+    : (pg.done === 0 ? t('ps_zero_hint') : '');
+  var html = '<div class="confirm-overlay" id="practiceSettingsOverlay">'
+    + '<div class="confirm-box report-box" style="max-width:420px;">'
+    + '<div class="confirm-title" style="margin-bottom:4px;">📖 '+escapeHtml(t('ps_title'))+'</div>'
+    + '<div class="ps-scope">'+escapeHtml(scope)+'</div>'
+    + '<div class="ps-group"><div class="ps-label">'+escapeHtml(t('ps_start_label'))+'</div>'
+    + '<div class="ps-switch">'
+    + '<div class="chip '+(!d.reset?'active':'')+'" onclick="setPracticeDraft(\'reset\',false)">'+escapeHtml(t('ps_continue'))+'</div>'
+    + '<div class="chip '+(d.reset?'active':'')+'" onclick="setPracticeDraft(\'reset\',true)">'+escapeHtml(t('ps_from_start'))+'</div>'
+    + '</div></div>'
+    + '<div class="ps-group"><div class="ps-label">'+escapeHtml(t('ps_order_label'))+'</div>'
+    + '<div class="ps-switch">'
+    + '<div class="chip '+(d.order!=='random'?'active':'')+'" onclick="setPracticeDraft(\'order\',\'seq\')">'+escapeHtml(t('ps_order_seq'))+'</div>'
+    + '<div class="chip '+(d.order==='random'?'active':'')+'" onclick="setPracticeDraft(\'order\',\'random\')">'+escapeHtml(t('ps_order_random'))+'</div>'
+    + '</div>'
+    + (hint ? '<div class="ps-hint">'+escapeHtml(hint)+'</div>' : '')
+    + '</div>';
+  if (hasFill) {
+    html += '<div class="ps-group"><label class="ps-check">'
+      + '<input type="checkbox" id="psNoFill" '+(d.noFill?'checked':'')+' onchange="setPracticeDraft(\'noFill\',this.checked)">'
+      + escapeHtml(t('ps_no_fill')) + '</label>'
+      + '<div class="ps-hint">'+escapeHtml(t('ps_no_fill_note'))+'</div></div>';
+  }
+  html += '<div class="ps-actions">'
+    + '<button class="ps-cancel" onclick="closePracticeSettings()">'+escapeHtml(t('ps_cancel'))+'</button>'
+    + '<button class="ps-ok" onclick="confirmPracticeSettings()">'+escapeHtml(t('ps_start_btn'))+'</button>'
+    + '</div></div></div>';
+  return html;
+}
+function openPracticeSettings(bank) {
+  var b = bank || state.currentBank || 'manual';
+  state.practiceDraft = defaultPracticeDraft(b);
+  var wrap = document.createElement('div');
+  wrap.innerHTML = practiceSettingHtml(b);
+  document.body.appendChild(wrap.firstChild);
+}
+function closePracticeSettings() {
+  var old = document.getElementById('practiceSettingsOverlay');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  state.practiceDraft = null;
+}
+function setPracticeDraft(key, val) {
+  var d = state.practiceDraft || defaultPracticeDraft();
+  d[key] = val;
+  if (key === 'order' && val === 'random') d.reset = true;
+  state.practiceDraft = d;
+  var old = document.getElementById('practiceSettingsOverlay');
+  if (!old || !old.parentNode) return;
+  var wrap = document.createElement('div');
+  wrap.innerHTML = practiceSettingHtml(d.bank);
+  old.parentNode.replaceChild(wrap.firstChild, old);
+}
+function confirmPracticeSettings() {
+  var d = state.practiceDraft || defaultPracticeDraft();
+  var bank = d.bank || state.currentBank || 'manual';
+  var random = d.order === 'random';
+  closePracticeSettings();
+  startPractice(bank, { reset: !!d.reset || random, random: random, noFill: !!d.noFill });
+}
+
+function startPractice(bank, opts) {
+  var o = opts || {};
+  var noFill = (typeof o.noFill === 'boolean') ? o.noFill : !!state.practiceNoFill;
+  var reset = !!o.reset;
+  var random = !!o.random;
   state.currentBank = bank;
   state.currentMode = 'practice';
   state.paperSession = null;
   state.recGuards = {};
-  var rawQuestions = bankPracticePoolOf(bank);
+  state.practiceNoFill = noFill;
+  var rawQuestions = bankPracticePoolOf(bank, noFill);
   if (rawQuestions.length === 0) { alert(t('no_questions')); return; }
 
-  var sk = bankPracticeRoundKey(bank);
-  var progress = state.practiceProgress[sk] || 0;
+  var sk = bankPracticeRoundKey(bank, noFill);
+  var progress = reset ? 0 : (state.practiceProgress[sk] || 0);
   // 2026-12-09：所有筛选项（含按部门选具体部门）都记进度、续练、满一轮归零。
   // 2026-12-29：满一轮或从头开一轮时清空本轮跳过集合，保证下一轮原题正常出现。
-  if (progress >= rawQuestions.length) {
+  // 2026-12-30：设置框选「从头开始」也写回 progress=0，避免作答时 max(旧进度, idx+1) 跳题。
+  if (progress >= rawQuestions.length || reset) {
     state.practiceProgress[sk] = 0;
     progress = 0;
     practiceRoundClearSkips(sk);
@@ -28877,7 +28993,7 @@ function startPractice(bank) {
   }
   if (progress === 0) {
     practiceRoundClearSkips(sk);
-    rawQuestions = wrongPriorityPracticeList(rawQuestions);
+    rawQuestions = wrongPriorityPracticeList(rawQuestions, random);
   }
 
   state.questions = prepareQuestions(rawQuestions);
