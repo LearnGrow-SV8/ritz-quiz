@@ -864,6 +864,11 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .admin-q-item .q-ans .q-ans-dim { color:var(--text-light); border:1px solid var(--border); border-radius:6px; padding:1px 7px; font-size:12px; line-height:1.5; }
 .admin-q-item .q-ans-miss { color:var(--danger); font-size:12px; font-weight:600; margin-top:5px; }
 .admin-btn-add { padding:8px 16px; border:1px dashed var(--border); border-radius:8px; background:var(--bg); font-size:13px; cursor:pointer; color:var(--text-light); width:100%; }
+/* 多选题「选项随机」开关（2026-12-30）：只用黑/白/丽思蓝，不引入新色 */
+.ed-opt-random { margin-top:10px; padding:9px 11px; border:1px solid #C7DDF3; border-radius:8px; background:#fff; }
+.ed-opt-random-label { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; cursor:pointer; color:var(--text); }
+.ed-opt-random-label input { width:15px; height:15px; margin:0; accent-color:var(--primary); cursor:pointer; }
+.ed-opt-random-note { font-size:11px; color:var(--text-light); opacity:.8; margin:3px 0 0 22px; line-height:1.4; }
 .admin-btn-save { width:100%; padding:14px; border:none; border-radius:10px; background:var(--primary); color:#fff; font-size:16px; font-weight:600; cursor:pointer; margin-top:16px; }
 .admin-btn-delete { width:100%; padding:14px; border:none; border-radius:10px; background:var(--danger); color:#fff; font-size:14px; font-weight:600; cursor:pointer; margin-top:8px; }
 .admin-btn-copy, .admin-btn-next { width:100%; padding:14px; border:none; border-radius:10px; background:var(--primary-soft); color:var(--primary); font-size:14px; font-weight:600; cursor:pointer; margin-top:8px; }
@@ -2474,7 +2479,7 @@ function refreshBlacklistPolled(timeoutMs) {
 // 静态站没有服务端推送，老标签页只能靠用户手动强刷。这里借 admin_state 同班车
 // 下发一个 clientRelease：发现与内置版本不一致就自动重载一次（带本地去重，绝不循环）。
 // 发布新版本时：改 APP_RELEASE → 用 __bump_client_release.py 写云端 clientRelease。
-var APP_RELEASE = '20261223b';
+var APP_RELEASE = '20261230a';
 var APP_RELEASE_HANDLED_KEY = 'appReleaseHandled';
 var sbLastRosterFetchOk = false;
 
@@ -12083,6 +12088,48 @@ function qIsCorrect(q, ans) {
   return true;
 }
 
+// ===== 多选题「选项随机」（2026-12-30）=====
+// 唯一出口：qRandomOptionBankIdx(q) 只被 prepareQuestions() 在洗牌前调用，
+// 返回本次要展示的【题库选项下标】；后续洗牌 / _optOrder / correct_answer
+// 全部沿用原来那一套逻辑，判分(qIsCorrect/raceGrade)、小结(reviewAnswerDiffHtml)、
+// 答卷映射(ua/ca 存题库下标)因此自动同源，不新增任何第二套口径。
+// 规则：仅 q.optRandom === true 的多选题生效；从「正确池」「错误池」各随机抽
+// 一部分，展示总数最多 Q_OPT_RANDOM_SHOW 项；正确项数 k 本身也随机（1..可行上限），
+// 所以「有几个正确答案」不固定，无法靠数选项或背少数错误答案反推。
+// 每次进入一轮取题（startPractice/startExam/startRace/补考…）重新抽一次，
+// 同一轮内 state.questions 不变，重绘不会换选项。
+var Q_OPT_RANDOM_SHOW = 4;
+// 管理端提示用：本题有几个错误选项。没有错误项时随机抽取无从谈起，
+// 编辑页会把开关置灰并说明原因，避免「开了却没效果」的错误指引。
+function qWrongOptionCountOf(q) {
+  var opts = (q && q.options) || [], ca = (q && q.correct_answer) || [], n = 0;
+  for (var i = 0; i < opts.length; i++) {
+    var isCor = (opts[i] && typeof opts[i].correct === 'boolean')
+      ? opts[i].correct : (ca.indexOf(i) >= 0);
+    if (!isCor) n++;
+  }
+  return n;
+}
+function qRandomOptionBankIdx(q) {
+  if (!q || q.type !== 'multiple' || q.optRandom !== true) return null;
+  var opts = q.options || [], ca = q.correct_answer || [];
+  var rights = [], wrongs = [];
+  for (var i = 0; i < opts.length; i++) {
+    var isCor = (opts[i] && typeof opts[i].correct === 'boolean')
+      ? opts[i].correct : (ca.indexOf(i) >= 0);
+    if (isCor) rights.push(i); else wrongs.push(i);
+  }
+  if (!rights.length || !wrongs.length) return null; // 缺任一侧 → 不裁剪
+  var n = Math.min(Q_OPT_RANDOM_SHOW, rights.length + wrongs.length);
+  if (n < 2) return null;
+  var kMin = Math.max(1, n - wrongs.length);
+  var kMax = Math.min(n - 1, rights.length);
+  if (kMin > kMax) return null;
+  var k = kMin + Math.floor(Math.random() * (kMax - kMin + 1));
+  var pick = function (pool, cnt) { return shuffleArray(pool).slice(0, cnt); };
+  return pick(rights, k).concat(pick(wrongs, n - k));
+}
+
 function prepareQuestions(questions) {
   var result = [];
   for (var i=0; i<questions.length; i++) {
@@ -12091,14 +12138,19 @@ function prepareQuestions(questions) {
     if (copy.type !== 'fill' && copy.options && copy.options.length > 1) {
       // Keep a mapping shuffled-index -> bank-index so exam answer sheets can
       // be recorded against the BANK option order (stable across sessions).
-      var orig = copy.options;
+      // bankOpts 永远是题库原始顺序（_optOrder 的基准，不参与裁剪）；
+      // orig 是本次展示用的选项源，多选题开了 optRandom 时会被裁成子集。
+      var bankOpts = copy.options;
+      var orig = bankOpts;
+      var showIdx = qRandomOptionBankIdx(copy);
+      if (showIdx) orig = showIdx.map(function (bi) { return bankOpts[bi]; });
       copy.options = shuffleArray(orig);
-      copy._optOrder = copy.options.map(function(o) { return orig.indexOf(o); });
+      copy._optOrder = copy.options.map(function(o) { return bankOpts.indexOf(o); });
       if (copy.type === 'sort') {
         // 排序题：correct_answer 是"题库下标的有序序列"。选项照样洗牌，
         // 但要把这个正确序列换算成【显示下标】序列，学员排出的也是显示下标。
-        var bankCor = (copy.correct_answer && copy.correct_answer.length === orig.length)
-          ? copy.correct_answer : orig.map(function (_, bi) { return bi; });
+        var bankCor = (copy.correct_answer && copy.correct_answer.length === bankOpts.length)
+          ? copy.correct_answer : bankOpts.map(function (_, bi) { return bi; });
         copy.correct_answer = bankCor.map(function (bi) { return copy._optOrder.indexOf(bi); });
       } else {
         copy.correct_answer = [];
@@ -38894,6 +38946,9 @@ function adminSmartImportApply() {
   set('qExplanationCn', d.explanationCn); set('qExplanationEn', d.explanationEn);
   var area = document.getElementById('qOptionsArea');
   if (area) {
+    // 一键导入重绘选项区，保留已勾选的「选项随机」，不因导入把配置清掉。
+    var rndEl = document.getElementById('qOptRandom');
+    d.optRandom = !!(rndEl && rndEl.checked);
     area.innerHTML = adminRenderOptionsOrFill(d);
     adminAutoGrowAll(area);
   }
@@ -39000,12 +39055,19 @@ function adminDraftSnapshot() {
     sectionEn: ((document.getElementById('qSectionEn') || {}).value || ''),
     options: options,
     correctIdx: correctIdx,
-    fillAnswers: fillAnswers
+    fillAnswers: fillAnswers,
+    // 多选题「选项随机」开关：随草稿走，编辑中刷新/恢复不会丢配置。
+    optRandom: !!(function () {
+      var r = document.getElementById('qOptRandom');
+      return r && r.checked;
+    })()
   };
 }
 // Turn a form snapshot back into the question object a save would produce.
 function adminDraftToQuestion(snap) {
   var q = { number: snap.number, type: snap.type };
+  // 多选题「选项随机」：只存 true，题目体积增量约 15 B；读取时按 type 判定。
+  if (snap.optRandom && snap.type === 'multiple') q.optRandom = true;
   var qCn = snap.questionCn, qEn = snap.questionEn;
   q.question = (qCn && qEn) ? (qEn + '\n' + qCn) : (qCn || qEn);
   if (qCn) q.question_cn = qCn;
@@ -39385,6 +39447,26 @@ function adminRenderOptionsOrFill(q) {
     }
     html += '</div>';
     html += '<button class="admin-btn-add" onclick="adminAddOption()">\u2795 ' + (state.lang === 'en' ? 'Add Option' : '\u6dfb\u52a0\u9009\u9879') + '</button>';
+    // 多选题「选项随机」开关（2026-12-30）：只在此题型出现，状态随题目存进云端题库。
+    // 换题型 / 一键导入会重绘本区，调用方负责把旧勾选读回来传进 q.optRandom。
+    if (q.type === 'multiple') {
+      var enR = state.lang === 'en';
+      var noWrong = qWrongOptionCountOf(q) === 0;
+      var tipR = noWrong
+        ? (enR ? 'This question has no incorrect options, so a random mix cannot be built. Add at least one incorrect option first.'
+               : '\u672c\u9898\u6ca1\u6709\u9519\u8bef\u9009\u9879\uff0c\u65e0\u6cd5\u968f\u673a\u62bd\u53d6\u6b63\u786e\u4e0e\u9519\u8bef\u9009\u9879\uff1b\u8bf7\u5148\u8865\u5145\u81f3\u5c11\u4e00\u4e2a\u9519\u8bef\u9009\u9879\u3002')
+        : (enR ? 'When on, each time this question is shown only a random subset of its correct and incorrect options appears; the number of correct options also varies, so answers cannot be memorised.'
+               : '开启后，学员每次看到这道题只出现随机抽取的部分正确与错误选项，正确选项的数量也会变化，无法靠背答案关键词或只背少数错误选项作答。');
+      html += '<div class="ed-opt-random" title="' + escapeHtml(tipR) + '">';
+      html += '<label class="ed-opt-random-label"><input type="checkbox" id="qOptRandom"'
+        + (q.optRandom === true && !noWrong ? ' checked' : '') + (noWrong ? ' disabled' : '') + '> '
+        + (enR ? 'Randomize options (anti-memorisation)' : '\u968f\u673a\u62bd\u53d6\u9009\u9879\uff08\u9632\u80cc\u7b54\u6848\uff09') + '</label>';
+      html += '<div class="ed-opt-random-note">'
+        + (noWrong
+            ? (enR ? 'Add an incorrect option to enable this' : '\u672c\u9898\u6682\u65e0\u9519\u8bef\u9009\u9879\uff0c\u9700\u5148\u8865\u5145\u9519\u8bef\u9009\u9879')
+            : (enR ? 'A random mix of correct and incorrect options each time' : '\u6bcf\u6b21\u968f\u673a\u51fa\u73b0\u90e8\u5206\u6b63\u786e\u4e0e\u9519\u8bef\u9009\u9879')) + '</div>';
+      html += '</div>';
+    }
   }
   return html;
 }
@@ -39511,6 +39593,9 @@ function adminOnTypeChange() {
   var type = document.getElementById('qType').value;
   var area = document.getElementById('qOptionsArea');
   var prev = adminReadCurrentOptions();
+  // 重绘选项区会重建「选项随机」开关，先读回旧勾选再传进去（切回多选时不丢配置）。
+  var rndEl = document.getElementById('qOptRandom');
+  var optRandomOn = !!(rndEl && rndEl.checked);
   var nextItems = [];
 
   if (type === 'fill') {
@@ -39539,7 +39624,7 @@ function adminOnTypeChange() {
   if (type === 'fill') {
     fakeQ = { type: 'fill', fill_answers: nextItems.map(function (x) { return x.text; }) };
   } else {
-    fakeQ = { type: type, options: nextItems };
+    fakeQ = { type: type, options: nextItems, optRandom: optRandomOn };
   }
   area.innerHTML = adminRenderOptionsOrFill(fakeQ);
   adminAutoGrowAll(area);
