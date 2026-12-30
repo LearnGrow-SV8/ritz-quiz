@@ -194,6 +194,10 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Mi
 .progress-fill { height:100%; background:linear-gradient(90deg,var(--primary),var(--primary-light)); transition:width 0.3s; }
 
 .q-nav { display:flex; gap:10px; margin-top:16px; }
+/* 顺序练习「跳过本题」：备选功能，降级为确认答案下一行的小号灰色按钮 */
+.skip-btn-row { display:flex; justify-content:flex-end; margin-top:8px; }
+.skip-link-btn { background:transparent; border:1px solid var(--border); color:var(--text-light); font-size:12px; font-weight:400; padding:6px 12px; border-radius:6px; cursor:pointer; }
+.skip-link-btn:disabled { opacity:0.45; cursor:not-allowed; }
 .nav-btn { flex:1; padding:12px; border-radius:10px; border:none; font-size:15px; font-weight:600; cursor:pointer; transition:all 0.15s; }
 .nav-btn:active { transform:scale(0.97); }
 .nav-btn.primary { background:var(--primary); color:#fff; }
@@ -6182,11 +6186,12 @@ var I18N = {
   practice_round_done: {cn:'已完成一轮', en:'Round done'},
   practice_next_round: {cn:'下一轮从 0/{n} 开始', en:'Next round starts at 0/{n}'},
   btn_skip: {cn:'跳过本题', en:'Skip'},
-  btn_skip_used: {cn:'本题已跳过', en:'Already skipped'},
-  btn_skip_out: {cn:'跳过已满', en:'No skips left'},
+  btn_skip_used: {cn:'本题本轮已跳过', en:'Already skipped this round'},
+  btn_skip_out: {cn:'本轮跳过次数已用完', en:'Round skip limit reached'},
   btn_skip_last: {cn:'末题请作答', en:'Answer last Q'},
   skip_quota_tip: {cn:'本轮可跳过 {n}/{m} 题，计入进度、不计正确率、不进错题本', en:'Skips this round: {n}/{m} — counts toward progress, not accuracy or error notebook'},
-  skip_notice: {cn:'您已跳过该题，下一轮刷题将继续出现', en:'You skipped this question; it will appear again in the next round'},
+  skip_out_tip: {cn:'本轮跳过次数已用完（上限 {m} 题），下一轮刷题恢复', en:'Round skip limit reached ({m} skips); resets in the next round'},
+  skip_notice: {cn:'您已跳过上一题，下一轮刷题将继续出现', en:'You skipped the previous question; it will appear again in the next round'},
   filter_no_fill: {cn:'暂不练默写题', en:'Hide fill-in-the-blank'},
   filter_no_fill_note: {cn:'仅影响顺序练习，不影响模拟考试与答题赛', en:'Sequential practice only; mock exams and quizzes are unchanged'},
   random30: {cn:'随机30题', en:'Random 30'},
@@ -25855,8 +25860,16 @@ function renderQuestion() {
   } else {
     html += '<div class="q-nav">';
     html += '<button class="nav-btn secondary" onclick="prevQuestion()" '+(idx===0?'disabled':'')+'>'+t('btn_prev')+'</button>';
+    if (!state.showAnswer) {
+      html += '<button class="nav-btn primary" onclick="submitAnswer()">'+t('btn_submit')+'</button>';
+    }
+    if (state.showAnswer) {
+      html += '<button class="nav-btn primary" onclick="nextQuestion()" '+(idx===total-1?'disabled':'')+'>'+t('btn_next')+'</button>';
+    }
+    html += '</div>';
     if (state.currentMode === 'practice' && !state.showAnswer) {
-      // 顺序练习「跳过本题」：每轮总配额 = 总题数 10%，同题本轮只跳一次，末题不可跳
+      // 顺序练习「跳过本题」：备选功能，小号灰色按钮单独放在确认答案下一行；
+      // 每轮总配额 = 总题数 10%，同题本轮只跳一次，末题不可跳
       var _rk = bankPracticeRoundKey();
       var _quota = skipQuotaOf(total);
       var _left = Math.max(0, _quota - practiceSkipUsedOf(_rk));
@@ -25865,18 +25878,14 @@ function renderQuestion() {
       var _skipLabel = (idx >= total - 1) ? t('btn_skip_last')
         : _already ? t('btn_skip_used')
         : (_left <= 0) ? t('btn_skip_out') : t('btn_skip');
-      html += '<button class="nav-btn secondary" style="flex:0 0 auto;font-size:13px;padding:12px 12px;" '
-        + 'onclick="skipPracticeQuestion()" '+(_skipOff?'disabled':'')
-        + ' title="'+escapeHtml(t('skip_quota_tip').replace('{n}', String(_left)).replace('{m}', String(_quota)))+'">'
-        + escapeHtml(_skipLabel)+'</button>';
+      var _skipTip = (_left <= 0 && !_already && idx < total - 1)
+        ? t('skip_out_tip').replace('{m}', String(_quota))
+        : t('skip_quota_tip').replace('{n}', String(_left)).replace('{m}', String(_quota));
+      html += '<div class="skip-btn-row">'
+        + '<button class="skip-link-btn" onclick="skipPracticeQuestion()" '+(_skipOff?'disabled':'')
+        + ' title="'+escapeHtml(_skipTip)+'">'
+        + escapeHtml(_skipLabel)+'</button></div>';
     }
-    if (!state.showAnswer) {
-      html += '<button class="nav-btn primary" onclick="submitAnswer()">'+t('btn_submit')+'</button>';
-    }
-    if (state.showAnswer) {
-      html += '<button class="nav-btn primary" onclick="nextQuestion()" '+(idx===total-1?'disabled':'')+'>'+t('btn_next')+'</button>';
-    }
-    html += '</div>';
     if (idx === total - 1 && state.showAnswer) {
       if (state.paperSession) {
         // 专项卷 / 错题重做：完成提示不放正文里（挂在解析下面根本看不见），
