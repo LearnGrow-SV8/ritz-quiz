@@ -9638,6 +9638,41 @@ function adminRosterParseFile(buf, name) {
   return Promise.resolve(parseRosterGrid(rosterGridFromText(rosterDecodeText(buf))));
 }
 
+// ===== 导入名册后自动预留工号（2026-12-31 用户定稿：默认在最大工号后预留 30 个，无需每次单独设置）=====
+// 唯一出口 rosterAutoReserveOf(rows)：给「导入解析出的名册」补一段空姓名行，随同一次
+// adminPublishNameRoster 发布，不再需要管理员去页底「按范围添加预留工号」手填起止号。
+// 锚点口径：只取导入文件里**有姓名**的行、且工号是纯数字的最大值为 anchor；
+//   · 只认有姓名行 ⇒ 平台自己导出的、已含预留段的名册再导入时锚点不抬高，预留段不逐年外扩；
+//   · 只认纯数字 ⇒ 非数字工号体系（如 A123）不参与，anchor=0 时整段不生成，导入照旧可发布；
+//   · 生成区间固定 anchor+1 … anchor+ROSTER_AUTO_RESERVE，已存在的工号（含文件自带的
+//     预留行 / 有姓名行）一律跳过不覆盖；生成的空行结构与 adminRosterAddRange 的 {cn:'',en:''} 同源。
+// 返回 { rows, added, from, to, anchor }：rows 是新对象（不改动入参），added 供预览/确认文案用。
+var ROSTER_AUTO_RESERVE = 30;
+function rosterAutoReserveOf(rows) {
+  var out = {}, anchor = 0, total = 0;
+  for (var k in (rows || {})) {
+    out[k] = rows[k];
+    total++;
+    var v = rows[k] || {};
+    if (!v.cn && !v.en) continue;                 // 无姓名的预留行不抬锚点
+    var e = normEmpNo(k);
+    if (!/^\d+$/.test(e)) continue;               // 非纯数字工号不抬锚点
+    var n = parseInt(e, 10);
+    if (isFinite(n) && n > anchor) anchor = n;
+  }
+  if (!anchor) return { rows: out, added: [], from: 0, to: 0, anchor: 0 };
+  var added = [], from = anchor + 1, to = anchor + ROSTER_AUTO_RESERVE;
+  for (var i = from; i <= to; i++) {
+    if (total >= ROSTER_MAX) break;               // 与发布载荷 ids.slice(0, ROSTER_MAX) 同口径
+    var ne = normEmpNo(String(i));
+    if (!ne || out[ne] !== undefined) continue;
+    out[ne] = { cn: '', en: '' };
+    added.push(ne);
+    total++;
+  }
+  return { rows: out, added: added, from: from, to: to, anchor: anchor };
+}
+
 // —— 与当前名册的差异（导入前给管理员过目）——
 function adminRosterDiff(rows) {
   var cur = loadNameRoster(), old = cur.rows || {};
@@ -9936,12 +9971,16 @@ function adminRosterStageImport(parsed, fname) {
       parsed.rows[e2].hire = normHireDate(curRows[e2].hire);
     }
   }
+  // 自动预留（唯一出口）：以这份文件里有姓名的最大数字工号为锚补 30 个空号，
+  // 与文件行一起进同一次发布；diff / conflicts / 预览 / 确认文案全部基于这同一份 rows。
+  var ar = rosterAutoReserveOf(parsed.rows);
   adminState.rosterPending = {
-    rows: parsed.rows,
+    rows: ar.rows,
     issues: parsed.issues || [],
     name: fname || '',
-    diff: adminRosterDiff(parsed.rows),
-    conflicts: adminRosterConflicts(parsed.rows),
+    autoReserve: { added: ar.added, from: ar.from, to: ar.to, anchor: ar.anchor },
+    diff: adminRosterDiff(ar.rows),
+    conflicts: adminRosterConflicts(ar.rows),
     ts: Date.now()
   };
   adminRosterMsg('');
@@ -9959,9 +9998,16 @@ function adminRosterConfirmImport() {
   var total = 0;
   for (var k in p.rows) total++;
   var lvN = (d.lvChanged || []).length, hireN = (d.hireChanged || []).length, deptN = (d.deptChanged || []).length;
+  var ar = p.autoReserve || { added: [], from: 0, to: 0, anchor: 0 };
+  var arN = (ar.added || []).length;
+  var arLine = ar.anchor
+    ? (en
+      ? '· ' + arN + ' IDs auto-reserved after the highest ID ' + ar.anchor + ' (range ' + ar.from + '–' + ar.to + ')\n'
+      : '· 自动预留 ' + arN + ' 个工号（最大工号 ' + ar.anchor + ' 之后：' + ar.from + '–' + ar.to + '）\n')
+    : '';
   var msg = en
-    ? 'Apply this roster?\n\n· ' + total + ' employee IDs in the file\n· ' + d.added.length + ' new\n· ' + d.removed.length + ' removed → marked as "left the hotel"\n· ' + d.renamed.length + ' name change(s)\n· ' + lvN + ' level change(s)\n· ' + deptN + ' department change(s)\n· ' + hireN + ' hire date change(s)\n\nAfter publishing, ONLY these IDs can register and sign in.'
-    : '确认导入这份名册？\n\n· 文件里共 ' + total + ' 个工号\n· 新增 ' + d.added.length + ' 个\n· 移除 ' + d.removed.length + ' 个（自动标为「已离职」）\n· 姓名变更 ' + d.renamed.length + ' 个\n· 级别变更 ' + lvN + ' 个\n· 部门变更 ' + deptN + ' 个\n· 入职日期变更 ' + hireN + ' 个\n\n发布后，只有名册里的工号能注册和登录。';
+    ? 'Apply this roster?\n\n· ' + total + ' employee IDs in the file\n· ' + d.added.length + ' new\n' + arLine + '· ' + d.removed.length + ' removed → marked as "left the hotel"\n· ' + d.renamed.length + ' name change(s)\n· ' + lvN + ' level change(s)\n· ' + deptN + ' department change(s)\n· ' + hireN + ' hire date change(s)\n\nAfter publishing, ONLY these IDs can register and sign in.'
+    : '确认导入这份名册？\n\n· 文件里共 ' + total + ' 个工号\n· 新增 ' + d.added.length + ' 个\n' + arLine + '· 移除 ' + d.removed.length + ' 个（自动标为「已离职」）\n· 姓名变更 ' + d.renamed.length + ' 个\n· 级别变更 ' + lvN + ' 个\n· 部门变更 ' + deptN + ' 个\n· 入职日期变更 ' + hireN + ' 个\n\n发布后，只有名册里的工号能注册和登录。';
   if (!confirm(msg)) return;
   adminRosterMsg(en ? 'Publishing…' : '正在发布…');
   adminPublishNameRoster(p.rows).then(function (ok) {
@@ -32761,10 +32807,13 @@ function adminRosterPendingHtml(p) {
   html += '<div class="profile-form">';
   html += '<h4 style="margin:0 0 6px;">📄 ' + escapeHtml(p.name || (en ? 'Pasted roster' : '粘贴的名册')) + '</h4>';
   html += '<div class="stats-summary" style="margin:6px 0 10px;">';
+  var ar = p.autoReserve || { added: [], from: 0, to: 0, anchor: 0 };
+  var arN = (ar.added || []).length;
   var cells = [
     [total, en ? 'IDs' : '工号'],
     [named, en ? 'With names' : '有姓名'],
     [reserved, en ? 'Reserved' : '预留'],
+    [arN, en ? 'Auto-reserved' : '自动预留'],
     ['+' + d.added.length, en ? 'New' : '新增'],
     ['−' + d.removed.length, en ? 'Removed' : '移除'],
     [d.renamed.length, en ? 'Renamed' : '改名'],
@@ -32782,6 +32831,16 @@ function adminRosterPendingHtml(p) {
       : '没有识别到任何入职日期。发布前请检查日期列（支持 2026-09-10 / 2026/9/10 / 2026年9月10日 / Excel 日期格式）。') + '</div>';
   }
   html += '</div>';
+  // 自动预留说明：管理员在按「确认并发布」前就能看到这段空号是平台自动补的，不用去页底手填。
+  if (ar.anchor) {
+    html += '<div class="sync-note" style="font-size:11.5px;color:#5b6472;">🔒 ' + (en
+      ? (arN
+        ? arN + ' IDs auto-reserved after the highest ID ' + ar.anchor + ' (' + ar.from + '–' + ar.to + ') — no manual setup needed.'
+        : 'All ' + ROSTER_AUTO_RESERVE + ' reserved IDs after the highest ID ' + ar.anchor + ' are already on the roster — no manual setup needed.')
+      : (arN
+        ? '已在最大工号 ' + ar.anchor + ' 之后自动预留 ' + arN + ' 个工号（' + ar.from + '–' + ar.to + '），无需单独设置。'
+        : '最大工号 ' + ar.anchor + ' 之后的 ' + ROSTER_AUTO_RESERVE + ' 个预留工号已全部在名册中，无需单独设置。')) + '</div>';
+  }
 
   if (p.issues && p.issues.length) {
     html += '<div class="sync-note" style="font-size:11.5px;color:#9a6b00;">⚠️ ' + (en
@@ -32879,8 +32938,8 @@ function adminRosterPanelHtml() {
   html += '<div class="q-card" style="margin-top:10px;"><div class="profile-form">';
   html += '<h4 style="margin:0 0 6px;">📥 ' + (en ? 'Import roster (Excel / CSV)' : '一键导入员工名册（Excel / CSV）') + '</h4>';
   html += '<div class="sync-note" style="font-size:12px;margin-bottom:8px;">' + (en
-    ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID, hire date (optional). The first row may be a header. Rows with only an ID reserve that ID for a new hire.'
-    : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号、入职日期（可选）），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。') + '</div>';
+    ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID, hire date (optional). The first row may be a header. Rows with only an ID reserve that ID for a new hire. Import auto-reserves ' + ROSTER_AUTO_RESERVE + ' more IDs after the highest ID.'
+    : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号、入职日期（可选）），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。导入后会在最大工号后自动预留 ' + ROSTER_AUTO_RESERVE + ' 个工号。') + '</div>';
   html += '<label class="rz-file">📄 ' + (en ? 'Choose file & preview differences' : '选择文件并预览差异')
     + '<input type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none" onchange="adminRosterFileChosen(this)"></label>';
   html += '<button class="action-btn nav-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRosterTemplateDl()">⬇️ '
@@ -36423,8 +36482,8 @@ function adminUnifiedRosterHtml(statusLine, en) {
   html += '<div class="q-card" style="margin-top:10px;">';
   html += '<b>➕ ' + (en ? 'Add reserved IDs by range' : '按范围添加预留工号') + '</b>';
   html += '<div class="sync-note" style="font-size:12px;margin:6px 0 8px;">' + (en
-    ? 'Reserve a block of employee IDs for new hires: enter the start and end IDs and they join the roster as reserved placeholders (registration allowed later).'
-    : '给尚未入职的新员工预留一批工号：输入起止工号，区间内的工号会作为预留加入名册（学员之后可用它注册）。') + '</div>';
+    ? 'Each roster import already auto-reserves ' + ROSTER_AUTO_RESERVE + ' IDs after the highest employee ID — no setup needed. Use this only to add an extra block: enter the start and end IDs and they join the roster as reserved placeholders (registration allowed later).'
+    : '每次导入名册时，平台已默认在最大工号后自动预留 ' + ROSTER_AUTO_RESERVE + ' 个工号，无需单独设置。这里只用于额外追加一批：输入起止工号，区间内的工号会作为预留加入名册（学员之后可用它注册）。') + '</div>';
   html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">';
   html += '<input type="number" id="rsvFrom" placeholder="' + (en ? 'From ID' : '起始工号') + '" style="width:130px;padding:8px 10px;border:1px solid var(--a-line);border-radius:8px;font-size:13px;">';
   html += '<span style="color:var(--a-i4);">—</span>';
@@ -36443,8 +36502,8 @@ function adminUnifiedRosterHtml(statusLine, en) {
   if (impOpen) {
     html += '<div class="profile-form" style="margin-top:10px;">';
     html += '<div class="sync-note" style="font-size:12px;margin-bottom:8px;">' + (en
-      ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID, hire date (optional). The first row may be a header. Rows with only an ID reserve that ID for a new hire.'
-      : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号、入职日期（可选）），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。') + '</div>';
+      ? 'Columns can be in any order — recommended: level (T/L/S/B/A/G, optional), English name, Chinese name, employee ID, hire date (optional). The first row may be a header. Rows with only an ID reserve that ID for a new hire. Import auto-reserves ' + ROSTER_AUTO_RESERVE + ' more IDs after the highest ID.'
+      : '列顺序不限（推荐：级别 T/L/S/B/A/G（可选）、英文名、中文名、工号、入职日期（可选）），首行是表头也可以。只填工号、姓名留空的行 = 给新员工预留。级别用于部门奖加权：T/L/S ×1、B/A ×1.5、G ×2。导入后会在最大工号后自动预留 ' + ROSTER_AUTO_RESERVE + ' 个工号。') + '</div>';
     html += '<label class="rz-file">📄 ' + (en ? 'Choose file & preview differences' : '选择文件并预览差异')
       + '<input type="file" accept=".xlsx,.csv,.txt,.tsv" style="display:none" onchange="adminRosterFileChosen(this)"></label>';
     html += '<button class="action-btn nav-btn secondary" style="width:100%;margin-top:8px;" onclick="adminRosterTemplateDl()">⬇️ '
