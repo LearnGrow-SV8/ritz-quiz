@@ -6228,6 +6228,7 @@ var I18N = {
   filter_no_fill_note: {cn:'仅影响顺序练习，不影响模拟考试与答题赛', en:'Sequential practice only; mock exams and quizzes are unchanged'},
   ps_title: {cn:'顺序练习设置', en:'Practice Settings'},
   ps_scope: {cn:'{name} · {n} 题 · 已练 {done}/{total}', en:'{name} · {n} Qs · Done {done}/{total}'},
+  ps_scope_nofill: {cn:'{name} · {n} 题 · 已练 {done}/{total}（不含默写题）', en:'{name} · {n} Qs · Done {done}/{total} (no fill-in-the-blank)'},
   ps_start_label: {cn:'开始方式', en:'Start'},
   ps_continue: {cn:'继续练习', en:'Continue'},
   ps_from_start: {cn:'从头开始', en:'Start Over'},
@@ -6237,6 +6238,8 @@ var I18N = {
   ps_random_note: {cn:'随机顺序将从第 1 题开始新一轮', en:'Random order starts a new round from Q1'},
   ps_reset_note: {cn:'将从第 1 题重新开始本轮', en:'This round restarts from Q1'},
   ps_zero_hint: {cn:'尚未开始，将从第 1 题练起', en:'Not started yet — begins at Q1'},
+  ps_zero_hint_nofill: {cn:'这种练法尚未开始，将从第 1 题练起', en:'First round in this mode — begins at Q1'},
+  ps_continue_at: {cn:'将从第 {n} 题继续练习', en:'Continue from Q{n}'},
   ps_no_fill: {cn:'暂不练习默写题', en:'Skip fill-in-the-blank'},
   ps_no_fill_note: {cn:'这次练习跳过默写题，其他考试照常', en:'Fill-in-the-blank skipped in this practice only'},
   ps_start_btn: {cn:'开始答题', en:'Start Practice'},
@@ -28960,11 +28963,19 @@ function practiceSettingHtml(bank) {
   var pgFull = bankPracticeProgressOf(b, full.length, false);
   var pgNoFill = bankPracticeProgressOf(b, bankPracticePoolOf(b, true).length, true);
   var pg = d.noFill ? pgNoFill : pgFull;
-  var scope = t('ps_scope').replace('{name}', getBankName(b))
+  // 2026-12-31：勾选「暂不练习默写题」会切到 @nofill 独立进度桶，进度归 0 容易被误读成
+  // 「进度被清空」，故给这一态的进度加「（不含默写题）」标注并换更明确的起步提示。仅文案，机制零改。
+  var scope = t(d.noFill ? 'ps_scope_nofill' : 'ps_scope').replace('{name}', getBankName(b))
     .replace('{n}', String(full.length)).replace('{done}', String(pg.done)).replace('{total}', String(pg.total));
+  // 2026-12-31：默认「继续练习」原本没有起点告知，只剩 498/503 让学员自己推算；
+  // 现在任何草稿组合都在同一行常驻告知起练题号，显示形式统一，只有数字按当前进度桶口径调整。
+  // 起点与 startPractice 的 currentIndex 同源（0-based 下标 done → 1-based 题号 done+1）；
+  // 满一轮时 startPractice 会归零重开，故起点为第 1 题，不越界成 total+1。
+  var startAt = pg.complete ? 1 : pg.done + 1;
   var hint = d.order === 'random' ? t('ps_random_note')
     : d.reset ? t('ps_reset_note')
-    : (pg.done === 0 ? t('ps_zero_hint') : '');
+    : (pg.done === 0 ? t(d.noFill ? 'ps_zero_hint_nofill' : 'ps_zero_hint')
+      : t('ps_continue_at').replace('{n}', String(startAt)));
   var html = '<div class="confirm-overlay" id="practiceSettingsOverlay">'
     + '<div class="confirm-box report-box" style="max-width:420px;">'
     + '<div class="confirm-title" style="margin-bottom:4px;">📖 '+escapeHtml(t('ps_title'))+'</div>'
