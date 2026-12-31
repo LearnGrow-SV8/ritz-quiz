@@ -6684,8 +6684,16 @@ var I18N = {
   ov_award_chart: {cn:'达标 vs 核销', en:'Eligible vs redeemed'},
   ov_dept_chart: {cn:'领先部门 · 加权分', en:'Top divisions · weighted'},
   ov_trend_chart: {cn:'按天参与趋势', en:'Daily participation'},
-  ov_lead_person: {cn:'领先个人', en:'Top performers'},
-  ov_lead_dept: {cn:'领先部门', en:'Top divisions'},
+  ov_lead_person: {cn:'个人榜', en:'Hotel-wide'},
+  ov_lead_dept: {cn:'部门榜', en:'Departments'},
+  ov_lead_ytd: {cn:'部门年度累计 · Division YTD', en:'Division YTD'},
+  ov_board_scope_person: {cn:'统计范围：本届赛事全体参赛绅士淑女，按答对题数、正确率、提交时间排序（与学员端全酒店榜同源）。', en:'Scope: all Ladies and Gentlemen in this round, ranked by correct answers, accuracy and submission time (same as the Hotel-wide board).'},
+  ov_board_scope_dept: {cn:'统计范围：本届所有参赛二级部门，按加权总分 ÷ 部门在册人数排序（与学员端部门排名同源）。', en:'Scope: all participating Departments, ranked by weighted total ÷ total department headcount (same as the Department board).'},
+  ov_board_scope_ytd: {cn:'统计范围：部门年度累计按逐月成绩实时累加，自 2027 年 1 月新赛事起产生；当前届次暂无年度累计数据。', en:'Scope: Division YTD accumulates monthly from the January 2027 round; no YTD data for the current round yet.'},
+  ov_cal_title: {cn:'打卡日历', en:'Check-in calendar'},
+  ov_cal_runs: {cn:'打卡 {d} 天 · 挑战 {n} 次', en:'{d} days · {n} attempts'},
+  ov_cal_detail: {cn:'当日明细', en:'Daily details'},
+  ov_cal_empty: {cn:'该范围内暂无打卡记录', en:'No check-ins in this period'},
   ov_top_n: {cn:'显示前', en:'Show top'},
   ov_all: {cn:'全部', en:'All'},
   ov_dept_rate: {cn:'部门参与率', en:'Participation rate'},
@@ -31847,6 +31855,20 @@ function raceOverviewSetTab(tab) {
   adminState.ovBoardTab = tab;
   render();
 }
+// 员工打卡日历（与总览统计范围同源；只存管理端状态，不碰学员端 state.raceCalMonth）
+function raceOverviewCalShift(delta) {
+  var m = adminState.ovCalMonth || '';
+  if (!/^\d{4}-\d{2}$/.test(m)) m = raceDayKeyBj(Date.now()).slice(0, 7);
+  var dt = new Date(parseInt(m.slice(0, 4), 10), parseInt(m.slice(5, 7), 10) - 1 + delta, 1);
+  var mm = dt.getMonth() + 1;
+  adminState.ovCalMonth = dt.getFullYear() + '-' + (mm < 10 ? '0' : '') + mm;
+  adminState.ovCalDay = '';
+  render();
+}
+function raceOverviewCalPickDay(k) {
+  adminState.ovCalDay = (adminState.ovCalDay === k) ? '' : k;
+  render();
+}
 function raceOverviewRefresh() {
   adminState.dashRaceTs = 0;
   try { dashFetchRace(); } catch (e) {}
@@ -32000,53 +32022,76 @@ function ovChartsHtml(en, d) {
     + ovTrendSvgHtml(d.trend) + '</div>';
   return h + '</div>';
 }
-function ovLeadRowHtml(en, r, rank) {
-  return '<div class="ov-row" onclick="' + r.click + '">'
-    + '<div class="ov-rank">' + (rank <= 3 ? '★' : rank) + '</div>'
-    + '<div class="ov-main"><div class="ov-name">' + escapeHtml(r.name) + '</div>'
-    + '<div class="ov-sub">' + escapeHtml(r.sub) + '</div></div>'
-    + '<div class="ov-num">' + escapeHtml(r.val) + '</div></div>';
+// 领先榜：布局与学员端排行榜同源（头像 + 姓名/徽章/段位 + 部门｜板块 + 右侧大数字/准确率），
+// 数据仍全部来自 raceOverviewData() 的官方榜单出口，不新算一套口径。
+function ovLeadPersonRowHtml(en, br, rank) {
+  var av = (typeof raceAvatarHtml === 'function')
+    ? raceAvatarHtml(br.cn, br.en, br.key, br.av, br.frame, 34)
+    : '<div style="width:34px;height:34px;border-radius:50%;background:#C7DDF3;"></div>';
+  var bdg = '';
+  try {
+    if (br.show) bdg = ' <span class="ov-board-tag" title="' + escapeHtml(raceBadgeName(br.show)) + '">'
+      + raceBadgeIcon(br.show) + ' ' + escapeHtml(raceBadgeName(br.show)) + '</span>';
+  } catch (e) {}
+  var tier = br.tier ? ' <span class="ov-board-tier">' + br.tier.icon + ' '
+    + escapeHtml(en ? br.tier.en : br.tier.cn) + '</span>' : '';
+  var bg = rank === 1 ? '#C7DDF3' : (rank <= 3 ? 'rgba(199,221,243,.55)' : '#000');
+  var fg = rank <= 3 ? '#000' : '#fff';
+  return '<div class="ov-board-row" onclick="raceOverviewOpenDrawer(\'emp\',\'' + jsKey(br.key) + '\')">'
+    + '<div class="ov-board-av">' + av
+    + '<span class="ov-board-rk" style="background:' + bg + ';color:' + fg + ';">' + rank + '</span></div>'
+    + '<div class="ov-board-main">'
+    + '<div class="ov-board-nm">' + escapeHtml(br.name) + bdg + tier + '</div>'
+    + '<div class="ov-board-sub">' + escapeHtml(deptDisplayName(raceBoardDeptLabel(br.div, br.dept)))
+    + '<span class="ov-board-sep">｜</span>' + escapeHtml(raceSecName(br.section || 'all')) + '</div>'
+    + '</div>'
+    + '<div class="ov-board-val"><b>' + (br.correct || 0) + '</b><small>' + (br.acc || 0) + '%</small></div>'
+    + '</div>';
+}
+function ovLeadDeptRowHtml(en, g, rank) {
+  var sub = g.people + (en ? ' participants · weighted total ' : ' 人参赛 · 加权总分 ') + g.weighted;
+  var lbl = g.avgMode ? (en ? 'avg score ' : '人均分 ') : (en ? 'weighted ' : '加权分 ');
+  return '<div class="ov-board-row" onclick="raceOverviewOpenDrawer(\'dept\',\'' + jsKey(g.unit) + '\')">'
+    + '<div class="ov-board-rank">' + rank + '</div>'
+    + '<div class="ov-board-main">'
+    + '<div class="ov-board-nm">' + escapeHtml(deptDisplayName(g.unit)) + '<span class="ov-board-caret">›</span></div>'
+    + '<div class="ov-board-sub">' + escapeHtml(sub) + '</div>'
+    + '</div>'
+    + '<div class="ov-board-val"><small class="ov-board-lbl">' + escapeHtml(lbl) + '</small><b>' + g.score + '</b><small>' + g.avgAcc + '%</small></div>'
+    + '</div>';
 }
 function ovLeadHtml(en, d) {
   var tab = adminState.ovBoardTab || 'person';
   var top = adminState.ovTopN;
   if (top !== 'all') top = parseInt(top, 10) || 10;
   var h = '<div class="q-card ov-card" style="margin-top:12px;">';
-  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">';
-  h += '<div class="tab-bar" style="margin:0;">'
+  h += '<div class="tab-bar" style="margin:0 0 8px;">'
     + '<div class="chip ' + (tab === 'person' ? 'active' : '') + '" onclick="raceOverviewSetTab(\'person\')">' + t('ov_lead_person') + '</div>'
-    + '<div class="chip ' + (tab === 'dept' ? 'active' : '') + '" onclick="raceOverviewSetTab(\'dept\')">' + t('ov_lead_dept') + '</div></div>';
-  h += '<div style="font-size:12px;color:#888;">' + t('ov_top_n') + ' <select class="admin-input" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;" onchange="raceOverviewSetTop(this.value)">';
+    + '<div class="chip ' + (tab === 'dept' ? 'active' : '') + '" onclick="raceOverviewSetTab(\'dept\')">' + t('ov_lead_dept') + '</div>'
+    + '<div class="chip ' + (tab === 'ytd' ? 'active' : '') + '" onclick="raceOverviewSetTab(\'ytd\')">' + t('ov_lead_ytd') + '</div></div>';
+  h += '<div style="font-size:11.5px;color:#888;margin:0 0 10px;line-height:1.5;">'
+    + escapeHtml(t(tab === 'person' ? 'ov_board_scope_person' : (tab === 'dept' ? 'ov_board_scope_dept' : 'ov_board_scope_ytd'))) + '</div>';
+  if (tab === 'ytd') {
+    h += '<div class="ov-ytd-empty">' + escapeHtml(t('ov_lead_ytd'))
+      + '<div style="font-size:12px;color:#888;margin-top:6px;">' + escapeHtml(t('ov_no_data')) + '</div></div>';
+    h += '</div>';
+    return h;
+  }
+  h += '<div style="display:flex;justify-content:flex-end;font-size:12px;color:#888;margin-bottom:6px;">'
+    + t('ov_top_n') + ' <select class="admin-input" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;" onchange="raceOverviewSetTop(this.value)">';
   var opts = [5, 10, 15, 20, 'all'];
   for (var oi = 0; oi < opts.length; oi++) {
     var ov = opts[oi];
     h += '<option value="' + ov + '"' + (String(adminState.ovTopN) === String(ov) ? ' selected' : '') + '>'
       + (ov === 'all' ? t('ov_all') : ov) + '</option>';
   }
-  h += '</select></div></div>';
-  var list = [], i;
-  if (tab === 'person') {
-    for (i = 0; i < d.board.length; i++) {
-      var br = d.board[i];
-      list.push({ name: br.name, sub: deptDisplayName(raceBoardDeptLabel(br.div, br.dept))
-        + ' · ' + br.correct + ' ' + t('race_unit_correct') + ' · ' + br.acc + '%',
-        val: br.correct + ' ' + t('race_unit_correct'),
-        click: "raceOverviewOpenDrawer('emp', '" + jsKey(br.key) + "')" });
-    }
-  } else {
-    for (i = 0; i < d.deptBoard.length; i++) {
-      var g = d.deptBoard[i];
-      var subDept = g.people + (en ? ' people' : ' 人参赛')
-        + ' · ' + g.avgAcc + '%';
-      list.push({ name: deptDisplayName(g.unit),
-        sub: subDept,
-        val: String(g.score),
-        click: "raceOverviewOpenDrawer('dept', '" + jsKey(g.unit) + "')" });
-    }
-  }
-  if (!list.length) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  h += '</select></div>';
+  var list = tab === 'person' ? d.board : d.deptBoard;
   var lim = (top === 'all') ? list.length : Math.min(top, list.length);
-  for (i = 0; i < lim; i++) h += ovLeadRowHtml(en, list[i], i + 1);
+  if (!lim) h += '<div class="ov-none">' + escapeHtml(t('ov_no_data')) + '</div>';
+  for (var i = 0; i < lim; i++) {
+    h += (tab === 'person') ? ovLeadPersonRowHtml(en, list[i], i + 1) : ovLeadDeptRowHtml(en, list[i], i + 1);
+  }
   h += '</div>';
   return h;
 }
@@ -32218,6 +32263,33 @@ function renderAdminRaceOverview() {
     + '.ov-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}'
     + '.ov-sub{font-size:11px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}'
     + '.ov-num{font-size:13px;font-weight:700;color:#000;white-space:nowrap;}'
+    + '.ov-board-row{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid #f0f2f5;cursor:pointer;}'
+    + '.ov-board-row:hover{background:#f7fbff;}'
+    + '.ov-board-av{position:relative;flex:0 0 auto;}'
+    + '.ov-board-rk{position:absolute;left:-3px;bottom:-3px;min-width:18px;height:18px;padding:0 2px;box-sizing:border-box;border-radius:10px;font-size:10px;font-weight:700;line-height:18px;text-align:center;border:1.5px solid #fff;}'
+    + '.ov-board-rank{width:32px;text-align:center;font-size:13px;font-weight:700;color:#000;flex:0 0 auto;}'
+    + '.ov-board-main{flex:1;min-width:0;}'
+    + '.ov-board-nm{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}'
+    + '.ov-board-sub{font-size:12px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px;}'
+    + '.ov-board-sep{color:#c8cdd3;margin:0 3px;}'
+    + '.ov-board-caret{color:#bbb;font-weight:400;margin-left:4px;}'
+    + '.ov-board-tag{display:inline-block;vertical-align:1px;margin-left:5px;padding:1px 6px;border-radius:9px;border:1px solid #C7DDF3;background:#f7fbff;color:#000;font-size:10.5px;font-weight:600;}'
+    + '.ov-board-tier{margin-left:4px;color:#000;font-size:12px;}'
+    + '.ov-board-val{text-align:right;flex:0 0 auto;color:#000;white-space:nowrap;}'
+    + '.ov-board-val b{display:block;font-size:16px;font-weight:700;}'
+    + '.ov-board-val small{display:block;font-size:12px;color:#888;}'
+    + '.ov-board-val .ov-board-lbl{font-size:11px;}'
+    + '.ov-ytd-empty{border:1px solid #e2e6ea;border-radius:10px;padding:16px;font-size:13px;font-weight:600;}'
+    + '.ov-cal-hd{display:flex;align-items:center;gap:8px;margin:4px 0 8px;}'
+    + '.ov-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;}'
+    + '.ov-cal-wd{text-align:center;font-size:11px;color:#888;padding:2px 0;}'
+    + '.ov-cal-cell{border:1px solid #eef1f4;border-radius:6px;padding:5px 2px;text-align:center;font-size:11px;min-height:46px;background:#fff;}'
+    + '.ov-cal-cell.has{border-color:#C7DDF3;background:#f2f7fc;cursor:pointer;}'
+    + '.ov-cal-cell.sel{border:1.5px solid #000;}'
+    + '.ov-cal-cell.empty{background:#fafbfc;color:#bbb;}'
+    + '.ov-cal-cell .d{font-size:11px;color:#888;}'
+    + '.ov-cal-cell .v{font-size:13px;font-weight:700;color:#000;line-height:1.3;}'
+    + '.ov-cal-cell .a{font-size:10.5px;color:#888;}'
     + '</style>';
   h += ovRangeBarHtml(en);
   if (!adminState.dashRaceMap || !adminState.dashRaceMap.__none) {
@@ -34367,6 +34439,83 @@ function dashRaceHtml(from, to, en) {
   return h;
 }
 
+// 员工打卡日历（管理端总览抽屉内）：与总览统计范围、榜单保持同一份 dashRaceMap.log，
+// 日期按北京时间统一出口 raceDayKeyBj，当日最佳成绩用 raceEntryBetter 与排行榜同源比较。
+function ovCalendarHtml(en, rr) {
+  var bnd = raceOverviewBounds(), from = bnd ? bnd.from : 0, to = bnd ? bnd.to : 0;
+  var byDay = {}, dayOrder = [], totalRuns = 0;
+  var logs = (rr && Array.isArray(rr.log)) ? rr.log : [];
+  for (var i = 0; i < logs.length; i++) {
+    var L = logs[i]; if (!L) continue;
+    var ts = L.ts || 0;
+    if (from && ts < from) continue; if (to && ts > to) continue;
+    var dk = raceDayKeyBj(ts);
+    if (!byDay[dk]) { byDay[dk] = []; dayOrder.push(dk); }
+    byDay[dk].push(L); totalRuns++;
+  }
+  dayOrder.sort();
+  var h = '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#fff;">';
+  h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">'
+    + '<div style="font-size:13px;font-weight:600;">' + adminIco('grid') + ' ' + escapeHtml(t('ov_cal_title')) + '</div>'
+    + '<div style="font-size:11.5px;color:#888;">' + escapeHtml(t('ov_scope')) + '：' + escapeHtml(ovRangeLabel(en))
+    + ' · ' + escapeHtml(t('ov_cal_runs').replace('{d}', dayOrder.length).replace('{n}', totalRuns)) + '</div></div>';
+  if (!dayOrder.length) return h + '<div class="ov-none">' + escapeHtml(t('ov_cal_empty')) + '</div></div>';
+  var m = adminState.ovCalMonth;
+  if (!/^\d{4}-\d{2}$/.test(m || '')) m = dayOrder[dayOrder.length - 1].slice(0, 7);
+  adminState.ovCalMonth = m;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(adminState.ovCalDay || '')) {
+    adminState.ovCalDay = '';
+    for (var q = dayOrder.length - 1; q >= 0; q--) {
+      if (dayOrder[q].slice(0, 7) === m) { adminState.ovCalDay = dayOrder[q]; break; }
+    }
+  }
+  var yr = parseInt(m.slice(0, 4), 10), mo = parseInt(m.slice(5, 7), 10);
+  var first = new Date(yr, mo - 1, 1), last = new Date(yr, mo, 0);
+  var lead = (first.getDay() + 6) % 7, days = last.getDate();
+  h += '<div class="ov-cal-hd" style="justify-content:space-between;">'
+    + '<button type="button" class="dash-mini-btn" onclick="raceOverviewCalShift(-1)">‹</button>'
+    + '<div style="font-size:12.5px;font-weight:600;">' + yr + '-' + (mo < 10 ? '0' : '') + mo + '</div>'
+    + '<button type="button" class="dash-mini-btn" onclick="raceOverviewCalShift(1)">›</button></div>';
+  h += '<div class="ov-cal-grid">';
+  var wd = en ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['一', '二', '三', '四', '五', '六', '日'];
+  for (var w = 0; w < 7; w++) h += '<div class="ov-cal-wd">' + wd[w] + '</div>';
+  for (var b = 0; b < lead; b++) h += '<div></div>';
+  for (var dd = 1; dd <= days; dd++) {
+    var k = m + '-' + (dd < 10 ? '0' : '') + dd;
+    var list = byDay[k] || [], best = null;
+    for (var j = 0; j < list.length; j++) {
+      var cand = { correct: list[j].c || 0, acc: list[j].acc || 0, ts: list[j].ts || 0 };
+      if (raceEntryBetter(cand, best)) best = cand;
+    }
+    var sel = adminState.ovCalDay === k;
+    var cls = 'ov-cal-cell' + (list.length ? ' has' : ' empty') + (sel ? ' sel' : '');
+    h += '<div class="' + cls + '"' + (list.length ? ' onclick="raceOverviewCalPickDay(\'' + k + '\')"' : '')
+      + ' title="' + escapeHtml(list.length ? (list.length + (en ? ' attempts' : ' 次挑战')) : '') + '">'
+      + '<div class="d">' + dd + '</div>'
+      + (list.length ? '<div class="v">' + best.correct + '</div><div class="a">' + best.acc + '%</div>'
+                    : '<div class="v">—</div>')
+      + '</div>';
+  }
+  h += '</div>';
+  var pick = adminState.ovCalDay;
+  if (pick && byDay[pick]) {
+    var rows = byDay[pick].slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    h += '<div style="margin-top:9px;border-top:1px solid #f0f2f5;padding-top:8px;">'
+      + '<div style="font-size:12px;font-weight:600;margin-bottom:5px;">' + escapeHtml(t('ov_cal_detail')) + ' · ' + escapeHtml(pick) + '</div>';
+    for (var r0 = 0; r0 < rows.length; r0++) {
+      var R = rows[r0];
+      var dt = new Date((R.ts || 0) + 8 * 3600000);
+      var hh = (dt.getUTCHours() < 10 ? '0' : '') + dt.getUTCHours();
+      var mm2 = (dt.getUTCMinutes() < 10 ? '0' : '') + dt.getUTCMinutes();
+      h += '<div class="ov-row" style="cursor:default;padding:5px 2px;">'
+        + '<div class="ov-main"><div class="ov-name" style="font-weight:400;font-size:12px;">'
+        + hh + ':' + mm2 + ' · ' + escapeHtml(raceSecName(R.sec || 'all')) + '</div></div>'
+        + '<div class="ov-num" style="font-size:12px;">' + (R.c || 0) + '/' + (R.a || 0) + ' · ' + (R.acc || 0) + '%</div></div>';
+    }
+    h += '</div>';
+  }
+  return h + '</div>';
+}
 function dashDrawerHtml() {
   var en = state.lang === 'en';
   var key = adminState.dashDrawer ? adminState.dashDrawer.key : '';
@@ -34398,6 +34547,10 @@ function dashDrawerHtml() {
       html += '<div style="font-size:12px;color:#888;margin-top:2px;">' + escapeHtml(raceSecName(use.section || 'all')) + (use.ts ? ' \u00b7 ' + fmtSyncTime(use.ts) : '') + '</div>';
       html += '</div>';
     }
+  }
+  // 答题赛总览点个人 → 在原有抽屉里加打卡日历（只此入口，不影响数据中心抽屉）
+  if (adminState.ovDrawer && adminState.ovDrawer.kind === 'emp') {
+    html += ovCalendarHtml(en, rr);
   }
 
   // 选中具体场次时，抽屉里的考试记录也只看这一场
